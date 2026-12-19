@@ -5,8 +5,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 TARGET="${1:-all}"
-VERSION="${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-0.0.1}}"
-BUILD_NUM="${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-1}}"
+DEFAULT_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo 0.0.2)"
+VERSION="${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-$DEFAULT_VERSION}}"
+BUILD_NUM="${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-2}}"
 OUT="$ROOT/dist"
 
 usage() {

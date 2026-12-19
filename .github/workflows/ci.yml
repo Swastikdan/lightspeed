@@ -8,13 +8,13 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "App version string (e.g. 0.0.1)"
+        description: "App version string (defaults to VERSION with auto-incremented build number)"
         type: string
-        default: "0.0.1"
+        default: ""
       build_number:
-        description: "Numeric build / Android versionCode (e.g. 1)"
+        description: "Numeric build / Android versionCode (defaults to github.run_number)"
         type: string
-        default: "1"
+        default: ""
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: false
@@ -23,6 +23,10 @@ on:
       ANDROID_KEY_ALIAS:
         required: false
       ANDROID_KEY_PASS:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
         required: false
 
 permissions:
@@ -33,12 +37,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  version:
+    name: Compute Build Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build_number: ${{ steps.v.outputs.build_number }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version & monotonically increasing build number
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD: ${{ inputs.build_number }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -n "$INPUT_BUILD" ]; then
+            BUILD_NUM="$INPUT_BUILD"
+          else
+            BUILD_NUM="$RUN_NUMBER"
+          fi
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            BASE=$(tr -d '[:space:]' < VERSION 2>/dev/null || echo "0.0.2")
+            MAJOR_MINOR=$(echo "$BASE" | cut -d. -f1-2)
+            VERSION="${MAJOR_MINOR}.${BUILD_NUM}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "Resolved Lightspeed version=$VERSION (build $BUILD_NUM)"
+
   android:
     name: Android APK
     runs-on: ubuntu-latest
+    needs: [version]
     env:
-      LIGHTSPEED_VERSION: ${{ inputs.version || '0.0.1' }}
-      LIGHTSPEED_BUILD: ${{ inputs.build_number || '1' }}
+      LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
+      LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -82,6 +120,7 @@ jobs:
         run: |
           bash android/build.sh
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/Lightspeed.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging android/Lightspeed.apk | head -n 3
           ls -lh android/Lightspeed.apk
 
       - name: Upload Android APK artifact
@@ -120,13 +159,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  deploy-site:
+    name: Deploy Landing Page to Cloudflare
+    runs-on: ubuntu-latest
+    needs: [site]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download landing page artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lightspeed-site
+          path: site/dist
+
+      - name: Deploy static assets with Wrangler
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN secret not set; skipping Cloudflare deploy."
+            exit 0
+          fi
+          npx --yes wrangler@latest deploy
+
   macos:
     name: macOS App & Tests
     runs-on: macos-26
-    needs: [android]
+    needs: [version, android]
     env:
-      LIGHTSPEED_VERSION: ${{ inputs.version || '0.0.1' }}
-      LIGHTSPEED_BUILD: ${{ inputs.build_number || '1' }}
+      LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
+      LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

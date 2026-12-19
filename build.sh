@@ -6,8 +6,9 @@ if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
     export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   fi
 fi
-version=${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-0.0.1}}
-build_num=${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-1}}
+default_version=$(tr -d '[:space:]' < VERSION 2>/dev/null || echo 0.0.2)
+version=${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-$default_version}}
+build_num=${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-2}}
 prefix=$(brew --prefix)
 target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 app="$PWD/Lightspeed.app/Contents"

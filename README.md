@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://lightspeedapp.swastik.workers.dev"><strong>Website</strong></a> ·
   <a href="https://github.com/Swastikdan/lightspeed/releases/latest"><strong>Download Latest Release</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-lightspeed">Why Lightspeed</a> ·
@@ -144,7 +145,7 @@ GitHub Actions handles builds and testing automatically, while **releases only p
 
 | Workflow | Trigger | What it does | Publishes Release? |
 | :--- | :--- | :--- | :---: |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every push / PR to `main` | Builds Android APK (`ubuntu-latest`), builds Landing Page (`ubuntu-latest`), builds macOS app + Share Extension & runs all tests (`macos-26`), uploads artifacts for 14 days. | **No** |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every push / PR to `main` | Auto-increments build number (`github.run_number`) & patch version (`0.0.<run_number>`), builds Android APK (`ubuntu-latest`), builds & **auto-deploys Landing Page to Cloudflare Workers** on merges to `main`, builds macOS app + Share Extension & runs all tests (`macos-26`), uploads artifacts for 14 days. | **No** |
 | [`.github/workflows/release.yml`](.github/workflows/release.yml) | Manual **Run workflow** (`workflow_dispatch`) or pushing a `v*` tag | Validates version/build number, runs `ci.yml` as a reusable workflow, verifies SHA-256 checksums, and creates/updates the GitHub Release inside the `release` environment. | **Yes (explicit only)** |
 
 ### Optional repository setup
@@ -154,11 +155,9 @@ GitHub Actions handles builds and testing automatically, while **releases only p
 
 ## Landing page
 
-The static landing page lives in [`site/`](site/) and builds into `site/dist/` via `node site/build.mjs` (zero npm dependencies). It is configured for **Cloudflare Workers Static Assets** in [`wrangler.jsonc`](wrangler.jsonc):
+**Live site:** **https://lightspeedapp.swastik.workers.dev**
 
-- **Cloudflare Git integration:** Import `Swastikdan/lightspeed` → Build command `node site/build.mjs` → Assets directory `site/dist`.
-- **Manual Wrangler deploy:** `node site/build.mjs && npx wrangler deploy`.
-- GitHub Pages is currently **not enabled** on this repository; CI builds and uploads `lightspeed-site` as an artifact on every run.
+The static landing page lives in [`site/`](site/) and builds into `site/dist/` via `node site/build.mjs` (zero npm dependencies). It is deployed to **Cloudflare Workers Static Assets** via [`wrangler.jsonc`](wrangler.jsonc) (`name: "lightspeedapp"`), and **every push/merge to `main` automatically rebuilds and deploys it** using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` GitHub Actions secrets.
 
 ## Contributing
 

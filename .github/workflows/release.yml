@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version without leading v (e.g. 0.0.2)"
-        required: true
+        description: "Release version without leading v (leave blank to auto-bump next patch)"
+        required: false
         type: string
       build_number:
-        description: "Numeric build / Android versionCode (must increase each release)"
-        required: true
+        description: "Numeric build / Android versionCode (leave blank to auto-increment)"
+        required: false
         type: string
       prerelease:
         description: "Mark as pre-release"
@@ -49,13 +49,27 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            VERSION="${INPUT_VERSION#v}"
-            BUILD_NUM="$INPUT_BUILD"
+            if [ -n "$INPUT_BUILD" ]; then
+              BUILD_NUM="$INPUT_BUILD"
+            else
+              BUILD_NUM="$RUN_NUMBER"
+            fi
+            if [ -n "$INPUT_VERSION" ]; then
+              VERSION="${INPUT_VERSION#v}"
+            else
+              BASE=$(tr -d '[:space:]' < VERSION 2>/dev/null || echo "0.0.2")
+              MAJOR_MINOR=$(echo "$BASE" | cut -d. -f1-2)
+              VERSION="${MAJOR_MINOR}.${BUILD_NUM}"
+            fi
             PRERELEASE="$INPUT_PRERELEASE"
           else
             VERSION="${REF_NAME#v}"
             MANIFEST_CODE=$(grep -oE 'android:versionCode="[0-9]+"' android/AndroidManifest.xml | head -n1 | grep -oE '[0-9]+' || true)
-            BUILD_NUM="${MANIFEST_CODE:-$RUN_NUMBER}"
+            if [ -n "$MANIFEST_CODE" ] && [ "$MANIFEST_CODE" -gt "$RUN_NUMBER" ]; then
+              BUILD_NUM="$MANIFEST_CODE"
+            else
+              BUILD_NUM="$RUN_NUMBER"
+            fi
             PRERELEASE="false"
           fi
 
