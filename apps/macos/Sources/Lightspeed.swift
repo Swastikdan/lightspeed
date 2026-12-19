@@ -154,15 +154,6 @@ struct Home: View {
               .help("Remove leftover partial transfer files from this folder")
             Divider().frame(height: 12)
           }
-          if let link = model.lastLink {
-            Button("Open link") {
-              NSWorkspace.shared.open(link)
-              model.lastLink = nil
-            }
-            .foregroundStyle(blue)
-            .help(link.absoluteString)
-            Divider().frame(height: 12)
-          }
           if model.wireless {
             Button("Test links") { model.runLinkTest() }.disabled(model.busy || model.connecting)
               .help("Send and read back a temporary 48 MiB file, then delete it")

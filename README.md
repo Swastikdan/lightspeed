@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://lightspeedapp.swastik.workers.dev"><strong>Website</strong></a> ·
+  <a href="https://lightspeedapp.vercel.app/"><strong>Website</strong></a> ·
   <a href="https://github.com/Swastikdan/lightspeed/releases/latest"><strong>Download Latest Release</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-lightspeed">Why Lightspeed</a> ·
@@ -29,7 +29,6 @@ Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in tw
   - **Menu bar drop target** — Drop onto the Lightspeed icon with live transfer **%** right beside it.
   - **Share menus on both devices** — Right-click → **Share → Lightspeed** on Mac, or **Send with Lightspeed** on Android to auto-pull directly into `~/Downloads/`.
 - **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
-- **Clipboard sharing** — Enable **Clipboard & links** on Android and **Clipboard & Link Sync** in the Mac menu bar. For automatic sharing, select **Automatically Send Copied Text to Phone** on Mac and **Send new text when I return** on Android. Android allows clipboard reads when Lightspeed has focus. You can also share text from another app using **Send with Lightspeed**.
 - **File preview** — Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
 - **Tiny & bloat-free** — Built directly in native Swift and plain Android views (`53 KB` APK, `≤ 4 MB` buffer pool even on 20 GB files). No Electron, no accounts, no ads, no Java install needed.
 - **Self-updating without clutter** — Both apps download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
@@ -109,10 +108,10 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 
 ## Downloads & installing
 
-Get the latest release from **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**:
+Get the latest release from **[itch.io](https://swastik-git-dev.itch.io/lightspeed)** (direct downloads via [`flux.swastik.workers.dev`](https://flux.swastik.workers.dev/games/lightspeed/latest)) or **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**:
 
 - **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Because builds are ad hoc signed (not Apple-notarized), on first launch open **System Settings → Privacy & Security → Open Anyway** if prompted. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
-- **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications, background activity and automatic clipboard sync are optional.
+- **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications and background activity are optional.
 
 Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed remembers the last phone, checks its saved certificate and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Stop sharing** on Android or **Disconnect Wi-Fi** on Mac keeps that side off until you reconnect manually. **Allow once** expires when the phone sharing session ends.
 
@@ -164,26 +163,35 @@ The existing `./createkit/build.sh` entry point accepts `android`, `mac`, `site`
 
 Biome checks Astro markup, scripts, CSS and JSON. Android uses Google Java Format and Android Lint. The formatter downloads from Maven Central on first use and its SHA-256 is verified. Swift uses the Xcode formatter and strict lint checks. CI rejects formatting changes and lint errors before signing or deployment. Android Lint warnings remain visible.
 
-Turbo caches web output and unsigned native compilation. Packaging, signing, tests and source checks run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip restoring shared Turbo outputs.
+Turbo caches web output and unsigned native compilation. Packaging, signing, tests and source checks run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip the GitHub Actions compilation cache. With the `TURBO_TEAM` repository variable and `TURBO_TOKEN` secret configured, builds on main read and write the Vercel Remote Cache. PRs request read-only access. Jobs without credentials use the local cache.
 
 ## CI/CD & Releases
 
 [PR validation](.github/workflows/ci.yml) runs formatting checks, lint, builds and tests for changes targeting `main`. It uses a temporary Android signing key and does not deploy or publish.
 
-[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, deploys the website when Cloudflare is configured and publishes a GitHub Release with the ZIP, APK and checksums.
+[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, publishes a GitHub Release with the ZIP, APK and checksums, and uploads the verified builds and `update.json` manifest to **itch.io** (`swastik-git-dev/lightspeed`) when `ITCH_API_KEY` is configured. In-app updates and landing-page downloads are served from itch.io through the reusable owner-locked Cloudflare Worker at `flux.swastik.workers.dev/games/lightspeed/...`. Vercel automatically builds and deploys the landing page on push to `main`.
 
 Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
+
+### macOS runner fallback
+
+With `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG` and `CIRCLECI_PIPELINE_DEFINITION_ID` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it cancels that request and sends the same revision to CircleCI. A failed build or test stays failed. Fork PRs and repositories without a pipeline definition run directly on GitHub. Enable the definition only after the macOS workflow exists on the default branch.
+
+CircleCI retrieves the public Android artifact through nightly.link and verifies its SHA-256 against the Android job before packaging. The Android signing key stays on GitHub. GitHub compares the embedded APK to the original before publishing.
+
+The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the application ID `local.ferry` and update provider authority stable for existing installations.
 
 ### Optional repository setup
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
-- **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. (Ordinary CI builds and releases without a configured key use an ephemeral key. Those APKs cannot update an installation signed with another key.)
+- **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. PR validation uses a temporary key. Releases require the signing certificate used by v0.0.1.
+- **itch.io publishing & in-app updates:** Add the `ITCH_API_KEY` repository secret (from the `swastik-git-dev` itch.io account) so releases upload builds and `update.json` to `swastik-git-dev/lightspeed`.
 
 ## Landing page
 
-**Live site:** **https://lightspeedapp.swastik.workers.dev**
+**Live site:** **https://lightspeedapp.vercel.app/**
 
-The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is deployed to **Cloudflare Workers Static Assets** via [`wrangler.jsonc`](wrangler.jsonc) (`name: "lightspeedapp"`), and **each PR merged into `main` automatically rebuilds and deploys it** using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` GitHub Actions secrets.
+The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is hosted on **Vercel**, which automatically builds and deploys on each push to `main`, while GitHub Actions only validates formatting and linting.
 
 ## Contributing
 

@@ -14,6 +14,9 @@ on:
         type: string
         default: ""
     secrets:
+      CIRCLECI_TOKEN: { required: false }
+      TURBO_TOKEN:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
       ANDROID_KEYSTORE_PASS:
@@ -22,13 +25,10 @@ on:
         required: false
       ANDROID_KEY_PASS:
         required: false
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -43,7 +43,7 @@ jobs:
       build_number: ${{ steps.v.outputs.build_number }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Reject generated files in Git
         run: bash createkit/check-tracked.sh
@@ -75,6 +75,9 @@ jobs:
 
   android:
     name: Android APK
+    outputs:
+      artifact: ${{ steps.apk.outputs.artifact-id }}
+      digest: ${{ steps.digest.outputs.sha }}
     runs-on: ubuntu-latest
     needs: [version]
     env:
@@ -82,10 +85,10 @@ jobs:
       LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
@@ -106,6 +109,10 @@ jobs:
           fresh: ${{ inputs.version != '' }}
 
       - name: Check formatting and lint (android)
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/android
 
       - name: Configure Android signing keystore
@@ -125,18 +132,31 @@ jobs:
             [ -n "$KEY_PASS" ] && echo "LIGHTSPEED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
             echo "Using repository signing keystore secret."
           else
-            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; using an ephemeral keystore for this build. Add signing secrets so published APKs stay update-compatible."
+            echo "::error::A release must use the configured Android signing key."
+            exit 1
           fi
 
       - name: Build and verify Android APK
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
           pnpm run build:android
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs apps/android/dist/Lightspeed.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs apps/android/dist/Lightspeed.apk | tee "$RUNNER_TEMP/signer.txt"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 50b3657930e4a16902d70270c943b68b2b24ddc96e1544da05d652867eea5a12' "$RUNNER_TEMP/signer.txt"
+          fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apps/android/dist/Lightspeed.apk | head -n 3
           ls -lh apps/android/dist/Lightspeed.apk
 
+      - name: Record APK digest
+        id: digest
+        run: echo "sha=$(sha256sum apps/android/dist/Lightspeed.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        id: apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lightspeed-android
           path: apps/android/dist/Lightspeed.apk
@@ -148,120 +168,76 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-build
         with:
           target: site
-          fresh: ${{ inputs.version != '' }}
+          fresh: 'true'
+
+      - name: Validate CI scripts and macOS fallback routing
+        run: |
+          (cd createkit && ../apps/web/node_modules/.bin/biome ci .)
+          node --test createkit/macos-handoff.test.mjs
 
       - name: Check formatting and lint (web)
         run: pnpm run check --filter=@lightspeed/web
 
-      - name: Build landing page
-        run: |
-          pnpm run build:web
-          for f in _headers index.html icon.svg icon-dark.svg mark.svg mark-dark.svg range.svg screenshots/macos-home.png screenshots/android-home.png screenshots/android-access-gate.png; do
-            test -s "apps/web/dist/$f" || { echo "Missing apps/web/dist/$f" >&2; exit 1; }
-          done
-          ls apps/web/dist/_astro/*.css >/dev/null || { echo "Missing bundled CSS in apps/web/dist/_astro/" >&2; exit 1; }
-          ls -lhR apps/web/dist
-
-      - name: Upload landing page artifact
-        if: inputs.version != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: lightspeed-site
-          path: apps/web/dist
-          if-no-files-found: error
-          retention-days: 14
-
-  deploy-site:
-    name: Deploy Landing Page to Cloudflare
-    runs-on: ubuntu-latest
-    needs: [site, macos]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Download landing page artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: lightspeed-site
-          path: apps/web/dist
-
-      - name: Deploy static assets with Wrangler
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::notice::CLOUDFLARE_API_TOKEN secret not set; skipping Cloudflare deploy."
-            exit 0
-          fi
-          node -e 'const fs = require("node:fs"); const config = JSON.parse(fs.readFileSync("wrangler.jsonc")); delete config.build; config.assets.directory = process.cwd() + "/apps/web/dist"; fs.writeFileSync(process.env.RUNNER_TEMP + "/wrangler.json", JSON.stringify(config))'
-          pnpm dlx wrangler@4.176.0 deploy --config "$RUNNER_TEMP/wrangler.json"
-
   macos:
-    name: macOS App & Tests
-    runs-on: macos-26
     needs: [version, android]
-    env:
-      LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
-      LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
+    if: vars.CIRCLECI_PIPELINE_DEFINITION_ID == '' || github.event.pull_request.head.repo.fork
+    uses: ./.github/workflows/macos.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      build_number: ${{ needs.version.outputs.build_number }}
+      source_run: ${{ github.run_id }}
+      sha: ${{ github.sha }}
+      package: ${{ inputs.version != '' }}
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  handoff:
+    name: macOS App & Tests (GitHub or CircleCI)
+    needs: [version, android]
+    if: vars.CIRCLECI_PIPELINE_DEFINITION_ID != '' && !github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17 (for TLS companion fixture tests)
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Download Android APK artifact
-        uses: actions/download-artifact@v4
+          persist-credentials: false
+      - name: Request a GitHub runner and fall back on capacity delays
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+          CIRCLECI_PROJECT_SLUG: ${{ vars.CIRCLECI_PROJECT_SLUG }}
+          CIRCLECI_PIPELINE_DEFINITION_ID: ${{ vars.CIRCLECI_PIPELINE_DEFINITION_ID }}
+          RELEASE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RELEASE_BRANCH: ${{ github.head_ref || github.ref_name }}
+          LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
+          LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
+          APK_ARTIFACT: ${{ needs.android.outputs.artifact }}
+          APK_DIGEST: ${{ needs.android.outputs.digest }}
+        run: node createkit/macos-handoff.mjs
+      - name: Restore the original signed APK
+        if: inputs.version != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lightspeed-android
-          path: apps/android/dist
-
-      - name: Install libmtp and libusb
-        run: |
-          brew list libmtp >/dev/null 2>&1 || brew install libmtp libusb
-
-      - uses: ./.github/actions/setup-build
-        with:
-          target: mac
-          fresh: ${{ inputs.version != '' }}
-
-      - name: Check formatting and lint (macos)
-        run: pnpm run check --filter=@lightspeed/macos
-
-      - name: Build macOS app & Share Extension
-        run: |
-          pnpm exec turbo run bundle --filter=@lightspeed/macos
-          cmp apps/android/dist/Lightspeed.apk apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
-          codesign --verify --deep --strict apps/macos/dist/Lightspeed.app
-          codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
-
-      - name: Run unit and TLS companion tests
-        run: pnpm test
-
-      - name: Package build artifacts
+          path: dist
+      - name: Verify the embedded APK and record checksums
         if: inputs.version != ''
-        run: bash createkit/build.sh package
-
+        working-directory: dist
+        run: |
+          unzip -p Lightspeed-macOS.zip Lightspeed.app/Contents/Resources/Lightspeed.apk | cmp - Lightspeed.apk
+          sha256sum Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt
       - name: Upload packaged build artifacts
         if: inputs.version != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lightspeed-release-assets
           path: dist/*
-          if-no-files-found: error
           retention-days: 14

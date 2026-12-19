@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 const siteDir = fileURLToPath(new URL('.', import.meta.url))
@@ -72,19 +71,3 @@ await new Promise((res, rej) => {
     else rej(new Error(`astro build exited with code ${code}`))
   })
 })
-
-// Astro inlines small scripts. Allow only the exact scripts in this build.
-const html = await readFile('dist/index.html', 'utf8')
-const scripts = Array.from(
-  html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi),
-  ([, body]) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`,
-)
-await writeFile(
-  'dist/_headers',
-  `/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' ${scripts.join(' ')}; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: no-referrer
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
-`,
-)

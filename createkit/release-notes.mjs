@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 
 const pr = JSON.parse(readFileSync(0, 'utf8'))
 const lines = (pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)
-const start = lines.findIndex(line => /^##\s+release notes\s*$/i.test(line))
+const start = lines.findIndex((line) => /^##\s+release notes\s*$/i.test(line))
 const notes = []
 if (start >= 0) {
   for (const line of lines.slice(start + 1)) {

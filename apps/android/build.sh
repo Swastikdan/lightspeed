@@ -12,9 +12,9 @@ if [ "${1:-}" != package ]; then
   rm -rf "$compiled/classes"
   mkdir -p "$compiled/classes" "$tmp/gen"
   aapt2 compile --dir res -o "$compiled/res.zip"
-  aapt2 link "$compiled/res.zip" -I "$jar" --manifest AndroidManifest.xml --java "$tmp/gen" -o "$tmp/resources.apk"
-  javac -source 11 -target 11 -classpath "$jar" -d "$compiled/classes" src/local/ferry/*.java "$tmp"/gen/local/ferry/*.java
-  d8 --min-api 30 --lib "$jar" --output "$compiled" "$compiled"/classes/local/ferry/*.class
+  aapt2 link "$compiled/res.zip" -I "$jar" --manifest AndroidManifest.xml --custom-package local.lightspeed --java "$tmp/gen" -o "$tmp/resources.apk"
+  javac -source 11 -target 11 -classpath "$jar" -d "$compiled/classes" src/local/lightspeed/*.java "$tmp"/gen/local/lightspeed/*.java
+  d8 --min-api 30 --lib "$jar" --output "$compiled" "$compiled"/classes/local/lightspeed/*.class
   if [ "${1:-}" = compile ]; then exit 0; fi
 fi
 mkdir -p dist

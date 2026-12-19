@@ -238,33 +238,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         title: "Send Files to Phone…", action: #selector(pickFiles), keyEquivalent: "")
       sendItem.target = self
       menu.addItem(sendItem)
-
-      if model.wireless && model.online {
-        let clipSend = NSMenuItem(
-          title: "Send Clipboard to Phone", action: #selector(sendClipboard), keyEquivalent: "")
-        clipSend.target = self
-        menu.addItem(clipSend)
-      }
-
-      let clipToggle = NSMenuItem(
-        title: "Clipboard & Link Sync", action: #selector(toggleClipSync), keyEquivalent: "")
-      clipToggle.target = self
-      clipToggle.state = model.clipboardSyncEnabled ? .on : .off
-      menu.addItem(clipToggle)
-
-      if model.clipboardSyncEnabled {
-        let autoSend = NSMenuItem(
-          title: "Automatically Send Copied Text to Phone",
-          action: #selector(toggleAutoSend), keyEquivalent: "")
-        autoSend.target = self
-        autoSend.state = model.autoSendClipboard ? .on : .off
-        menu.addItem(autoSend)
-        let openToggle = NSMenuItem(
-          title: "Auto-open Links from Phone", action: #selector(toggleAutoOpen), keyEquivalent: "")
-        openToggle.target = self
-        openToggle.state = model.autoOpenLinks ? .on : .off
-        menu.addItem(openToggle)
-      }
     }
 
     let openItem = NSMenuItem(
@@ -303,20 +276,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if panel.runModal() == .OK, !panel.urls.isEmpty {
       model?.shareFiles(panel.urls)
     }
-  }
-
-  @objc private func sendClipboard() {
-    model?.sendClipboardToPhone()
-  }
-
-  @objc private func toggleAutoSend() { model?.toggleAutoSend() }
-
-  @objc private func toggleClipSync() {
-    model?.toggleClipboardSync()
-  }
-
-  @objc private func toggleAutoOpen() {
-    model?.toggleAutoOpenLinks()
   }
 
   @objc private func openApp() {

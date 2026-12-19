@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import java.io.*;
 import java.net.*;
@@ -35,8 +35,6 @@ public final class Server implements Closeable {
         String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
       progress(phase, usb, wifi, available);
     }
-
-    default void receivedClip(String text, boolean automatic) throws IOException {}
   }
 
   static final int MAX = 8 * 1024 * 1024;
@@ -46,15 +44,9 @@ public final class Server implements Closeable {
 
   static final java.util.concurrent.ConcurrentLinkedQueue<String> pendingInbox =
       new java.util.concurrent.ConcurrentLinkedQueue<>();
-  static final java.util.concurrent.ConcurrentLinkedQueue<String> pendingClips =
-      new java.util.concurrent.ConcurrentLinkedQueue<>();
 
   static void enqueueShare(String relativePath) {
     if (relativePath != null && !relativePath.isEmpty()) pendingInbox.add(relativePath);
-  }
-
-  static void enqueueClip(String text) {
-    if (text != null && !text.isEmpty() && text.length() <= 65536) pendingClips.add(text);
   }
 
   final File root;
@@ -343,16 +335,7 @@ public final class Server implements Closeable {
     int count = Integer.parseInt(a[5]);
     if (pos < 0 || count < 0 || count > MAX) throw new IOException("Invalid byte range");
     if (f.equals(root)
-        && !Arrays.asList(
-                "list",
-                "hello",
-                "resume",
-                "pair",
-                "pairUSB",
-                "status",
-                "inbox",
-                "clips",
-                "pushclip")
+        && !Arrays.asList("list", "hello", "resume", "pair", "pairUSB", "status", "inbox")
             .contains(a[0])) throw new IOException("Protected folder");
     if (Arrays.asList("mkdir", "create", "write", "move", "remove").contains(a[0])
         && isProtectedControlPath(f)) throw new IOException("Protected system or session file.");
@@ -394,26 +377,6 @@ public final class Server implements Closeable {
             sb.append(Base64.getEncoder().encodeToString(utf(next))).append("\n");
           }
           reply(out, utf(sb.toString()));
-          return;
-        }
-      case "clips":
-        {
-          StringBuilder sb = new StringBuilder();
-          String next;
-          while ((next = pendingClips.poll()) != null) {
-            sb.append(Base64.getEncoder().encodeToString(utf(next))).append("\n");
-          }
-          reply(out, utf(sb.toString()));
-          return;
-        }
-      case "pushclip":
-        {
-          if (!a[3].isEmpty()) {
-            String clipText = decode(a[3]);
-            if (utf(clipText).length > 65536) throw new IOException("Clipboard text is too large.");
-            listener.receivedClip(clipText, pos == 1);
-          }
-          reply(out, new byte[0]);
           return;
         }
       case "resume":

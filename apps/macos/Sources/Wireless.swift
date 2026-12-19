@@ -272,21 +272,6 @@ final class Wireless {
       throw error
     }
   }
-  func pullClips() throws -> [String] {
-    guard alive else { return [] }
-    let data = try wire.call("clips", timeout: 4)
-    guard !data.isEmpty else { return [] }
-    return String(decoding: data, as: UTF8.self)
-      .split(separator: "\n")
-      .compactMap { Data(base64Encoded: String($0)).flatMap { String(data: $0, encoding: .utf8) } }
-  }
-  func pushClip(_ text: String, automatic: Bool = false) throws {
-    guard alive else { throw Failure("Connect over Wi-Fi to send clipboard.") }
-    guard !text.isEmpty, text.utf8.count <= 65536 else {
-      throw Failure("Clipboard text is empty or too large.")
-    }
-    try wire.call("pushclip", to: text, offset: automatic ? 1 : 0, timeout: 8)
-  }
   func receive(_ item: Entry, _ url: URL, control: CopyControl?) throws {
     if !alive && usb.connected {
       let source = try path(item.id)

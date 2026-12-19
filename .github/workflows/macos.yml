@@ -1,0 +1,89 @@
+name: macOS runner
+on:
+  workflow_call:
+    secrets:
+      TURBO_TOKEN: { required: false }
+    inputs:
+      version: { required: true, type: string }
+      build_number: { required: true, type: string }
+      source_run: { required: true, type: string }
+      sha: { required: true, type: string }
+      package: { required: true, type: boolean }
+  workflow_dispatch:
+    inputs:
+      version: { required: true, type: string }
+      build_number: { required: true, type: string }
+      source_run: { required: true, type: string }
+      sha: { required: true, type: string }
+      package: { required: true, type: boolean }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  macos:
+    name: macOS App & Tests
+    runs-on: macos-26
+    env:
+      LIGHTSPEED_VERSION: ${{ inputs.version }}
+      LIGHTSPEED_BUILD: ${{ inputs.build_number }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up JDK 17 (for TLS companion fixture tests)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+          name: lightspeed-android
+          path: apps/android/dist
+
+      - name: Install libmtp and libusb
+        run: |
+          brew list libmtp >/dev/null 2>&1 || brew install libmtp libusb
+
+      - uses: ./.github/actions/setup-build
+        with:
+          target: mac
+          fresh: ${{ inputs.package }}
+
+      - name: Check formatting and lint (macos)
+        run: pnpm run check --filter=@lightspeed/macos
+
+      - name: Build macOS app & Share Extension
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (inputs.package && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
+        run: |
+          pnpm exec turbo run bundle --filter=@lightspeed/macos
+          cmp apps/android/dist/Lightspeed.apk apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
+          codesign --verify --deep --strict apps/macos/dist/Lightspeed.app
+          codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
+
+      - name: Run unit and TLS companion tests
+        run: pnpm test
+
+      - name: Package build artifacts
+        if: inputs.package
+        run: bash createkit/build.sh package
+
+      - name: Upload packaged build artifacts
+        if: inputs.package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lightspeed-release-assets
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

@@ -5,5 +5,4 @@
 node_modules/
 .turbo/
 .native-build/
-.wrangler/
 dist/

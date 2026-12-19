@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import android.content.Context;
 import android.content.pm.*;
@@ -7,13 +7,20 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import org.json.*;
 
 final class Updates {
-  static final String REPO = "Swastikdan/lightspeed";
-  static final String APK = "Lightspeed.apk";
-  static final String FALLBACK_APK = "Galileo.apk";
+  static final String UPDATE_ORIGIN = "https://flux.swastik.workers.dev";
+  static final String MANIFEST_URL = UPDATE_ORIGIN + "/games/lightspeed/update-manifest/latest";
+  static final Set<String> ALLOWED_HOSTS =
+      new HashSet<>(
+          Arrays.asList("flux.swastik.workers.dev", "flux-itch-downloads.swastik.workers.dev"));
   static final long MAX_APK_BYTES = 20L * 1024L * 1024L;
+  static final int MAX_MANIFEST_BYTES = 256 * 1024;
   final String version;
   final Uri url;
   final String expectedSha256;
@@ -62,109 +69,110 @@ final class Updates {
     return compareVersions(parseVersion(candidate), parseVersion(installed)) > 0;
   }
 
-  static String parseDigest(String digest) {
-    if (digest == null) return null;
-    String lower = digest.toLowerCase(java.util.Locale.ROOT);
-    if (!lower.startsWith("sha256:")) return null;
-    String hex = lower.substring("sha256:".length());
-    return hex.matches("[a-f0-9]{64}") ? hex : null;
+  static String parseSha256(String value) {
+    if (value == null) return null;
+    String lower = value.toLowerCase(Locale.ROOT);
+    if (lower.startsWith("sha256:")) {
+      lower = lower.substring("sha256:".length());
+    }
+    return lower.matches("[a-f0-9]{64}") ? lower : null;
+  }
+
+  private static boolean isAllowedDownloadUrl(String raw) {
+    if (raw == null || raw.isEmpty()) return false;
+    try {
+      URL parsed = new URL(raw);
+      String host = parsed.getHost() != null ? parsed.getHost().toLowerCase(Locale.ROOT) : "";
+      return "https".equalsIgnoreCase(parsed.getProtocol())
+          && parsed.getUserInfo() == null
+          && ALLOWED_HOSTS.contains(host);
+    } catch (MalformedURLException e) {
+      return false;
+    }
   }
 
   private static String toHex(byte[] bytes) {
     StringBuilder sb = new StringBuilder(bytes.length * 2);
     for (byte b : bytes) {
-      sb.append(String.format(java.util.Locale.ROOT, "%02x", b));
+      sb.append(String.format(Locale.ROOT, "%02x", b));
     }
     return sb.toString();
   }
 
-  static Updates latest(String installed) throws Exception {
+  static Updates parseManifest(String body, String installed) throws Exception {
+    JSONObject json = new JSONObject(body);
+    String rawVersion = json.optString("version", null);
+    String version = versionFromTag(rawVersion);
+    if (version == null) throw new IOException("Unexpected update manifest version.");
     int[] current =
         parseVersion(installed.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}") ? installed : "0.0.0");
-    Updates best = null;
-    int[] bestNum = current;
-    String downloadPrefix = "https://github.com/" + REPO + "/releases/download/";
+    if (compareVersions(parseVersion(version), current) <= 0) return null;
 
-    for (int page = 1; page <= 10; page++) {
-      URL endpoint =
-          new URL("https://api.github.com/repos/" + REPO + "/releases?per_page=100&page=" + page);
-      HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
-      connection.setConnectTimeout(10000);
-      connection.setReadTimeout(15000);
-      connection.setRequestProperty("User-Agent", "Lightspeed-Android/" + installed);
-      connection.setRequestProperty("Accept", "application/vnd.github+json");
-      JSONArray releases;
-      String linkHeader;
-      try {
-        int code = connection.getResponseCode();
-        if (code == 404) throw new IOException("No published releases found yet.");
-        if (code != 200)
-          throw new IOException("GitHub returned HTTP " + code + ". Try again later.");
-        linkHeader = connection.getHeaderField("Link");
-        try (InputStream in = connection.getInputStream()) {
-          ByteArrayOutputStream data = new ByteArrayOutputStream();
-          byte[] buf = new byte[8192];
-          int n;
-          while ((n = in.read(buf)) != -1) {
-            if (data.size() + n > 4194304) throw new IOException("Release details too large.");
-            data.write(buf, 0, n);
-          }
-          releases = new JSONArray(data.toString(StandardCharsets.UTF_8.name()));
-        }
-      } finally {
-        connection.disconnect();
-      }
-
-      for (int r = 0; r < releases.length(); r++) {
-        JSONObject release = releases.getJSONObject(r);
-        if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) continue;
-        String version = versionFromTag(release.optString("tag_name", null));
-        if (version == null) continue;
-        int[] candidate = parseVersion(version);
-        if (compareVersions(candidate, bestNum) <= 0) continue;
-        JSONArray assets = release.optJSONArray("assets");
-        if (assets == null) continue;
-        for (int i = 0; i < assets.length(); i++) {
-          JSONObject asset = assets.getJSONObject(i);
-          String name = asset.optString("name", "");
-          if (!APK.equals(name) && !FALLBACK_APK.equals(name)) continue;
-          String link = asset.optString("browser_download_url", "");
-          if (link.startsWith(downloadPrefix) && link.endsWith("/" + name)) {
-            String sha256 = parseDigest(asset.optString("digest", null));
-            best = new Updates(version, Uri.parse(link), sha256);
-            bestNum = candidate;
-            break;
-          }
-        }
-      }
-
-      if (linkHeader == null || !linkHeader.contains("rel=\"next\"")) break;
+    JSONObject android = json.optJSONObject("android");
+    if (android == null) throw new IOException("Update manifest is missing Android metadata.");
+    String link = android.optString("url", "");
+    if (!isAllowedDownloadUrl(link)) {
+      throw new IOException("Update download URL is not trusted.");
     }
-    return best;
+    String sha256 = parseSha256(android.optString("sha256", null));
+    if (sha256 == null) {
+      throw new IOException("Update manifest is missing a valid SHA-256 checksum.");
+    }
+    return new Updates(version, Uri.parse(link), sha256);
   }
 
-  private static HttpURLConnection openHttpsFollow(URL target) throws IOException {
+  static Updates latest(String installed) throws Exception {
+    HttpURLConnection connection = openHttpsFollow(new URL(MANIFEST_URL), 15000);
+    String body;
+    try {
+      try (InputStream in = connection.getInputStream()) {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+          if (data.size() + n > MAX_MANIFEST_BYTES)
+            throw new IOException("Update details too large.");
+          data.write(buf, 0, n);
+        }
+        body = data.toString(StandardCharsets.UTF_8.name());
+      }
+    } finally {
+      connection.disconnect();
+    }
+    return parseManifest(body, installed);
+  }
+
+  private static HttpURLConnection openHttpsFollow(URL target, int readTimeoutMs)
+      throws IOException {
     URL current = target;
     for (int hops = 0; hops < 6; hops++) {
-      if (!"https".equalsIgnoreCase(current.getProtocol())) {
+      if (!"https".equalsIgnoreCase(current.getProtocol()) || current.getUserInfo() != null) {
         throw new IOException("Insecure update redirect blocked.");
+      }
+      String query = current.getQuery();
+      if (query != null && query.toLowerCase(Locale.ROOT).contains("api_key=")) {
+        throw new IOException("Unexpected credential in update redirect.");
       }
       HttpURLConnection conn = (HttpURLConnection) current.openConnection();
       conn.setInstanceFollowRedirects(false);
       conn.setConnectTimeout(15000);
-      conn.setReadTimeout(30000);
+      conn.setReadTimeout(readTimeoutMs);
       conn.setRequestProperty("User-Agent", "Lightspeed-Android");
       int code = conn.getResponseCode();
       if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
         String next = conn.getHeaderField("Location");
         conn.disconnect();
-        if (next == null) throw new IOException("Invalid redirect from GitHub.");
+        if (next == null) throw new IOException("Invalid redirect from update server.");
         current = new URL(current, next);
         continue;
       }
+      if (code == 404) {
+        conn.disconnect();
+        throw new IOException("No published updates found yet.");
+      }
       if (code != 200) {
         conn.disconnect();
-        throw new IOException("Download failed (HTTP " + code + ").");
+        throw new IOException("Update server returned HTTP " + code + ". Try again later.");
       }
       return conn;
     }
@@ -175,8 +183,11 @@ final class Updates {
     File dest = ApkProvider.updateFile(context);
     File tmp = new File(dest.getParentFile(), "Lightspeed.apk.tmp");
     if (tmp.exists()) tmp.delete();
-    MessageDigest sha256 = expectedSha256 != null ? MessageDigest.getInstance("SHA-256") : null;
-    HttpURLConnection conn = openHttpsFollow(new URL(url.toString()));
+    if (expectedSha256 == null) {
+      throw new IOException("Missing update checksum.");
+    }
+    MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+    HttpURLConnection conn = openHttpsFollow(new URL(url.toString()), 30000);
     try {
       long total = conn.getContentLengthLong();
       if (total > MAX_APK_BYTES) throw new IOException("Update package is unexpectedly large.");
@@ -191,7 +202,7 @@ final class Updates {
           if (received > MAX_APK_BYTES)
             throw new IOException("Update package exceeded size limit.");
           out.write(buf, 0, n);
-          if (sha256 != null) sha256.update(buf, 0, n);
+          sha256.update(buf, 0, n);
           if (total > 0 && progress != null) {
             int pct = (int) Math.min(100, (received * 100L) / total);
             if (pct != lastPercent) {
@@ -205,9 +216,9 @@ final class Updates {
       conn.disconnect();
     }
 
-    if (sha256 != null && !expectedSha256.equals(toHex(sha256.digest()))) {
+    if (!expectedSha256.equals(toHex(sha256.digest()))) {
       tmp.delete();
-      throw new IOException("Update checksum did not match the GitHub release.");
+      throw new IOException("Update checksum did not match the published release.");
     }
 
     // Verify downloaded archive matches Lightspeed's package, signing certificate, and is newer.
@@ -222,7 +233,7 @@ final class Updates {
         pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
     if (archive.signingInfo == null
         || current.signingInfo == null
-        || !java.util.Arrays.equals(
+        || !Arrays.equals(
             archive.signingInfo.getApkContentsSigners(),
             current.signingInfo.getApkContentsSigners())) {
       tmp.delete();

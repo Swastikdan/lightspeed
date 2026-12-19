@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import java.io.*;
 import java.net.*;
@@ -45,16 +45,7 @@ class Fixture {
                 if (phase.equals("done") && usb > 0 && wifi > 0 && available == 2)
                   System.out.println("BOTH " + (usb + wifi));
               }
-
-              public void receivedClip(String text, boolean automatic) {
-                if (automatic) {
-                  System.out.println("AUTO " + Server.utf(text).length);
-                  return;
-                }
-                System.out.println("CLIP " + text);
-              }
             });
-    Server.enqueueClip("https://example.com/from-phone");
     String pin =
         Server.hex(
                 MessageDigest.getInstance("SHA-256").digest(ks.getCertificate("test").getEncoded()))
