@@ -212,14 +212,22 @@ public final class Server implements Closeable {
                     new DataOutputStream(new BufferedOutputStream(s.getOutputStream(), IO_BUF));
                 session = new ClientSession(s, out);
                 sessions.add(session);
-                while (!closed) {
+                while (!closed || (stoppedByUser && !session.notified)) {
                   int length = in.readInt();
                   if (length <= 0 || length > 96 * 1024) break;
                   String[] fields =
                       new String(read(in, length), StandardCharsets.UTF_8).split("\n", -1);
                   if (fields.length != 6) break;
                   synchronized (session.writeLock) {
-                    if (session.notified || stoppedByUser) break;
+                    if (session.notified) break;
+                    if (stoppedByUser) {
+                      session.notified = true;
+                      byte[] msg = utf(STOPPED_MESSAGE);
+                      out.writeInt(-msg.length);
+                      out.write(msg);
+                      out.flush();
+                      break;
+                    }
                     session.inRequest.set(true);
                   }
                   try {
@@ -565,10 +573,15 @@ public final class Server implements Closeable {
     for (ClientSession session : sessions) {
       session.notifyStopped();
     }
-    try {
-      Thread.sleep(60);
-    } catch (InterruptedException ignored) {
-      Thread.currentThread().interrupt();
+    // Wait until notified or in-flight sessions drain (or 5s) before forcing close.
+    long deadline = System.currentTimeMillis() + 5000L;
+    while (!sessions.isEmpty() && System.currentTimeMillis() < deadline) {
+      try {
+        Thread.sleep(50);
+      } catch (InterruptedException ignored) {
+        Thread.currentThread().interrupt();
+        break;
+      }
     }
     close();
   }

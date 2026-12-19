@@ -237,12 +237,15 @@ func run() throws {
   let stopSignal = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(
     "stopByUser")
   try Data().write(to: stopSignal)
-  Thread.sleep(forTimeInterval: 0.15)
   var sawStopped = false
-  do {
-    _ = try idleWire.call("hello")
-  } catch let error as WireError where error.stopped {
-    sawStopped = true
+  for _ in 0..<40 {
+    do {
+      _ = try idleWire.call("hello")
+      Thread.sleep(forTimeInterval: 0.05)
+    } catch let error as WireError where error.stopped {
+      sawStopped = true
+      break
+    }
   }
   precondition(sawStopped && idleLink.stoppedByHost)
   print("PASS Android stop-sharing notice conveyed to macOS client")
