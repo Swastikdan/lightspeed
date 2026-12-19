@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import java.io.*;
 import java.net.*;

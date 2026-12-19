@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import android.animation.LayoutTransition;
 import android.app.*;
@@ -973,7 +973,7 @@ public class Main extends Activity implements Server.Listener {
               for (Uri uri : uris) {
                 try {
                   if (!"content".equals(uri.getScheme())
-                      || "local.ferry.updates".equals(uri.getAuthority())) continue;
+                      || ApkProvider.AUTHORITY.equals(uri.getAuthority())) continue;
                   String name = queryDisplayName(uri);
                   if (name == null || name.isEmpty()) name = "shared-" + System.currentTimeMillis();
                   name = name.replaceAll("[/\\\\\0]", "_");

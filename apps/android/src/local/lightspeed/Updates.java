@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import android.content.Context;
 import android.content.pm.*;

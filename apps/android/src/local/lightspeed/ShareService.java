@@ -1,4 +1,4 @@
-package local.ferry;
+package local.lightspeed;
 
 import android.app.*;
 import android.content.*;
@@ -10,9 +10,9 @@ import android.os.*;
 // swiping.
 public final class ShareService extends Service {
   static final String CHANNEL = "lightspeed_sharing";
-  static final String ACTION_START = "local.ferry.START";
-  static final String ACTION_STOP = "local.ferry.STOP";
-  static final String ACTION_UPDATE = "local.ferry.UPDATE";
+  static final String ACTION_START = "local.lightspeed.START";
+  static final String ACTION_STOP = "local.lightspeed.STOP";
+  static final String ACTION_UPDATE = "local.lightspeed.UPDATE";
   static final String EXTRA_TEXT = "text";
   static final int NOTIFICATION_ID = 1;
   static final int CLIP_NOTIFICATION_ID = 2;

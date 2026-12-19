@@ -9,9 +9,9 @@ fi
 tmp=$(mktemp -d)
 trap 'if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
 mkdir "$tmp/shared"
-javac -d "$tmp" ../android/src/local/ferry/Server.java ../android/tests/Fixture.java
+javac -d "$tmp" ../android/src/local/lightspeed/Server.java ../android/tests/Fixture.java
 keytool -genkeypair -alias test -keyalg EC -groupname secp256r1 -storepass fixture -keystore "$tmp/key.p12" -dname CN=fixture >/dev/null 2>&1
-java -cp "$tmp" local.ferry.Fixture "$tmp/key.p12" "$tmp/shared" > "$tmp/pin" &
+java -cp "$tmp" local.lightspeed.Fixture "$tmp/key.p12" "$tmp/shared" > "$tmp/pin" &
 pid=$!
 prefix=$(brew --prefix)
 swiftc -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/Control.swift Sources/Cable.swift Sources/Hybrid.swift Sources/LinkTest.swift Sources/Wireless.swift Sources/Stream.swift Sources/Engine.swift Tests/Wireless/main.swift -o "$tmp/test"
