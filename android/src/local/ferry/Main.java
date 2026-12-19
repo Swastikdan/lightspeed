@@ -7,6 +7,7 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.media.MediaScannerConnection;
 import android.net.*;
+import android.net.wifi.WifiManager;
 import android.os.*;
 import android.provider.Settings;
 import android.security.keystore.*;
@@ -38,6 +39,7 @@ public class Main extends Activity implements Server.Listener {
   volatile Server server;
   volatile File marker;
   volatile int generation;
+  WifiManager.WifiLock wifiLock;
 
   TextView badgeText, status, details, ipChip, links, usbStat, wifiStat;
   View badgeDot, linkCard, usbBar, wifiBar;
@@ -127,18 +129,6 @@ public class Main extends Activity implements Server.Listener {
       throw new IllegalStateException(e);
     }
 
-    Window window = getWindow();
-    window.setStatusBarColor(BG);
-    window.setNavigationBarColor(BG);
-    WindowInsetsController controller = window.getInsetsController();
-    if (controller != null) {
-      controller.setSystemBarsAppearance(
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-    }
-
     ScrollView scroll = new ScrollView(this);
     scroll.setBackgroundColor(BG);
     scroll.setFillViewport(true);
@@ -155,6 +145,18 @@ public class Main extends Activity implements Server.Listener {
     root.setPadding(dp(18), dp(18), dp(18), dp(28));
     scroll.addView(root);
     setContentView(scroll);
+
+    Window window = getWindow();
+    window.setStatusBarColor(BG);
+    window.setNavigationBarColor(BG);
+    WindowInsetsController controller = window.getInsetsController();
+    if (controller != null) {
+      controller.setSystemBarsAppearance(
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+    }
 
     // Header: App icon + brand name + version pill
     LinearLayout header = new LinearLayout(this);
@@ -583,6 +585,19 @@ public class Main extends Activity implements Server.Listener {
                       }
                       marker = f;
                       server = s;
+                      try {
+                        WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+                        if (wm != null) {
+                          if (wifiLock == null) {
+                            wifiLock =
+                                wm.createWifiLock(
+                                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Twinport:Transfer");
+                            wifiLock.setReferenceCounted(false);
+                          }
+                          if (!wifiLock.isHeld()) wifiLock.acquire();
+                        }
+                      } catch (Exception ignored) {
+                      }
                       linkCard.setVisibility(View.VISIBLE);
                       ipChip.setVisibility(View.VISIBLE);
                       ipChip.setText("Wi-Fi  ·  " + ip.getHostAddress());
@@ -680,6 +695,11 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void progress(String phase, long usb, long wifi, int available) {
+    progress(phase, usb, wifi, available, 0, 0);
+  }
+
+  public void progress(
+      String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
     int current = generation;
     runOnUiThread(
         () -> {
@@ -707,7 +727,8 @@ public class Main extends Activity implements Server.Listener {
                     : phase.equals("done")
                         ? "Verified"
                         : phase.equals("send") ? "Receiving" : "Sending";
-            links.setText(action + "  ·  " + (usb + wifi == 0 ? "Starting" : mode));
+            String chunkSuffix = chunksTotal > 1 ? "  ·  " + chunksDone + "/" + chunksTotal + " chunks" : "";
+            links.setText(action + "  ·  " + (usb + wifi == 0 ? "Starting" : mode) + chunkSuffix);
           }
           if (usb + wifi > 0) {
             usbStat.setText("USB  " + amount(usb));
@@ -731,6 +752,10 @@ public class Main extends Activity implements Server.Listener {
       marker.delete();
       changed(marker);
       marker = null;
+    }
+    try {
+      if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+    } catch (Exception ignored) {
     }
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     idle();

@@ -127,6 +127,15 @@ struct Home: View {
           )
           .lineLimit(1).truncationMode(.middle)
           Spacer()
+          let temps = model.staleTempFiles
+          if !temps.isEmpty {
+            let total = ByteCountFormatter.string(
+              fromByteCount: Int64(clamping: temps.reduce(0) { $0 + $1.size }), countStyle: .file)
+            Button("Clean \(temps.count) temp (\(total))") { model.cleanTempFiles() }
+              .foregroundStyle(Color(nsColor: .systemOrange))
+              .help("Remove leftover partial transfer files from this folder")
+            Divider().frame(height: 12)
+          }
           if model.wireless {
             Button("Test links") { model.runLinkTest() }.disabled(model.busy || model.connecting)
               .help("Send and read back a temporary 48 MiB file, then delete it")
@@ -351,19 +360,25 @@ struct TransferBar: View {
           Spacer()
           if p.copied > 0 { Text("\(p.copied) copied") }
           if p.skipped > 0 { Text("\(p.skipped) skipped") }
-          if p.rate > 0 && !model.paused { Text(String(format: "%.1f MB/s", p.rate)) }
+          if p.rate > 0 && !model.paused && !p.verifying { Text(String(format: "%.1f MB/s", p.rate)) }
           if !p.name.isEmpty {
             Text(p.fraction, format: .percent.precision(.fractionLength(0))).fontWeight(.medium)
           }
         }.font(.callout).monospacedDigit()
-        if !p.pathSummary.isEmpty {
-          Text(p.pathSummary).font(.system(size: 11, weight: .medium)).monospacedDigit()
-            .foregroundStyle(
-              p.usbBytes > 0 && p.wifiBytes > 0 ? Color.accentColor : Color.secondary)
-        }
         ProgressView(value: p.fraction).progressViewStyle(.linear).controlSize(.small)
           .tint(model.paused ? .orange : .blue).accessibilityLabel("Current file").animation(
             reduced ? nil : .linear(duration: 0.13), value: p.fraction)
+        HStack(spacing: 10) {
+          if !p.pathSummary.isEmpty {
+            Text(p.pathSummary)
+              .foregroundStyle(
+                p.usbBytes > 0 && p.wifiBytes > 0 ? Color.accentColor : Color.secondary)
+          }
+          Spacer()
+          if !p.timingSummary.isEmpty {
+            Text(p.timingSummary).foregroundStyle(.secondary)
+          }
+        }.font(.system(size: 11, weight: .medium)).monospacedDigit()
       }
       GlassEffectContainer(spacing: 6) {
         HStack(spacing: 8) {

@@ -34,9 +34,12 @@ final class Wire {
         finish(
           pin.count == 64 && digest(SecCertificateCopyData(certificate) as Data) == pin)
       }, queue)
+    let tcp = NWProtocolTCP.Options()
+    tcp.noDelay = true
+    tcp.enableKeepalive = true
     let conn = NWConnection(
       host: NWEndpoint.Host(ip), port: 48371,
-      using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
+      using: NWParameters(tls: tls, tcp: tcp))
     let gate = DispatchSemaphore(value: 0)
     conn.stateUpdateHandler = { state in
       switch state {
@@ -78,10 +81,16 @@ final class Wire {
         String(offset), String(data?.count ?? count),
       ]
       let header = Data(fields.joined(separator: "\n").utf8)
-      var message = withUnsafeBytes(of: UInt32(header.count).bigEndian) { Data($0) }
-      message.append(header)
-      if let data { message.append(data) }
-      conn.send(content: message, completion: .idempotent)
+      var frame = withUnsafeBytes(of: UInt32(header.count).bigEndian) { Data($0) }
+      frame.append(header)
+      if let data {
+        conn.batch {
+          conn.send(content: frame, completion: .idempotent)
+          conn.send(content: data, completion: .idempotent)
+        }
+      } else {
+        conn.send(content: frame, completion: .idempotent)
+      }
       let n = Int(
         try read(4, conn, timeout).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian })
       guard abs(n) <= 64 * 1024 * 1024 else { throw Failure("Unexpected Wi-Fi response.") }
@@ -237,7 +246,19 @@ final class Wireless {
         throw CopyInterruption.disconnected
       }
     } catch {
-      if alive { _ = try? wire.call("remove", staging) }
+      var removed = false
+      if (try? wire.call("remove", staging, timeout: 6)) != nil {
+        removed = true
+      } else {
+        let cleanup = Wire(wire.ip, wire.pin, wire.token)
+        defer { cleanup.close() }
+        if (try? cleanup.call("remove", staging, timeout: 6)) != nil {
+          removed = true
+        }
+      }
+      if !removed, let object, usb.connected {
+        usb.discardObject(object)
+      }
       throw error
     }
   }
@@ -292,9 +313,11 @@ extension Wire {
         finish(false)
         gate.signal()
       }, q)
-    let probe = NWConnection(
-      host: NWEndpoint.Host(ip), port: 48371,
-      using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
+      let tcp = NWProtocolTCP.Options()
+      tcp.noDelay = true
+      let probe = NWConnection(
+        host: NWEndpoint.Host(ip), port: 48371,
+        using: NWParameters(tls: tls, tcp: tcp))
     probe.start(queue: q)
     defer { probe.cancel() }
     guard gate.wait(timeout: .now() + 5) == .success, let data = result.data else {

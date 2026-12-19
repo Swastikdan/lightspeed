@@ -77,6 +77,7 @@ final class Browser: ObservableObject {
   @Published var setupMessage = ""
   private var nextCheck = Date.distantPast
   private var polling = false
+  private var pollMisses = 0
   private static func newToken() -> String {
     (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
   }
@@ -187,7 +188,7 @@ final class Browser: ObservableObject {
     guard !polling, !connecting, !busy, !probing, online, !wireless, !cableSuppressed,
       Date() >= nextCable
     else { return }
-    nextCable = Date().addingTimeInterval(5)
+    nextCable = Date().addingTimeInterval(3)
     polling = true
     let key = session
     queue.async { [self] in
@@ -265,15 +266,20 @@ final class Browser: ObservableObject {
       link?.checkCable()
       let active =
         link?.alive == true
-        && (try? link?.wire.call("hello", to: link?.readyInfo ?? "", timeout: 5)) != nil
+        && (try? link?.wire.call("hello", to: link?.readyInfo ?? "", timeout: 10)) != nil
       let label = link?.usb.connected == true ? "USB + Wi-Fi" : "Wi-Fi"
       DispatchQueue.main.async {
         self.polling = false
         guard self.session == key, self.wireless, !self.busy else { return }
         if active {
+          self.pollMisses = 0
           if self.connection != label { self.connection = label }
         } else {
-          self.useUSB(manual: false)
+          self.pollMisses += 1
+          if self.pollMisses >= 2 {
+            self.pollMisses = 0
+            self.useUSB(manual: false)
+          }
         }
       }
     }
@@ -449,6 +455,8 @@ final class Browser: ObservableObject {
           self.phoneHistory = History()
           self.path = []
           self.message = ""
+          self.nextCable = .distantPast
+          self.tryCable()
         }
       } catch {
         phone.close()
@@ -468,6 +476,18 @@ final class Browser: ObservableObject {
         }
       }
     }
+  }
+  var staleTempFiles: [Entry] {
+    guard online, !busy else { return [] }
+    return android.filter {
+      !$0.directory && $0.name.hasPrefix("Ferry-") && $0.name.hasSuffix(".part")
+        && UUID(uuidString: String($0.name.dropFirst(6).dropLast(5))) != nil
+    }
+  }
+  func cleanTempFiles() {
+    let items = staleTempFiles
+    guard !items.isEmpty, !busy else { return }
+    changePhone(session: session) { phone, parent in try phone.remove(items, parent: parent) }
   }
   func open(_ route: [Entry], volume requested: UInt32? = nil, move: Navigation = .visit) {
     guard !busy, !connecting, let key = session else { return }

@@ -46,6 +46,10 @@ extension Phone {
     }
     try rename(staged, to: name, parent: folder)
   }
+  func discardObject(_ id: UInt32) {
+    guard let h = handle, id != 0, id != .max else { return }
+    _ = LIBMTP_Delete_Object(h, id)
+  }
   func part(_ id: UInt32, _ offset: UInt64, _ count: Int) throws -> Data {
     var result = Data()
     while result.count < count {
@@ -75,29 +79,40 @@ final class Chunks {
   let lock = NSLock()
   var next: UInt64 = 0, completed: UInt64 = 0
   private(set) var usbBytes: UInt64 = 0, wifiBytes: UInt64 = 0
+  private(set) var chunksDone = 0
+  private(set) var chunksTotal = 0
   func status(_ phase: String, _ count: Int) -> String {
-    lock.withLock { "\(phase),\(usbBytes),\(wifiBytes),\(count)" }
+    lock.withLock { "\(phase),\(usbBytes),\(wifiBytes),\(count),\(chunksDone),\(chunksTotal)" }
   }
   var retries = [Range<UInt64>]()
   var dead = Set<Int>()
+  var laneErrors = [Int: Int]()
   var failure: Error?
   var started = ProcessInfo.processInfo.systemUptime
+  func chunkSize(for size: UInt64) -> UInt64 {
+    min(8 * 1024 * 1024, max(1024 * 1024, size / 4))
+  }
   func claim(_ size: UInt64) -> Range<UInt64>? {
     lock.withLock {
       if let range = retries.popLast() { return range }
       guard next < size else { return nil }
+      let step = chunkSize(for: size)
       let start = next
-      next = min(next + min(8 * 1024 * 1024, max(1024 * 1024, size / 4)), size)
+      next = min(next + step, size)
       return start..<next
     }
   }
   func run(
-    _ item: Entry, lanes: Int, control: CopyControl?, body: (Int, Range<UInt64>) throws -> Void
+    _ item: Entry, lanes: Int, activeLanes: [Int]? = nil, control: CopyControl?,
+    body: (Int, Range<UInt64>) throws -> Void
   ) throws {
-    control?.publish(item, 0, 0)
+    let pool = activeLanes ?? Array(0..<lanes)
+    let step = max(1, chunkSize(for: item.size))
+    chunksTotal = item.size == 0 ? 0 : Int((item.size + step - 1) / step)
+    control?.publish(item, 0, 0, chunksDone: 0, chunksTotal: chunksTotal)
     while completed < item.size {
       try control?.checkpoint()
-      let active = (0..<lanes).filter { !dead.contains($0) }
+      let active = pool.filter { !dead.contains($0) }
       guard !active.isEmpty else { throw failure ?? CopyInterruption.disconnected }
       DispatchQueue.concurrentPerform(iterations: active.count) { i in
         let lane = active[i]
@@ -106,7 +121,9 @@ final class Chunks {
             try control?.checkpoint()
             try autoreleasepool { try body(lane, range) }
             lock.withLock {
+              laneErrors[lane] = 0
               completed += UInt64(range.count)
+              chunksDone += 1
               if lane == 1 {
                 usbBytes += UInt64(range.count)
               } else {
@@ -114,12 +131,15 @@ final class Chunks {
               }
               control?.publish(
                 item, completed, ProcessInfo.processInfo.systemUptime - started, usbBytes: usbBytes,
-                wifiBytes: wifiBytes)
+                wifiBytes: wifiBytes, chunksDone: chunksDone, chunksTotal: chunksTotal)
             }
           } catch {
             lock.withLock {
               retries.append(range)
-              dead.insert(lane)
+              let count = (laneErrors[lane] ?? 0) + 1
+              laneErrors[lane] = count
+              // Give Wi-Fi lanes one reconnect retry before marking them dead for this file.
+              if lane == 1 || count >= 2 { dead.insert(lane) }
               failure = error
             }
             break
@@ -130,6 +150,7 @@ final class Chunks {
     }
   }
 }
+
 extension Wireless {
   func copy(
     _ item: Entry, _ fd: Int32, _ remote: String, _ object: UInt32?, _ upload: Bool,
@@ -138,13 +159,26 @@ extension Wireless {
     let work = Chunks()
     let count = object == nil ? 1 : 2
     let phase = upload ? "send" : "receive"
-    let extra = item.size >= 128 * 1024 * 1024 && object != nil
-      ? Wire(wire.ip, wire.pin, wire.token) : nil
-    defer { extra?.close() }
+    // Scale parallel Wi-Fi TLS streams to keep high-bandwidth 5 GHz links saturated.
+    let extraCount =
+      item.size >= 256 * 1024 * 1024
+      ? 3 : item.size >= 64 * 1024 * 1024 ? 2 : item.size >= 16 * 1024 * 1024 ? 1 : 0
+    let extras = (0..<extraCount).map { _ in Wire(wire.ip, wire.pin, wire.token) }
+    defer { for extra in extras { extra.close() } }
+    // Pre-connect all TLS sockets in parallel so Wi-Fi lanes start immediately.
+    if !extras.isEmpty {
+      DispatchQueue.concurrentPerform(iterations: extras.count + 1) { i in
+        _ = try? (i == 0 ? wire : extras[i - 1]).start()
+      }
+    }
+    var activeLanes = [0]
+    if object != nil { activeLanes.append(1) }
+    for i in 0..<extras.count { activeLanes.append(2 + i) }
     var editing = upload && object != nil
     defer { if editing, let id = object, let h = usb.handle { _ = LIBMTP_EndEditObject(h, id) } }
-    try work.run(item, lanes: extra == nil ? count : 3, control: control) { lane, range in
-      let stream = lane == 2 ? extra! : wire
+    try work.run(item, lanes: activeLanes.count, activeLanes: activeLanes, control: control) {
+      lane, range in
+      let stream = lane >= 2 ? extras[lane - 2] : wire
       let offset = range.lowerBound
       let n = range.count
       if upload {
@@ -154,7 +188,8 @@ extension Wireless {
         if lane == 1, let id = object {
           try usb.writePart(id, offset, &data)
         } else {
-          try stream.call("write", remote, to: work.status(phase, count), offset: offset, data: data)
+          try stream.call(
+            "write", remote, to: work.status(phase, count), offset: offset, data: data, timeout: 30)
         }
       } else {
         let data: Data
@@ -162,7 +197,7 @@ extension Wireless {
           data = try usb.part(id, offset, n)
         } else {
           data = try stream.call(
-            "read", remote, to: work.status(phase, count), offset: offset, count: n)
+            "read", remote, to: work.status(phase, count), offset: offset, count: n, timeout: 30)
         }
         guard data.count == n,
           data.withUnsafeBytes({ pwrite(fd, $0.baseAddress!, n, Int64(offset)) }) == n
@@ -174,23 +209,50 @@ extension Wireless {
       editing = false
     }
     try control?.checkpoint()
+    let elapsed = ProcessInfo.processInfo.systemUptime - work.started
     control?.update?(
       CopyProgress(
-        name: "Verifying " + item.name, fraction: 1, copied: control?.copied ?? 0,
-        skipped: control?.skipped ?? 0, usbBytes: work.usbBytes, wifiBytes: work.wifiBytes))
-    let local = try fileHash(item.size, control) { offset, n in
-      var data = Data(count: n)
-      guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
-      else { throw Failure("Cannot verify local file.") }
-      return data
+        name: "Verifying " + item.name, fraction: 1, elapsed: elapsed,
+        chunksDone: work.chunksTotal, chunksTotal: work.chunksTotal,
+        copied: control?.copied ?? 0, skipped: control?.skipped ?? 0,
+        usbBytes: work.usbBytes, wifiBytes: work.wifiBytes, verifying: true))
+
+    // Hash local and remote files in parallel to cut verification time roughly in half.
+    final class HashBox: @unchecked Sendable {
+      var localResult: Result<String, Error>?
+      var remoteResult: Result<String, Error>?
     }
+    let box = HashBox()
+    let group = DispatchGroup()
+    group.enter()
+    DispatchQueue.global(qos: .userInitiated).async {
+      box.localResult = Result {
+        try self.fileHash(item.size, control) { offset, n in
+          var data = Data(count: n)
+          guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
+          else { throw Failure("Cannot verify local file.") }
+          return data
+        }
+      }
+      group.leave()
+    }
+    let verifyTimeout = max(30, Double(item.size) / 15e6)
+    let verifyStatus = work.status("verify", count)
+    group.enter()
+    DispatchQueue.global(qos: .userInitiated).async {
+      box.remoteResult = Result {
+        String(
+          decoding: try self.wire.call("hash", remote, to: verifyStatus, timeout: verifyTimeout),
+          as: UTF8.self)
+      }
+      group.leave()
+    }
+    group.wait()
+
+    let local = try box.localResult!.get()
     let other: String
     do {
-      other = String(
-        decoding: try wire.call(
-          "hash", remote, to: work.status("verify", count),
-          timeout: max(30, Double(item.size) / 15e6)),
-        as: UTF8.self)
+      other = try box.remoteResult!.get()
     } catch {
       guard let id = object, usb.connected else { throw error }
       alive = false
@@ -203,7 +265,7 @@ extension Wireless {
     lastUSB = work.usbBytes
     lastWiFi = work.wifiBytes
     if alive && item.size >= 2_097_152 {
-      _ = try? wire.call("hello", to: work.status("done", count), timeout: 2)
+      _ = try? wire.call("hello", to: work.status("done", count), timeout: 6)
     }
   }
   private func fileHash(_ size: UInt64, _ control: CopyControl?, read: (UInt64, Int) throws -> Data)
