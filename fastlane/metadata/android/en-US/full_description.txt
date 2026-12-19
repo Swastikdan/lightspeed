@@ -1,0 +1,9 @@
+Lightspeed is a tiny, private, open-source companion app for AirDrop-style file sharing between Android and macOS over your local Wi-Fi network — with optional USB + Wi-Fi simultaneous bonding for multi-gigabyte transfers.
+
+Features:
+- Local Wi-Fi transfers encrypted with TLS 1.3/1.2 and pinned device certificates
+- Optional USB (MTP) + Wi-Fi bonding for files >= 2 MiB, verified byte-for-byte with SHA-256
+- No cloud servers, no accounts, no ads, no trackers, and no Developer Options or ADB required
+- Share directly from the Android Share Sheet to your Mac
+- Trust your Mac once for automatic reconnection over Wi-Fi
+- Tiny native Android views (~55 KB APK) with flat memory usage

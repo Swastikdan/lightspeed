@@ -1,0 +1,43 @@
+# Template recipe for submitting Lightspeed to F-Droid (fdroiddata).
+# Before opening an MR on https://gitlab.com/fdroid/fdroiddata:
+# 1. Confirm a tagged release exists on GitHub containing LICENSE and the
+#    LIGHTSPEED_DISABLE_SELF_UPDATE build flag.
+# 2. Replace the example commit/versionName/versionCode with the latest release tag.
+# 3. Verify locally with `fdroid build --test local.ferry`.
+# 4. Note: fdroiddata also requires explaining why MANAGE_EXTERNAL_STORAGE is used
+#    (full local file browsing/transfer over MTP + Wi-Fi).
+
+Categories:
+  - Connectivity
+  - File Transfer
+License: MIT
+AuthorName: Swastik
+WebSite: https://lightspeedapp.vercel.app/
+SourceCode: https://github.com/Swastikdan/lightspeed
+IssueTracker: https://github.com/Swastikdan/lightspeed/issues
+Changelog: https://github.com/Swastikdan/lightspeed/releases
+
+AutoName: Lightspeed
+
+RepoType: git
+Repo: https://github.com/Swastikdan/lightspeed.git
+
+Builds:
+  - versionName: 0.0.8
+    versionCode: 8
+    commit: v0.0.8
+    srclibs: []
+    prebuild: echo "No Gradle dependencies; pure aapt2 + javac + d8 build"
+    build:
+      - export ANDROID_HOME=$$SDK$$
+      - export LIGHTSPEED_VERSION=$$VERSION$$
+      - export LIGHTSPEED_BUILD=$$VERCODE$$
+      - export LIGHTSPEED_DISABLE_SELF_UPDATE=1
+      - bash apps/android/build.sh
+    output: apps/android/dist/Lightspeed.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+UpdateCheckData: VERSION
+CurrentVersion: 0.0.8
+CurrentVersionCode: 8

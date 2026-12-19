@@ -1,0 +1,1 @@
+Tiny local Mac <-> Android file sharing over Wi-Fi and USB+Wi-Fi bonding.

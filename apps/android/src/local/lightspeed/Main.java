@@ -279,7 +279,9 @@ public class Main extends Activity implements Server.Listener {
     activeUI = this;
     watchWifi();
     ShareService.onStopRequested = () -> stopSession(appContext);
-    Updates.cleanupCache(this, version);
+    if (BuildConfig.SELF_UPDATE_ENABLED) {
+      Updates.cleanupCache(this, version);
+    }
 
     FrameLayout host = new FrameLayout(this);
     host.setBackgroundColor(BG);
@@ -296,18 +298,20 @@ public class Main extends Activity implements Server.Listener {
     host.addView(gateView, new FrameLayout.LayoutParams(-1, -1));
     host.addView(mainView, new FrameLayout.LayoutParams(-1, -1));
     setContentView(host);
-    mainHandler.postDelayed(
-        () -> {
-          if (ready
-              && !autoUpdateChecked
-              && !isDestroyed()
-              && !isFinishing()
-              && updateButton != null) {
-            autoUpdateChecked = true;
-            checkUpdates(updateButton, true);
-          }
-        },
-        1500);
+    if (BuildConfig.SELF_UPDATE_ENABLED) {
+      mainHandler.postDelayed(
+          () -> {
+            if (ready
+                && !autoUpdateChecked
+                && !isDestroyed()
+                && !isFinishing()
+                && updateButton != null) {
+              autoUpdateChecked = true;
+              checkUpdates(updateButton, true);
+            }
+          },
+          1500);
+    }
 
     Window window = getWindow();
     window.setStatusBarColor(BG);
@@ -660,17 +664,22 @@ public class Main extends Activity implements Server.Listener {
     }
     showHistory();
 
-    // Minimal footer: Check for updates + quiet version text
+    // Minimal footer: Check for updates (when enabled) + quiet version text
     LinearLayout footer = new LinearLayout(this);
     footer.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
     fLp.topMargin = dp(20);
     root.addView(footer, fLp);
-    updateButton = ghostButton(footer, "Check for updates", SECONDARY);
-    updateButton.setOnClickListener(v -> checkUpdates(updateButton, false));
-    TextView ver = text(footer, "·  " + version, 12, MUTED, false);
-    ver.setFontFeatureSettings("tnum");
-    ver.setPadding(dp(4), 0, 0, 0);
+    if (BuildConfig.SELF_UPDATE_ENABLED) {
+      updateButton = ghostButton(footer, "Check for updates", SECONDARY);
+      updateButton.setOnClickListener(v -> checkUpdates(updateButton, false));
+      TextView ver = text(footer, "·  " + version, 12, MUTED, false);
+      ver.setFontFeatureSettings("tnum");
+      ver.setPadding(dp(4), 0, 0, 0);
+    } else {
+      TextView ver = text(footer, "Lightspeed " + version, 12, MUTED, false);
+      ver.setFontFeatureSettings("tnum");
+    }
 
     return scroll;
   }
@@ -770,7 +779,8 @@ public class Main extends Activity implements Server.Listener {
               for (Uri uri : uris) {
                 try {
                   if (!"content".equals(uri.getScheme())
-                      || ApkProvider.AUTHORITY.equals(uri.getAuthority())) continue;
+                      || (BuildConfig.SELF_UPDATE_ENABLED
+                          && ApkProvider.AUTHORITY.equals(uri.getAuthority()))) continue;
                   String name = queryDisplayName(uri);
                   if (name == null || name.isEmpty()) name = "shared-" + System.currentTimeMillis();
                   name = name.replaceAll("[/\\\\\0]", "_");
@@ -946,6 +956,7 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void checkUpdates(Button button, boolean silent) {
+    if (!BuildConfig.SELF_UPDATE_ENABLED) return;
     if (!silent) {
       button.setEnabled(false);
       button.setText("Checking…");
@@ -995,6 +1006,7 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void downloadAndInstall(Updates update, Button button) {
+    if (!BuildConfig.SELF_UPDATE_ENABLED) return;
     button.setEnabled(false);
     button.setText("Downloading…");
     new Thread(
@@ -1029,6 +1041,7 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void installDownloadedUpdate() {
+    if (!BuildConfig.SELF_UPDATE_ENABLED) return;
     File apk = ApkProvider.updateFile(this);
     if (!apk.isFile()) {
       notice("Update file missing. Check again.");
@@ -1161,7 +1174,9 @@ public class Main extends Activity implements Server.Listener {
     resumed = true;
     activeUI = this;
     syncAccessGate();
-    if (pendingInstall && getPackageManager().canRequestPackageInstalls()) {
+    if (BuildConfig.SELF_UPDATE_ENABLED
+        && pendingInstall
+        && getPackageManager().canRequestPackageInstalls()) {
       installDownloadedUpdate();
     }
   }
