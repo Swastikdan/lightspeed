@@ -3,7 +3,8 @@ import Foundation
 
 struct AppUpdate {
   static let repo = "Swastikdan/twinport"
-  static let assetName = "Twinport-macOS.zip"
+  static let assetName = "Galileo-macOS.zip"
+  static let fallbackAsset = "Twinport-macOS.zip"
   let version: String
   let url: URL
   let releaseURL: URL
@@ -32,7 +33,7 @@ struct AppUpdate {
     let endpoint = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
     var request = URLRequest(url: endpoint)
     request.timeoutInterval = 15
-    request.setValue("Twinport-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
+    request.setValue("Galileo-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
     let (data, response) = try performSync(request)
     guard let http = response as? HTTPURLResponse else {
@@ -53,15 +54,16 @@ struct AppUpdate {
       (json["html_url"] as? String).flatMap(URL.init(string:))
       ?? URL(string: "https://github.com/\(repo)/releases/latest")!
     for asset in assets {
-      guard (asset["name"] as? String) == assetName,
+      guard let name = asset["name"] as? String,
+        name == assetName || name == fallbackAsset,
         let link = asset["browser_download_url"] as? String,
         link.hasPrefix("https://github.com/\(repo)/releases/download/"),
-        link.hasSuffix("/\(assetName)"),
+        link.hasSuffix("/\(name)"),
         let downloadURL = URL(string: link)
       else { continue }
       return AppUpdate(version: version, url: downloadURL, releaseURL: htmlURL)
     }
-    throw Failure("Twinport \(version) has no macOS download yet.")
+    throw Failure("Galileo \(version) has no macOS download yet.")
   }
 
   func downloadToDownloads() throws -> URL {
@@ -77,7 +79,7 @@ struct AppUpdate {
     }
     var request = URLRequest(url: url)
     request.timeoutInterval = 120
-    request.setValue("Twinport-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+    request.setValue("Galileo-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
     let (temp, response) = try Self.downloadSync(request)
     guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
       throw Failure("Couldn’t download \(Self.assetName).")

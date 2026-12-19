@@ -23,7 +23,7 @@ final class StatusDropTarget: NSView {
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
     if highlighted {
-      NSColor.controlAccentColor.withAlphaComponent(0.28).setFill()
+      NSColor.controlAccentColor.withAlphaComponent(0.30).setFill()
       NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 5, yRadius: 5).fill()
     }
   }
@@ -64,11 +64,13 @@ final class StatusDropTarget: NSView {
 final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   weak var model: Browser?
   private var statusItem: NSStatusItem?
+  private var notch: NotchDropController?
   private var menu = NSMenu()
   private var pendingURLs = [URL]()
 
   func attach(_ browser: Browser) {
     self.model = browser
+    notch?.model = browser
     if !pendingURLs.isEmpty {
       let queued = pendingURLs
       pendingURLs.removeAll()
@@ -80,6 +82,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSApp.servicesProvider = self
     NSUpdateDynamicServices()
     setupStatusItem()
+    let controller = NotchDropController()
+    controller.model = model
+    controller.start()
+    notch = controller
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
@@ -92,7 +98,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  @objc func sendWithTwinport(
+  @objc func sendWithGalileo(
     _ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
     guard
@@ -110,13 +116,40 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
+  // Exact Galileo 3-petal monochrome mark as a macOS template menu bar icon.
+  static func makeGalileoTemplateIcon(size: CGFloat = 17) -> NSImage {
+    let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
+      guard let c = NSGraphicsContext.current?.cgContext else { return false }
+      let k = size / 44.0
+      let offsetX = (size - 40.0 * k) / 2.0
+      let offsetY = (size - 48.0 * k) / 2.0
+      let petals: [(cx: CGFloat, cy: CGFloat, alpha: CGFloat)] = [
+        (13.88, 48.0 - 17.88, 0.95),
+        (20.00, 48.0 - 24.00, 0.65),
+        (26.12, 48.0 - 30.12, 0.38),
+      ]
+      let rx: CGFloat = 15.6 * k
+      let ry: CGFloat = 5.9 * k
+      for p in petals {
+        c.saveGState()
+        c.translateBy(x: offsetX + p.cx * k, y: offsetY + p.cy * k)
+        c.rotate(by: .pi / 4.0)
+        c.setFillColor(NSColor.labelColor.withAlphaComponent(p.alpha).cgColor)
+        c.fillEllipse(in: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
+        c.restoreGState()
+      }
+      return true
+    }
+    img.isTemplate = true
+    return img
+  }
+
   private func setupStatusItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     guard let button = item.button else { return }
-    let icon = makeTemplateIcon()
-    button.image = icon
+    button.image = Self.makeGalileoTemplateIcon(size: 17)
     button.imagePosition = .imageOnly
-    button.toolTip = "Drop files here to send with Twinport"
+    button.toolTip = "Drop files here to send with Galileo"
 
     let drop = StatusDropTarget(frame: button.bounds)
     drop.autoresizingMask = [.width, .height]
@@ -130,32 +163,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     menu.delegate = self
     statusItem = item
-  }
-
-  private func makeTemplateIcon() -> NSImage {
-    let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-      let path = NSBezierPath()
-      path.lineWidth = 1.9
-      path.lineCapStyle = .round
-      path.lineJoinStyle = .round
-      // Top arrow (left -> right)
-      path.move(to: NSPoint(x: 2.5, y: 11.8))
-      path.line(to: NSPoint(x: 15.0, y: 11.8))
-      path.move(to: NSPoint(x: 11.8, y: 14.8))
-      path.line(to: NSPoint(x: 15.2, y: 11.8))
-      path.line(to: NSPoint(x: 11.8, y: 8.8))
-      // Bottom arrow (right -> left)
-      path.move(to: NSPoint(x: 15.5, y: 6.2))
-      path.line(to: NSPoint(x: 3.0, y: 6.2))
-      path.move(to: NSPoint(x: 6.2, y: 9.2))
-      path.line(to: NSPoint(x: 2.8, y: 6.2))
-      path.line(to: NSPoint(x: 6.2, y: 3.2))
-      NSColor.labelColor.setStroke()
-      path.stroke()
-      return true
-    }
-    img.isTemplate = true
-    return img
   }
 
   private func showMenu() {
@@ -173,8 +180,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if model.copying {
         let p = model.display.progress
         let pct = Int((p.fraction * 100).rounded())
-        let detail =
-          model.paused ? "Paused · \(p.name)" : "\(p.name) · \(pct)%"
+        let detail = model.paused ? "Paused · \(p.name)" : "\(p.name) · \(pct)%"
         let copyItem = NSMenuItem(title: detail, action: #selector(openApp), keyEquivalent: "")
         copyItem.target = self
         menu.addItem(copyItem)
@@ -187,7 +193,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       menu.addItem(sendItem)
     }
 
-    let openItem = NSMenuItem(title: "Open Twinport", action: #selector(openApp), keyEquivalent: "")
+    let openItem = NSMenuItem(title: "Open Galileo", action: #selector(openApp), keyEquivalent: "")
     openItem.target = self
     menu.addItem(openItem)
 
@@ -197,13 +203,19 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(updateItem)
 
     menu.addItem(.separator())
-    let quitItem = NSMenuItem(title: "Quit Twinport", action: #selector(quitApp), keyEquivalent: "q")
+    let quitItem = NSMenuItem(title: "Quit Galileo", action: #selector(quitApp), keyEquivalent: "q")
     quitItem.target = self
     menu.addItem(quitItem)
 
-    if let button = statusItem?.button {
-      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    // Assign statusItem.menu transiently so AppKit anchors it accurately below the menu bar icon.
+    if let item = statusItem, let button = item.button {
+      item.menu = menu
+      button.performClick(nil)
     }
+  }
+
+  func menuDidClose(_ menu: NSMenu) {
+    statusItem?.menu = nil
   }
 
   @objc private func pickFiles() {
@@ -239,10 +251,9 @@ struct DevicePickerSheet: View {
   @ObservedObject var model: Browser
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        Image(systemName: "paperplane.circle.fill")
-          .font(.system(size: 26))
-          .foregroundStyle(Color(red: 0.043, green: 0.357, blue: 0.941))
+      HStack(spacing: 12) {
+        Image(nsImage: NSApp.applicationIconImage)
+          .resizable().interpolation(.high).frame(width: 30, height: 30)
         VStack(alignment: .leading, spacing: 2) {
           Text("Send to device").font(.title3.bold())
           Text(
@@ -259,12 +270,10 @@ struct DevicePickerSheet: View {
           } label: {
             HStack(spacing: 12) {
               Image(systemName: "iphone")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Color(red: 0.043, green: 0.357, blue: 0.941))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.primary)
                 .frame(width: 30, height: 30)
-                .background(
-                  Color(red: 0.043, green: 0.357, blue: 0.941).opacity(0.11),
-                  in: RoundedRectangle(cornerRadius: 8))
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
               VStack(alignment: .leading, spacing: 2) {
                 Text(device.name).font(.system(size: 13.5, weight: .semibold))
                 Text(device.mode).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -277,6 +286,7 @@ struct DevicePickerSheet: View {
             .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
           }
           .buttonStyle(.plain)
+          .focusEffectDisabled()
           .pointerStyle(.link)
         }
       }

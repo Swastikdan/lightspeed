@@ -14,14 +14,14 @@ javac -source 11 -target 11 -classpath "$jar" -d "$tmp/classes" src/local/ferry/
 d8 --min-api 30 --lib "$jar" --output "$tmp" "$tmp"/classes/local/ferry/*.class
 (cd "$tmp"; zip -q app.apk classes.dex)
 zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
-keys="${TWINPORT_KEYSTORE:-$HOME/.android/ferry-local.p12}"
-alias_name="${TWINPORT_KEY_ALIAS:-ferry}"
-store_pass="${TWINPORT_KEYSTORE_PASS:-android}"
-key_pass="${TWINPORT_KEY_PASS:-android}"
+keys="${GALILEO_KEYSTORE:-${TWINPORT_KEYSTORE:-$HOME/.android/ferry-local.p12}}"
+alias_name="${GALILEO_KEY_ALIAS:-${TWINPORT_KEY_ALIAS:-ferry}}"
+store_pass="${GALILEO_KEYSTORE_PASS:-${TWINPORT_KEYSTORE_PASS:-android}}"
+key_pass="${GALILEO_KEY_PASS:-${TWINPORT_KEY_PASS:-android}}"
 if [ ! -f "$keys" ]; then
   umask 077
   mkdir -p "$(dirname "$keys")"
-  keytool -genkeypair -keystore "$keys" -alias "$alias_name" -keyalg RSA -keysize 3072 -validity 10000 -dname CN=Twinport -storepass "$store_pass" -keypass "$key_pass"
+  keytool -genkeypair -keystore "$keys" -alias "$alias_name" -keyalg RSA -keysize 3072 -validity 10000 -dname CN=Galileo -storepass "$store_pass" -keypass "$key_pass"
 fi
-apksigner sign --v4-signing-enabled false --ks "$keys" --ks-pass "pass:$store_pass" --key-pass "pass:$key_pass" --out Twinport.apk "$tmp/aligned.apk"
-apksigner verify Twinport.apk
+apksigner sign --v4-signing-enabled false --ks "$keys" --ks-pass "pass:$store_pass" --key-pass "pass:$key_pass" --out Galileo.apk "$tmp/aligned.apk"
+apksigner verify Galileo.apk

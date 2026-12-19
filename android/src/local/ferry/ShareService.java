@@ -44,8 +44,8 @@ public final class ShareService extends Service {
     NotificationManager nm = getSystemService(NotificationManager.class);
     if (nm == null) return;
     NotificationChannel ch =
-        new NotificationChannel(CHANNEL, "Twinport Sharing", NotificationManager.IMPORTANCE_LOW);
-    ch.setDescription("Shown while Twinport is ready to transfer files in the background.");
+        new NotificationChannel(CHANNEL, "Galileo Sharing", NotificationManager.IMPORTANCE_LOW);
+    ch.setDescription("Shown while Galileo is ready to transfer files in the background.");
     ch.setShowBadge(false);
     nm.createNotificationChannel(ch);
   }
@@ -64,8 +64,8 @@ public final class ShareService extends Service {
             this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
     return new Notification.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.twinport_fg)
-        .setContentTitle("Twinport sharing is on")
+        .setSmallIcon(R.drawable.galileo_glyph)
+        .setContentTitle("Galileo sharing is on")
         .setContentText(text == null || text.isEmpty() ? "Ready on your Wi-Fi network" : text)
         .setOngoing(true)
         .setOnlyAlertOnce(true)

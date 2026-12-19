@@ -34,6 +34,13 @@ public final class Server implements Closeable {
   static final int MAX_FAILED_ATTEMPTS = 3;
   static final long COOLDOWN_MS = 60_000L;
 
+  static final java.util.concurrent.ConcurrentLinkedQueue<String> pendingInbox =
+      new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+  static void enqueueShare(String relativePath) {
+    if (relativePath != null && !relativePath.isEmpty()) pendingInbox.add(relativePath);
+  }
+
   final File root;
   final String model, marker;
   final SSLServerSocket server;
@@ -169,7 +176,7 @@ public final class Server implements Closeable {
                       if (meta.startsWith("host:")) hostName = sanitizeHost(meta.substring(5));
                     }
                     if (!allow(fields[1], fields[0].equals("cable"), hostName, ip))
-                      throw new IOException("Approve Twinport on the phone.");
+                      throw new IOException("Approve Galileo on the phone.");
                     listener.onActivity();
                     handle(fields, in, out, state);
                     out.flush();
@@ -324,7 +331,7 @@ public final class Server implements Closeable {
     long pos = Long.parseLong(a[4]);
     int count = Integer.parseInt(a[5]);
     if (pos < 0 || count < 0 || count > MAX) throw new IOException("Invalid byte range");
-    if (f.equals(root) && !Arrays.asList("list", "hello", "cable", "status").contains(a[0]))
+    if (f.equals(root) && !Arrays.asList("list", "hello", "cable", "status", "inbox").contains(a[0]))
       throw new IOException("Protected folder");
     if (Arrays.asList("mkdir", "create", "write", "move", "remove").contains(a[0])
         && isProtectedControlPath(f))
@@ -359,6 +366,15 @@ public final class Server implements Closeable {
       case "status":
         reply(out, new byte[0]);
         return;
+      case "inbox": {
+        StringBuilder sb = new StringBuilder();
+        String next;
+        while ((next = pendingInbox.poll()) != null) {
+          sb.append(Base64.getEncoder().encodeToString(utf(next))).append("\n");
+        }
+        reply(out, utf(sb.toString()));
+        return;
+      }
       case "cable":
       case "hello":
         reply(out, utf(model + "\n" + marker));

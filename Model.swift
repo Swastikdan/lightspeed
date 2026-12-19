@@ -109,6 +109,43 @@ final class Browser: ObservableObject {
   @Published var checkingUpdate = false
   @Published var availableUpdate: AppUpdate?
   @Published var updateNotice: String?
+  func pullSharedFromPhone(_ paths: [String]) {
+    guard !busy, let key = session else { return }
+    let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+    transfer(
+      key, volume,
+      { [weak self] error in
+        if error == nil {
+          self?.message =
+            "Received \(paths.count) shared \(paths.count == 1 ? "item" : "items") in Downloads."
+        }
+      }
+    ) { device in
+      guard let wifi = device.wifi else { return }
+      for rel in paths {
+        let parts = rel.split(separator: "/").map(String.init)
+        guard let fileName = parts.last else { continue }
+        var parentID: UInt32 = .max
+        for part in parts.dropLast() {
+          guard let folder = try wifi.list(parentID).first(where: { $0.directory && $0.name == part })
+          else { continue }
+          parentID = folder.id
+        }
+        guard let entry = try wifi.list(parentID).first(where: { !$0.directory && $0.name == fileName })
+        else { continue }
+        let stem = (fileName as NSString).deletingPathExtension
+        let ext = (fileName as NSString).pathExtension
+        var target = downloads.appendingPathComponent(fileName)
+        var i = 2
+        while fm.fileExists(atPath: target.path) {
+          let next = ext.isEmpty ? "\(stem)-\(i)" : "\(stem)-\(i).\(ext)"
+          target = downloads.appendingPathComponent(next)
+          i += 1
+        }
+        try download(entry, to: target, on: device, batch: device.control)
+      }
+    }
+  }
   func checkUpdates() {
     guard !checkingUpdate else { return }
     checkingUpdate = true
@@ -120,7 +157,7 @@ final class Browser: ObservableObject {
         case .success(let update?):
           self.availableUpdate = update
         case .success(nil):
-          self.updateNotice = "Twinport \(AppUpdate.currentVersion) is up to date."
+          self.updateNotice = "Galileo \(AppUpdate.currentVersion) is up to date."
         case .failure(let error):
           self.error = "Couldn’t check for updates.\n\n\(error.localizedDescription)"
         }
@@ -129,7 +166,7 @@ final class Browser: ObservableObject {
   }
   func downloadUpdate(_ update: AppUpdate) {
     availableUpdate = nil
-    message = "Downloading Twinport \(update.version)…"
+    message = "Downloading Galileo \(update.version)…"
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result { try update.downloadToDownloads() }
       DispatchQueue.main.async {
@@ -185,18 +222,18 @@ final class Browser: ObservableObject {
   var canInstall: Bool { online && !wireless && !busy && !connecting }
   func installer() {
     guard canInstall, let key = session,
-      let apk = Bundle.main.url(forResource: "Twinport", withExtension: "apk")
+      let apk = Bundle.main.url(forResource: "Galileo", withExtension: "apk")
     else { return }
     showWiFi = false
     transfer(
       key, volume, refreshPhone: true,
       { [weak self] error in
-        if error == nil { self?.message = "Open Twinport.apk in Downloads on your phone." }
+        if error == nil { self?.message = "Open Galileo.apk in Downloads on your phone." }
       }
     ) { device in
       let folder = try device.folderID("Download")
       var entry = try local(apk)
-      entry.name = "Twinport.apk"
+      entry.name = "Galileo.apk"
       if let existing = try device.list(folder).first(where: { $0.name == entry.name }),
         !existing.directory, existing.size == entry.size {
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -211,7 +248,7 @@ final class Browser: ObservableObject {
     guard !busy, !connecting else { return }
     let ip = address.trimmingCharacters(in: .whitespacesAndNewlines)
     guard CableOffer.validIP(ip) else {
-      setupMessage = "Enter the Wi-Fi address shown in Twinport on your phone."
+      setupMessage = "Enter the Wi-Fi address shown in Galileo on your phone."
       return
     }
     confirmation = ""
@@ -364,12 +401,21 @@ final class Browser: ObservableObject {
         link?.alive == true
         && (try? link?.wire.call("hello", to: link?.readyInfo ?? "", timeout: 10)) != nil
       let label = link?.usb.connected == true ? "USB + Wi-Fi" : "Wi-Fi"
+      let incoming: [String]
+      if active, let data = try? link?.wire.call("inbox", timeout: 4), !data.isEmpty {
+        incoming = String(decoding: data, as: UTF8.self)
+          .split(separator: "\n")
+          .compactMap { Data(base64Encoded: String($0)).flatMap { String(data: $0, encoding: .utf8) } }
+      } else {
+        incoming = []
+      }
       DispatchQueue.main.async {
         self.polling = false
         guard self.session == key, self.wireless, !self.busy else { return }
         if active {
           self.pollMisses = 0
           if self.connection != label { self.connection = label }
+          if !incoming.isEmpty { self.pullSharedFromPhone(incoming) }
         } else {
           self.pollMisses += 1
           if self.pollMisses >= 2 {

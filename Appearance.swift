@@ -15,20 +15,21 @@ struct FerryButton: ButtonStyle {
       Group {
         if glass {
           configuration.label
-            .background(Color.primary.opacity(hovering && enabled ? 0.105 : 0.035), in: Capsule())
+            .background(Color.primary.opacity(hovering && enabled ? 0.105 : 0.045), in: Capsule())
             .glassEffect(.regular.interactive(), in: .capsule)
         } else {
           configuration.label.background(
-            Color(nsColor: .labelColor).opacity(hovering && enabled ? 0.07 : 0),
+            Color(nsColor: .labelColor).opacity(hovering && enabled ? 0.075 : 0),
             in: RoundedRectangle(cornerRadius: 7))
         }
       }
+      .focusEffectDisabled()
       .contentShape(Rectangle())
       .pointerStyle(enabled ? .link : .default)
       .onHover { hovering = $0 }
-      .scaleEffect(reduced || !enabled ? 1 : configuration.isPressed ? 0.94 : hovering ? 1.035 : 1)
-      .animation(reduced ? nil : .snappy(duration: 0.19), value: hovering)
-      .animation(reduced ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+      .scaleEffect(reduced || !enabled ? 1 : configuration.isPressed ? 0.95 : hovering ? 1.02 : 1)
+      .animation(reduced ? nil : .snappy(duration: 0.18), value: hovering)
+      .animation(reduced ? nil : .snappy(duration: 0.14), value: configuration.isPressed)
     }
   }
 }
@@ -42,7 +43,7 @@ struct WiFiSetup: View {
       if model.online && !model.wireless {
         Label("USB connected", systemImage: "cable.connector").font(.title2.bold())
         Text(
-          "You can transfer files now. To also use Wi-Fi, keep both devices on the same network and tap Start sharing in Twinport on Android. Pairing is automatic."
+          "You can transfer files now. To also use Wi-Fi, keep both devices on the same network and tap Start sharing in Galileo on Android. Pairing is automatic."
         )
         .fixedSize(horizontal: false, vertical: true)
         if !model.cableStatus.isEmpty { Text(model.cableStatus).fontWeight(.medium) }
@@ -50,6 +51,10 @@ struct WiFiSetup: View {
           Button("Send installer") { model.installer() }.disabled(!model.canInstall)
           Button("Pair over USB") { model.retryCable() }.disabled(!model.canInstall)
           Spacer()
+          Button("Check updates") {
+            model.showWiFi = false
+            model.checkUpdates()
+          }.disabled(model.checkingUpdate)
           Button("Done") { model.showWiFi = false }.keyboardShortcut(.defaultAction)
         }.pointerStyle(.link)
       } else if model.online && model.wireless {
@@ -60,13 +65,17 @@ struct WiFiSetup: View {
             model.showWiFi = false
             model.runLinkTest()
           }
+          Button("Check updates") {
+            model.showWiFi = false
+            model.checkUpdates()
+          }.disabled(model.checkingUpdate)
           Spacer()
           Button("Done") { model.showWiFi = false }.keyboardShortcut(.defaultAction)
         }.pointerStyle(.link)
       } else {
         Label("Connect your Android", systemImage: "wifi").font(.title2.bold())
         Text(
-          "Tap Start sharing in Twinport on Android. With USB File transfer on, pairing is automatic. For Wi-Fi alone, enter the phone’s address."
+          "Tap Start sharing in Galileo on Android. With USB File transfer on, pairing is automatic. For Wi-Fi alone, enter the phone’s address."
         ).fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
           GridRow {
@@ -88,11 +97,15 @@ struct WiFiSetup: View {
         }
         HStack {
           if model.connecting { ProgressView().controlSize(.small) }
+          Button("Check updates") {
+            model.showWiFi = false
+            model.checkUpdates()
+          }.disabled(model.checkingUpdate)
           Spacer()
           Button("Cancel") { model.showWiFi = false }.keyboardShortcut(.cancelAction)
           Button("Connect") { model.useWiFi(address) }.keyboardShortcut(.defaultAction)
         }.disabled(model.connecting).pointerStyle(.link)
       }
-    }.padding(26).frame(width: 430).interactiveDismissDisabled(model.connecting)
+    }.padding(26).frame(width: 450).interactiveDismissDisabled(model.connecting)
   }
 }

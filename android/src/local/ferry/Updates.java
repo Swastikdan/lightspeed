@@ -10,7 +10,8 @@ import org.json.*;
 
 final class Updates {
   static final String REPO = "Swastikdan/twinport";
-  static final String APK = "Twinport.apk";
+  static final String APK = "Galileo.apk";
+  static final String FALLBACK_APK = "Twinport.apk";
   static final long MAX_APK_BYTES = 20L * 1024L * 1024L;
   final String version;
   final Uri url;
@@ -65,10 +66,11 @@ final class Updates {
     JSONArray assets = release.getJSONArray("assets");
     for (int i = 0; i < assets.length(); i++) {
       JSONObject asset = assets.getJSONObject(i);
-      if (!APK.equals(asset.getString("name"))) continue;
+      String name = asset.getString("name");
+      if (!APK.equals(name) && !FALLBACK_APK.equals(name)) continue;
       String link = asset.getString("browser_download_url");
       if (link.startsWith("https://github.com/" + REPO + "/releases/download/")
-          && link.endsWith("/" + APK)) return new Updates(version, Uri.parse(link));
+          && link.endsWith("/" + name)) return new Updates(version, Uri.parse(link));
     }
     throw new IOException("Twinport " + version + " has no Android download yet.");
   }
@@ -138,7 +140,7 @@ final class Updates {
         pm.getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
     if (archive == null || !context.getPackageName().equals(archive.packageName)) {
       tmp.delete();
-      throw new IOException("Downloaded file is not a valid Twinport update.");
+      throw new IOException("Downloaded file is not a valid Galileo update.");
     }
     PackageInfo current =
         pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);

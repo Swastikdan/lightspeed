@@ -1,10 +1,10 @@
 import SwiftUI
 
-@main struct TwinportApp: App {
+@main struct GalileoApp: App {
   @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
   @StateObject private var model = Browser()
   var body: some Scene {
-    Window("Twinport", id: "main") {
+    Window("Galileo", id: "main") {
       Home(model: model).frame(minWidth: 800, minHeight: 520)
         .onAppear { delegate.attach(model) }
     }.defaultSize(width: 1050, height: 680).windowStyle(.hiddenTitleBar)
@@ -56,7 +56,7 @@ struct Home: View {
       HStack(spacing: 12) {
         Image(nsImage: NSApp.applicationIconImage)
           .resizable().interpolation(.high).frame(width: 32, height: 32)
-        Text("Twinport").font(.system(size: 20, weight: .bold, design: .rounded))
+        Text("Galileo").font(.system(size: 20, weight: .bold, design: .rounded))
         Divider().frame(height: 18).padding(.horizontal, 2)
         ConnectionBadge(online: model.online, connection: model.connection)
         Spacer()
@@ -73,12 +73,23 @@ struct Home: View {
         }.padding(.horizontal, 10).frame(width: 195, height: 31)
           .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
         Button {
+          model.checkUpdates()
+        } label: {
+          Group {
+            if model.checkingUpdate {
+              ProgressView().controlSize(.small)
+            } else {
+              Image(systemName: "arrow.down.circle").font(.system(size: 14.5, weight: .medium))
+            }
+          }.frame(width: 30, height: 30)
+        }.help("Check for Updates").disabled(model.checkingUpdate).focusEffectDisabled()
+        Button {
           model.browse(model.folder)
           model.check(force: true)
         } label: {
           Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .medium)).frame(
             width: 30, height: 30)
-        }.help("Refresh (⌘R)").disabled(model.busy || model.connecting)
+        }.help("Refresh (⌘R)").disabled(model.busy || model.connecting).focusEffectDisabled()
         Button {
           model.setupMessage = ""
           model.showWiFi = true
@@ -87,6 +98,7 @@ struct Home: View {
             .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 14).frame(height: 32)
             .foregroundStyle(Color(nsColor: .labelColor))
         }.buttonStyle(FerryButton(glass: true)).disabled(model.busy || model.connecting)
+          .focusEffectDisabled()
       }.padding(.horizontal, 20).frame(height: 60)
       Divider()
       HStack(spacing: 0) {
@@ -144,7 +156,7 @@ struct Home: View {
                 .horizontal, 6
               ).frame(height: 26)
             }
-            .help("Copy Twinport.apk to the phone’s Download folder")
+            .help("Copy Galileo.apk to the phone’s Download folder")
           }
         }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).frame(
           height: 36)
@@ -166,7 +178,7 @@ struct Home: View {
         Text(model.testResult ?? "")
       }
       .alert(
-        "Twinport \(model.availableUpdate?.version ?? "") is available",
+        "Galileo \(model.availableUpdate?.version ?? "") is available",
         isPresented: Binding(
           get: { model.availableUpdate != nil }, set: { if !$0 { model.availableUpdate = nil } })
       ) {
@@ -179,10 +191,10 @@ struct Home: View {
         }
         Button("Later", role: .cancel) { model.availableUpdate = nil }
       } message: {
-        Text("Saves Twinport-macOS.zip from GitHub Releases to your Downloads folder.")
+        Text("Saves Galileo-macOS.zip from GitHub Releases to your Downloads folder.")
       }
       .alert(
-        "Twinport",
+        "Galileo",
         isPresented: Binding(
           get: { model.updateNotice != nil }, set: { if !$0 { model.updateNotice = nil } })
       ) {
@@ -191,7 +203,7 @@ struct Home: View {
         Text(model.updateNotice ?? "")
       }
       .alert(
-        "Twinport",
+        "Galileo",
         isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })
       ) {
         Button("OK") { model.error = nil }
@@ -334,7 +346,7 @@ struct Arrow: View {
           in: RoundedRectangle(cornerRadius: 6)
         )
         .contentShape(Rectangle())
-    }.disabled(!enabled).accessibilityLabel(help).help(help)
+    }.disabled(!enabled).accessibilityLabel(help).help(help).focusEffectDisabled()
       .onHover { hover = $0 }
 
   }
@@ -369,13 +381,8 @@ struct ConnectionBadge: View {
       }
       .padding(.horizontal, 6).padding(.vertical, 3)
       .background(
-        (hasUSB && hasWiFi ? usbColor : (hasWiFi ? wifiColor : usbColor)).opacity(0.07),
+        (hasUSB && hasWiFi ? usbColor : (hasWiFi ? wifiColor : usbColor)).opacity(0.08),
         in: Capsule()
-      )
-      .overlay(
-        Capsule().strokeBorder(
-          (hasUSB && hasWiFi ? usbColor : (hasWiFi ? wifiColor : usbColor)).opacity(0.18),
-          lineWidth: 0.75)
       )
     }
   }
