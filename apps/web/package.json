@@ -1,0 +1,21 @@
+{
+  "name": "@lightspeed/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node build.mjs --prepare-only && astro dev",
+    "build": "node build.mjs",
+    "preview": "astro preview",
+    "lint": "biome lint --error-on-warnings .",
+    "format": "biome check --write .",
+    "format:check": "biome ci --error-on-warnings ."
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^5.18.2",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11"
+  }
+}

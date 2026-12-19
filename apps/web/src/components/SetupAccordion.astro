@@ -1,0 +1,61 @@
+---
+const modes = [
+  {
+    title: 'Wi-Fi only (AirDrop-style)',
+    open: true,
+    body: 'Tap Start sharing on Android while on the same trusted Wi-Fi network. Enter the address on your Mac and match the four digits on both devices. Choose Trust this Mac to reconnect automatically via Bonjour even if the phone’s IP changes.',
+  },
+  {
+    title: 'USB only',
+    open: false,
+    body: 'Unlock your phone, connect a USB data cable, and pick File transfer in the Android notification. USB debugging stays off — no phone app required.',
+  },
+  {
+    title: 'USB + Wi-Fi speed bonding',
+    open: false,
+    body: 'Start sharing on Wi-Fi, then plug in USB and choose File transfer. Match the code and trust the Mac once. Lightspeed reconnects the same devices automatically and splits files ≥ 2 MiB across both links whenever wireless slows down.',
+  },
+]
+---
+
+<section id="setup" class="py-20 sm:py-24">
+  <div class="mx-auto max-w-3xl px-5 sm:px-6">
+    <div class="text-center">
+      <p class="text-[12.5px] font-medium tracking-[0.02em] text-zinc-500 uppercase">Workflow</p>
+      <h2
+        class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
+      >
+        Three ways to connect
+      </h2>
+      <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400">
+        Drag between panes, drop files on the MacBook notch or menu bar icon, or right-click in
+        Finder and choose <strong class="font-medium text-zinc-200">Share → Lightspeed</strong>.
+      </p>
+    </div>
+
+    <div
+      class="mt-10 divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface"
+    >
+      {modes.map((item) => (
+        <details class="group" open={item.open}>
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 text-[15.5px] font-semibold tracking-[-0.015em] text-white transition-colors hover:bg-white/[0.025] [&::-webkit-details-marker]:hidden">
+            <span>{item.title}</span>
+            <svg
+              viewBox="0 0 16 16"
+              class="ls-chevron h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </summary>
+          <p class="px-6 pb-5 text-[14.5px] leading-[1.65] text-zinc-400">{item.body}</p>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>

@@ -1,9 +1,9 @@
 .DS_Store
-Ferry.app/
-Twinport.app/
-Galileo.app/
-Lightspeed.app/
-android/*.apk
-dist/
-site/dist/
+*.app/
+*.apk
 *.xcresult
+node_modules/
+.turbo/
+.native-build/
+.wrangler/
+dist/

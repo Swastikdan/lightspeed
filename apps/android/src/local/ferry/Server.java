@@ -1,0 +1,554 @@
+package local.ferry;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.net.ssl.*;
+
+public final class Server implements Closeable {
+  public interface Listener {
+    boolean approve(String client) throws Exception;
+
+    default boolean approveHost(String client, String hostName) throws Exception {
+      return approve(client);
+    }
+
+    default boolean isTrusted(String tokenHash) {
+      return false;
+    }
+
+    default void onActivity() {}
+
+    void changed(File f);
+
+    default void completed(String name, boolean sent, long bytes) {}
+
+    default void pairedByCable() {}
+
+    default void progress(String phase, long usb, long wifi, int available) {}
+
+    default void progress(
+        String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
+      progress(phase, usb, wifi, available);
+    }
+
+    default void receivedClip(String text, boolean automatic) throws IOException {}
+  }
+
+  static final int MAX = 8 * 1024 * 1024;
+  static final int IO_BUF = 512 * 1024;
+  static final int MAX_FAILED_ATTEMPTS = 3;
+  static final long COOLDOWN_MS = 60_000L;
+
+  static final java.util.concurrent.ConcurrentLinkedQueue<String> pendingInbox =
+      new java.util.concurrent.ConcurrentLinkedQueue<>();
+  static final java.util.concurrent.ConcurrentLinkedQueue<String> pendingClips =
+      new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+  static void enqueueShare(String relativePath) {
+    if (relativePath != null && !relativePath.isEmpty()) pendingInbox.add(relativePath);
+  }
+
+  static void enqueueClip(String text) {
+    if (text != null && !text.isEmpty() && text.length() <= 65536) pendingClips.add(text);
+  }
+
+  final File root;
+  final String model, marker;
+  final SSLServerSocket server;
+  final Listener listener;
+  final Set<Socket> clients = ConcurrentHashMap.newKeySet();
+  final ExecutorService workers = Executors.newFixedThreadPool(8);
+  final ConcurrentHashMap<String, long[]> rateLimits = new ConcurrentHashMap<>();
+  final Object approvalLock = new Object();
+  private volatile String authorized;
+  volatile boolean closed;
+
+  public Server(
+      SSLContext context,
+      InetAddress bind,
+      File root,
+      String model,
+      String marker,
+      Listener listener)
+      throws Exception {
+    this.root = root.getCanonicalFile();
+    this.model = model;
+    this.marker = marker;
+    this.listener = listener;
+    server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(48371, 8, bind);
+    server.setEnabledProtocols(new String[] {"TLSv1.3", "TLSv1.2"});
+    try {
+      server.setReceiveBufferSize(IO_BUF);
+    } catch (Exception ignored) {
+    }
+  }
+
+  private static final class WorkerState implements Closeable {
+    final byte[] buffer = new byte[IO_BUF];
+    File openFile;
+    String openMode;
+    RandomAccessFile raf;
+
+    RandomAccessFile file(File target, String mode) throws IOException {
+      if (raf != null && target.equals(openFile) && mode.equals(openMode)) return raf;
+      close();
+      raf = new RandomAccessFile(target, mode);
+      openFile = target;
+      openMode = mode;
+      return raf;
+    }
+
+    void closeIfMatches(File target) {
+      if (openFile != null
+          && (openFile.equals(target) || openFile.getPath().startsWith(target.getPath() + "/"))) {
+        close();
+      }
+    }
+
+    public void close() {
+      if (raf != null) {
+        try {
+          raf.close();
+        } catch (Exception ignored) {
+        }
+        raf = null;
+        openFile = null;
+        openMode = null;
+      }
+    }
+  }
+
+  static String sanitizeHost(String raw) {
+    if (raw == null) return "Unknown Mac";
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < raw.length() && out.length() < 48; i++) {
+      char c = raw.charAt(i);
+      if (c >= 32 && c != 127) out.append(c);
+    }
+    String clean = out.toString().trim();
+    return clean.isEmpty() ? "Unknown Mac" : clean;
+  }
+
+  static String hashToken(String token) throws Exception {
+    return hex(MessageDigest.getInstance("SHA-256").digest(utf(token.toLowerCase(Locale.US))));
+  }
+
+  private boolean isBlocked(String ip) {
+    long[] entry = rateLimits.get(ip);
+    if (entry == null) return false;
+    return entry[0] >= MAX_FAILED_ATTEMPTS && (System.currentTimeMillis() - entry[1]) < COOLDOWN_MS;
+  }
+
+  private void recordFailure(String ip) {
+    long now = System.currentTimeMillis();
+    rateLimits.compute(
+        ip,
+        (k, old) -> {
+          if (old == null || now - old[1] > COOLDOWN_MS) return new long[] {1, now};
+          return new long[] {old[0] + 1, now};
+        });
+  }
+
+  private void clearFailure(String ip) {
+    rateLimits.remove(ip);
+  }
+
+  public void serve() {
+    while (!closed)
+      try {
+        Socket client = server.accept();
+        String ip = client.getInetAddress().getHostAddress();
+        if (closed || clients.size() >= 8 || isBlocked(ip)) {
+          client.close();
+          continue;
+        }
+        clients.add(client);
+        workers.execute(
+            () -> {
+              WorkerState state = new WorkerState();
+              try (Socket s = client;
+                  WorkerState autoClose = state) {
+                s.setSoTimeout(120000);
+                s.setTcpNoDelay(true);
+                try {
+                  s.setSendBufferSize(IO_BUF);
+                  s.setReceiveBufferSize(IO_BUF);
+                } catch (Exception ignored) {
+                }
+                DataInputStream in =
+                    new DataInputStream(new BufferedInputStream(s.getInputStream(), IO_BUF));
+                DataOutputStream out =
+                    new DataOutputStream(new BufferedOutputStream(s.getOutputStream(), IO_BUF));
+                while (!closed) {
+                  int length = in.readInt();
+                  if (length <= 0 || length > 96 * 1024) break;
+                  String[] fields =
+                      new String(read(in, length), StandardCharsets.UTF_8).split("\n", -1);
+                  if (fields.length != 6) break;
+                  try {
+                    boolean pairing = fields[0].equals("pair") || fields[0].equals("pairUSB");
+                    String hostName = "Mac";
+                    if (pairing) {
+                      String meta = decode(fields[3]);
+                      if (!meta.startsWith("host:")) throw new IOException("Missing Mac name.");
+                      hostName = sanitizeHost(meta.substring(5));
+                    }
+                    if ((fields[0].equals("resume") && !listener.isTrusted(hashToken(fields[1])))
+                        || !allow(fields[1], fields[0].equals("pairUSB"), pairing, hostName, ip))
+                      throw new IOException("Approve Lightspeed on the phone.");
+                    listener.onActivity();
+                    handle(fields, in, out, state);
+                    out.flush();
+                  } catch (Exception e) {
+                    state.close();
+                    byte[] msg =
+                        utf(e.getMessage() == null ? "Phone request failed" : e.getMessage());
+                    out.writeInt(-msg.length);
+                    out.write(msg);
+                    out.flush();
+                    break;
+                  }
+                }
+              } catch (Exception ignored) {
+              } finally {
+                clients.remove(client);
+              }
+            });
+      } catch (Exception e) {
+        if (closed) return;
+      }
+  }
+
+  static String approvalCode(String fingerprint, String token) throws Exception {
+    byte[] hash = MessageDigest.getInstance("SHA-256").digest(utf(fingerprint + token));
+    return String.format(
+        Locale.US,
+        "%04d",
+        (((hash[0] & 255) << 16) | ((hash[1] & 255) << 8) | (hash[2] & 255)) % 10000);
+  }
+
+  void revokeSessions() {
+    authorized = null;
+    for (Socket socket : clients) {
+      try {
+        socket.close();
+      } catch (IOException ignored) {
+      }
+    }
+  }
+
+  private boolean allow(String token, boolean cable, boolean pairing, String hostName, String ip)
+      throws Exception {
+    if (closed || isBlocked(ip)) return false;
+    if (!token.matches("[a-f0-9]{64}")) {
+      recordFailure(ip);
+      return false;
+    }
+    String tokenHash = hashToken(token);
+    // A cable receipt binds the two transports. It never grants permission by itself.
+    if (cable) {
+      String proof = hex(MessageDigest.getInstance("SHA-256").digest(utf(marker + token)));
+      File receipt = new File(root, "Download/Ferry-USB-" + proof + ".txt");
+      if (!Files.isRegularFile(receipt.toPath(), LinkOption.NOFOLLOW_LINKS)
+          || receipt.length() != 64
+          || !MessageDigest.isEqual(Files.readAllBytes(receipt.toPath()), utf(proof))
+          || !receipt.delete()) {
+        recordFailure(ip);
+        return false;
+      }
+      listener.changed(receipt);
+    }
+    if (listener.isTrusted(tokenHash)) return !closed;
+    String current = authorized;
+    if (current != null && MessageDigest.isEqual(utf(current), utf(token))) return !closed;
+    if (!pairing) return false;
+    synchronized (approvalLock) {
+      if (closed) return false;
+      if (listener.isTrusted(tokenHash)) return true;
+      if (authorized != null && MessageDigest.isEqual(utf(authorized), utf(token))) return true;
+      if (!listener.approveHost(token, hostName) || closed) {
+        recordFailure(ip);
+        return false;
+      }
+      if (!listener.isTrusted(tokenHash)) authorized = token;
+      clearFailure(ip);
+      if (cable) listener.pairedByCable();
+      return true;
+    }
+  }
+
+  public static String hex(byte[] bytes) {
+    StringBuilder s = new StringBuilder();
+    for (byte b : bytes) s.append(String.format(Locale.US, "%02x", b & 255));
+    return s.toString();
+  }
+
+  static byte[] utf(String s) {
+    return s.getBytes(StandardCharsets.UTF_8);
+  }
+
+  static byte[] read(DataInputStream in, int n) throws IOException {
+    byte[] bytes = new byte[n];
+    in.readFully(bytes);
+    return bytes;
+  }
+
+  static String decode(String text) {
+    return new String(Base64.getDecoder().decode(text), StandardCharsets.UTF_8);
+  }
+
+  private boolean isProtectedControlPath(File target) {
+    String rel =
+        target.getPath().startsWith(root.getPath() + "/")
+            ? target.getPath().substring(root.getPath().length() + 1)
+            : "";
+    String name = target.getName();
+    if (name.startsWith("Ferry-Link-") || name.startsWith("Ferry-USB-")) return true;
+    String lower = rel.toLowerCase(Locale.US);
+    return lower.equals("android/data")
+        || lower.startsWith("android/data/")
+        || lower.equals("android/obb")
+        || lower.startsWith("android/obb/");
+  }
+
+  File resolve(String encoded) throws IOException {
+    String path = decode(encoded);
+    if (path.isEmpty()) return root;
+    File f = root;
+    for (String part : path.split("/", -1)) {
+      if (part.isEmpty() || part.equals(".") || part.equals("..") || part.indexOf(0) >= 0)
+        throw new IOException("Invalid path");
+      f = new File(f, part);
+      if (Files.isSymbolicLink(f.toPath())) throw new IOException("Links are not supported");
+    }
+    if (!f.getCanonicalPath().startsWith(root.getPath() + "/"))
+      throw new IOException("Outside shared storage");
+    return f;
+  }
+
+  private static void reply(DataOutputStream out, byte[] data) throws IOException {
+    out.writeInt(data.length);
+    if (data.length > 0) out.write(data);
+  }
+
+  private void handle(String[] a, DataInputStream in, DataOutputStream out, WorkerState state)
+      throws Exception {
+    File f = resolve(a[2]);
+    long pos = Long.parseLong(a[4]);
+    int count = Integer.parseInt(a[5]);
+    if (pos < 0 || count < 0 || count > MAX) throw new IOException("Invalid byte range");
+    if (f.equals(root)
+        && !Arrays.asList(
+                "list",
+                "hello",
+                "resume",
+                "pair",
+                "pairUSB",
+                "status",
+                "inbox",
+                "clips",
+                "pushclip")
+            .contains(a[0])) throw new IOException("Protected folder");
+    if (Arrays.asList("mkdir", "create", "write", "move", "remove").contains(a[0])
+        && isProtectedControlPath(f)) throw new IOException("Protected system or session file.");
+    if (!a[3].isEmpty()
+        && Arrays.asList("hello", "read", "write", "hash", "status").contains(a[0])) {
+      String meta = decode(a[3]);
+      if (!meta.startsWith("host:")) {
+        String[] info = meta.split(",");
+        // The Mac reports completion only after publishing the verified file.
+        if (a[0].equals("status")
+            && info.length >= 4
+            && (info[0].equals("sent") || info[0].equals("received"))) {
+          if (!f.equals(root)) listener.completed(f.getName(), info[0].equals("sent"), pos);
+          reply(out, new byte[0]);
+          return;
+        }
+        if (info.length >= 4) {
+          int done = info.length >= 6 ? Integer.parseInt(info[4]) : 0;
+          int total = info.length >= 6 ? Integer.parseInt(info[5]) : 0;
+          listener.progress(
+              info[0],
+              Long.parseLong(info[1]),
+              Long.parseLong(info[2]),
+              Integer.parseInt(info[3]),
+              done,
+              total);
+        }
+      }
+    }
+    switch (a[0]) {
+      case "status":
+        reply(out, new byte[0]);
+        return;
+      case "inbox":
+        {
+          StringBuilder sb = new StringBuilder();
+          String next;
+          while ((next = pendingInbox.poll()) != null) {
+            sb.append(Base64.getEncoder().encodeToString(utf(next))).append("\n");
+          }
+          reply(out, utf(sb.toString()));
+          return;
+        }
+      case "clips":
+        {
+          StringBuilder sb = new StringBuilder();
+          String next;
+          while ((next = pendingClips.poll()) != null) {
+            sb.append(Base64.getEncoder().encodeToString(utf(next))).append("\n");
+          }
+          reply(out, utf(sb.toString()));
+          return;
+        }
+      case "pushclip":
+        {
+          if (!a[3].isEmpty()) {
+            String clipText = decode(a[3]);
+            if (utf(clipText).length > 65536) throw new IOException("Clipboard text is too large.");
+            listener.receivedClip(clipText, pos == 1);
+          }
+          reply(out, new byte[0]);
+          return;
+        }
+      case "resume":
+      case "pair":
+      case "pairUSB":
+        reply(
+            out,
+            utf(
+                model
+                    + "\n"
+                    + marker
+                    + "\n"
+                    + (listener.isTrusted(hashToken(a[1])) ? "trusted" : "once")));
+        return;
+      case "hello":
+        reply(out, utf(model + "\n" + marker));
+        return;
+      case "list":
+        {
+          File[] items = f.listFiles();
+          if (items == null) throw new IOException("Cannot read this folder.");
+          StringBuilder text = new StringBuilder();
+          for (File file : items) {
+            if (file.getName().equals(marker) || Files.isSymbolicLink(file.toPath())) continue;
+            boolean directory = file.isDirectory();
+            if (!directory && !file.isFile()) continue;
+            text.append(directory ? "d " : "f ")
+                .append(directory ? 0 : file.length())
+                .append(" ")
+                .append(Base64.getEncoder().encodeToString(utf(file.getName())))
+                .append("\n");
+          }
+          reply(out, utf(text.toString()));
+          return;
+        }
+      case "mkdir":
+        if (!f.mkdir()) throw new IOException("Cannot create folder.");
+        break;
+      case "create":
+        if (!f.createNewFile()) throw new IOException("File already exists.");
+        break;
+      case "read":
+        {
+          RandomAccessFile file = state.file(f, "r");
+          file.seek(pos);
+          out.writeInt(count);
+          int remaining = count;
+          while (remaining > 0) {
+            int want = Math.min(state.buffer.length, remaining);
+            int n = file.read(state.buffer, 0, want);
+            if (n < 0) throw new EOFException("Unexpected end of file.");
+            out.write(state.buffer, 0, n);
+            remaining -= n;
+          }
+          return;
+        }
+      case "write":
+        {
+          if (!f.isFile() || !f.getName().matches("Ferry-[A-Fa-f0-9-]+[.]part"))
+            throw new IOException("Missing temporary file.");
+          RandomAccessFile file = state.file(f, "rw");
+          file.seek(pos);
+          int remaining = count;
+          while (remaining > 0) {
+            int want = Math.min(state.buffer.length, remaining);
+            in.readFully(state.buffer, 0, want);
+            file.write(state.buffer, 0, want);
+            remaining -= want;
+          }
+          reply(out, new byte[0]);
+          return;
+        }
+      case "hash":
+        {
+          state.closeIfMatches(f);
+          MessageDigest hash = MessageDigest.getInstance("SHA-256");
+          try (InputStream file = new BufferedInputStream(new FileInputStream(f), IO_BUF)) {
+            int n;
+            while (!closed && (n = file.read(state.buffer)) != -1) hash.update(state.buffer, 0, n);
+          }
+          reply(out, utf(hex(hash.digest())));
+          return;
+        }
+      case "move":
+        {
+          state.closeIfMatches(f);
+          File dest = resolve(a[3]);
+          if (isProtectedControlPath(dest))
+            throw new IOException("Protected system or session file.");
+          if (!f.getParentFile().equals(dest.getParentFile()) || dest.exists())
+            throw new IOException("Destination already exists.");
+          Files.move(f.toPath(), dest.toPath());
+          listener.changed(dest);
+          break;
+        }
+      case "remove":
+        state.closeIfMatches(f);
+        if (f.isDirectory())
+          Files.walkFileTree(
+              f.toPath(),
+              new SimpleFileVisitor<Path>() {
+                public FileVisitResult visitFile(
+                    Path path, java.nio.file.attribute.BasicFileAttributes attrs)
+                    throws IOException {
+                  Files.delete(path);
+                  return FileVisitResult.CONTINUE;
+                }
+
+                public FileVisitResult postVisitDirectory(Path path, IOException e)
+                    throws IOException {
+                  if (e != null) throw e;
+                  Files.delete(path);
+                  return FileVisitResult.CONTINUE;
+                }
+              });
+        else Files.delete(f.toPath());
+        break;
+      default:
+        throw new IOException("Unknown request.");
+    }
+    listener.changed(f);
+    reply(out, new byte[0]);
+  }
+
+  public void close() {
+    closed = true;
+    try {
+      server.close();
+    } catch (Exception ignored) {
+    }
+    for (Socket s : clients)
+      try {
+        s.close();
+      } catch (Exception ignored) {
+      }
+    workers.shutdownNow();
+  }
+}
