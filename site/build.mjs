@@ -1,8 +1,11 @@
 import { mkdir, copyFile, writeFile, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-await mkdir('dist', {recursive:true})
+await mkdir('dist/screenshots', {recursive:true})
 for (const file of ['icon.svg','style.css']) await copyFile(file,'dist/'+file)
+for (const shot of ['android-home.png','android-access-gate.png']) {
+  await copyFile('../docs/screenshots/'+shot, 'dist/screenshots/'+shot)
+}
 
 // Generate a fixed landscape so the illustration stays identical across builds.
 let seed = 275

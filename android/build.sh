@@ -9,7 +9,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/classes" "$tmp/gen"
 aapt2 compile --dir res -o "$tmp/res.zip"
-aapt2 link "$tmp/res.zip" -I "$jar" --manifest AndroidManifest.xml --java "$tmp/gen" -o "$tmp/app.apk"
+version_args=()
+if [ -n "${GALILEO_VERSION:-}" ] || [ -n "${GALILEO_BUILD:-}" ]; then
+  version_args+=(--replace-version)
+  [ -n "${GALILEO_VERSION:-}" ] && version_args+=(--version-name "$GALILEO_VERSION")
+  [ -n "${GALILEO_BUILD:-}" ] && version_args+=(--version-code "$GALILEO_BUILD")
+fi
+aapt2 link "$tmp/res.zip" -I "$jar" --manifest AndroidManifest.xml "${version_args[@]}" --java "$tmp/gen" -o "$tmp/app.apk"
 javac -source 11 -target 11 -classpath "$jar" -d "$tmp/classes" src/local/ferry/*.java "$tmp"/gen/local/ferry/*.java
 d8 --min-api 30 --lib "$jar" --output "$tmp" "$tmp"/classes/local/ferry/*.class
 (cd "$tmp"; zip -q app.apk classes.dex)

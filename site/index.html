@@ -4,29 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Galileo — File transfer between Mac and Android</title>
-<meta name="description" content="Drag files between Mac and Android over USB, Wi-Fi or both. Keep transfers local. USB works without a phone app.">
+<meta name="description" content="Drag files between Mac and Android over USB, local Wi-Fi, or both at once. Private transfers, SHA-256 verified, notch &amp; menu bar drops, zero Developer Options.">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <a class="brand" href="./"><img src="icon.svg" alt="">Galileo</a>
-  <nav><a href="#setup">How it works</a><a href="https://github.com/Swastikdan/twinport">GitHub ↗</a></nav>
+  <nav>
+    <a href="#mobile">Android app</a>
+    <a href="#why">Why Galileo</a>
+    <a href="#setup">How it works</a>
+    <a href="https://github.com/Swastikdan/twinport">GitHub ↗</a>
+  </nav>
 </header>
 <main>
 <section class="hero">
   <h1>Mac <svg aria-hidden="true" viewBox="0 0 100 80"><path d="M9 24h82L73 6m18 18L73 42M91 56H9l18 18M9 56l18-18"/></svg> Android</h1>
-  <p>Drag and drop files over USB, Wi-Fi, or both at once.<br>Everything stays on your devices.</p>
+  <p>Drag and drop files over USB, local Wi-Fi, or both at once.<br>Everything stays private on your own devices.</p>
   <div class="downloads">
     <div><a class="mac" href="https://github.com/Swastikdan/twinport/releases/latest/download/Galileo-macOS.zip">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.3 1c.1 2.7-2.1 5.4-4.8 5.3C12.3 3.9 14.5 1.3 17.3 1ZM20.8 8.6c-3.8 2.3-3.1 7.3.8 8.8-1.1 2.8-3.2 6.1-5.3 5.6-3.5-1.3-3.8-1.1-6.6 0-3.7 1.1-7.6-6.8-6.9-11.2.5-4.6 4.5-6.6 7.8-5.1 3.5 1.6 5.5-3.3 10.2 1.9Z"/></svg>
       Download for Mac</a><small>Apple Silicon · macOS 26+</small></div>
     <div><a class="android" href="https://github.com/Swastikdan/twinport/releases/latest/download/Galileo.apk">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18a11 11 0 0 1 22 0ZM7 9 4 4m13 5 3-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g fill="white"><circle cx="7" cy="14" r="1.1"/><circle cx="17" cy="14" r="1.1"/></g></svg>
-      Get Android APK</a><small>Android 11+ · For Wi-Fi</small></div>
+      Get Android APK</a><small>Android 11+ · ~53 KB</small></div>
   </div>
-  <a class="notice" href="#install">Ad hoc signed · Not notarized <span>ⓘ</span></a>
-  <figure aria-label="Illustration of Twinport copying Alpine trail.mp4 from a Pixel phone to a Mac over USB and Wi-Fi">
+  <a class="notice" href="#install">v0.0.1 · Ad hoc signed · Not notarized <span>ⓘ</span></a>
+  <figure aria-label="Illustration of Galileo copying Alpine trail.mp4 from a Pixel phone to a Mac over USB and Wi-Fi">
     <div class="window" aria-hidden="true">
       <div class="bar"><i class="lights"></i><img src="icon.svg" alt=""><b>Galileo</b><span class="status">USB + Wi-Fi · 2 connected</span><span class="filter">⚲　Filter files</span> ↻ <span class="pill">Connection</span></div>
       <div class="panes">
@@ -45,27 +50,87 @@
     </div>
   </figure>
 </section>
+
+<section id="mobile" class="showcase">
+  <div class="section-head">
+    <h2>A quiet, 53 KB Android companion</h2>
+    <p>Built in plain Android views with zero bloat. Keep it running in the background over Wi-Fi, share from any app with <b>Send with Galileo</b>, and plug in USB anytime to stack both links.</p>
+  </div>
+  <div class="phones">
+    <div class="phone-card">
+      <div class="phone-frame">
+        <img src="screenshots/android-home.png" alt="Galileo Android companion home screen with sharing switch, background permission row, Trusted Macs, and Recent transfers">
+      </div>
+      <h3>Workspace</h3>
+      <p>One-tap sharing toggle, foreground background service, Trusted Macs (approve once), live transfer card during sends, recent history, and temp in-place updates.</p>
+    </div>
+    <div class="phone-card">
+      <div class="phone-frame">
+        <img src="screenshots/android-access-gate.png" alt="Galileo Android first-run permission screen asking for shared storage access">
+      </div>
+      <h3>Permission gate</h3>
+      <p>Clean first-run check for shared storage access so you never hit cryptic errors or half-empty folders before transferring files.</p>
+    </div>
+  </div>
+  <div class="stats">
+    <div><strong>~90 MB/s</strong><span>Peak 5 GHz Wi-Fi + USB</span></div>
+    <div><strong>53 KB</strong><span>Android APK (no Java install)</span></div>
+    <div><strong>≤ 4 MB</strong><span>Android buffer pool on 20 GB files</span></div>
+    <div><strong>SHA-256</strong><span>Verified on every transfer</span></div>
+  </div>
+</section>
+
+<section id="why" class="why">
+  <div class="section-head">
+    <h2>Why Galileo is better</h2>
+    <p>Android File Transfer is discontinued, USB 2.0 phones stall near 30–35 MB/s, cloud apps upload private media offsite, and ADB needs Developer Options. Galileo bonds standard USB MTP with encrypted local Wi-Fi — no debug modes, no servers.</p>
+  </div>
+  <div class="compare-wrap">
+    <table class="compare">
+      <thead>
+        <tr>
+          <th>Feature</th>
+          <th class="hl">Galileo</th>
+          <th>AFT / OpenMTP</th>
+          <th>LocalSend</th>
+          <th>adb</th>
+          <th>Cloud</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>USB + Wi-Fi simultaneous bonding</td><td class="hl yes">Yes</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+        <tr><td>No Developer Options / debugging</td><td class="hl yes">Yes</td><td>Yes</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+        <tr><td>USB works without a phone app</td><td class="hl yes">Yes</td><td>Yes</td><td>No</td><td>No</td><td>No</td></tr>
+        <tr><td>Private local LAN (no internet)</td><td class="hl yes">Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No</td></tr>
+        <tr><td>TLS pinning + SHA-256 check</td><td class="hl yes">Yes</td><td>No</td><td>Varies</td><td>No</td><td>Server</td></tr>
+        <tr><td>Mac notch, menu bar % &amp; Share menu</td><td class="hl yes">Yes</td><td>No</td><td>No</td><td>No</td><td>Partial</td></tr>
+        <tr><td>Android Share → auto-pull to Mac</td><td class="hl yes">Yes</td><td>No</td><td>Manual</td><td>No</td><td>Delayed</td></tr>
+        <tr><td>Trusted Macs (approve once)</td><td class="hl yes">Yes</td><td>—</td><td>Partial</td><td>Keys</td><td>Account</td></tr>
+        <tr><td>Android app size</td><td class="hl yes">~53 KB</td><td>—</td><td>15–50 MB</td><td>—</td><td>100+ MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <section id="setup">
   <h2>How it works</h2>
-  <p>Open Twinport on your Mac and choose a connection. Once your phone appears on the right, drag files or folders between the two panes or directly from Finder.</p>
+  <p>Open Galileo on your Mac and pick a connection. Drag files between panes, drop them on the MacBook notch or menu bar icon (with live %), or right-click any file in Finder and choose <b>Share → Galileo</b>.</p>
   <details open>
     <summary>USB only</summary>
-    <p>Unlock your phone, plug in a USB data cable and select <b>File transfer</b> in the Android USB notification. You can leave USB debugging off. No phone app required.</p>
+    <p>Unlock your phone, plug in a USB data cable and select <b>File transfer</b> in the Android USB notification. Leave USB debugging off. No phone app required.</p>
   </details>
   <details>
     <summary>Wi-Fi only</summary>
-    <p>Install the APK on Android and grant <b>All files access</b>. This lets Twinport read, change and delete files in shared storage. Join the same trusted Wi-Fi network on both devices.</p>
-    <p>Tap <b>Start sharing</b> on your phone. Select <b>Connect Wi-Fi</b> on your Mac and enter the address shown on your phone. Tap <b>Allow</b> only if the four digits match. Keep the app open and the phone unlocked.</p>
+    <p>Install <b>Galileo.apk</b> on Android and grant <b>All files access</b>. Join the same trusted Wi-Fi network on both devices, tap <b>Start sharing</b>, enter the address on your Mac, and approve the 4-digit code once to trust your Mac.</p>
   </details>
   <details>
     <summary>USB + Wi-Fi</summary>
-    <p>Start sharing in the Android app on the same trusted network as your Mac. Plug in the cable and choose <b>File transfer</b>. Twinport pairs over USB automatically.</p>
-    <p>When the toolbar shows <b>USB + Wi-Fi</b>, Twinport can split eligible files of 2 MiB or larger across both connections. Small files use a single connection.</p>
+    <p>Start sharing in the Android app on the same trusted network, then plug in the cable and choose <b>File transfer</b>. Galileo pairs over USB automatically and splits files of 2 MiB or larger across both connections simultaneously.</p>
   </details>
   <details id="install">
-    <summary>Installing on macOS</summary>
-    <p>Unzip the download and move Twinport to Applications. The Mac build is ad hoc signed and hasn’t been notarized by Apple. macOS may block the first launch.</p>
-    <p>Only if you trust the download, try opening the app, then go to <b>System Settings → Privacy &amp; Security</b> and choose <b>Open Anyway</b> for Twinport.</p>
+    <summary>Installing on macOS &amp; Android</summary>
+    <p>Unzip <b>Galileo-macOS.zip</b> and move <b>Galileo.app</b> to Applications. Builds are ad hoc signed (not notarized by Apple). On first launch, open <b>System Settings → Privacy &amp; Security → Open Anyway</b> if prompted. Enable <b>Share → Edit Extensions… → Galileo</b> once for right-click sharing.</p>
+    <p>Future updates download to a private temporary folder, verify signatures, update in place, and delete the temporary file automatically — nothing clutters <b>Downloads</b>.</p>
   </details>
 </section>
 </main>

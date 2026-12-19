@@ -1,0 +1,178 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      version:
+        description: "App version string (e.g. 0.0.1)"
+        type: string
+        default: "0.0.1"
+      build_number:
+        description: "Numeric build / Android versionCode (e.g. 1)"
+        type: string
+        default: "1"
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASS:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASS:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    env:
+      GALILEO_VERSION: ${{ inputs.version || '0.0.1' }}
+      GALILEO_BUILD: ${{ inputs.build_number || '1' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 36 & Build Tools 36.0.0
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME}" ]; then
+            echo "ANDROID_HOME is missing on runner" >&2
+            exit 1
+          fi
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Configure Android signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/galileo-release.p12"
+            echo "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "GALILEO_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            [ -n "$KEYSTORE_PASS" ] && echo "GALILEO_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            [ -n "$KEY_ALIAS" ] && echo "GALILEO_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            [ -n "$KEY_PASS" ] && echo "GALILEO_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "Using repository signing keystore secret."
+          else
+            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; using an ephemeral keystore for this build. Add signing secrets so published APKs stay update-compatible."
+          fi
+
+      - name: Build and verify Android APK
+        run: |
+          bash android/build.sh
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/Galileo.apk
+          ls -lh android/Galileo.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: galileo-android
+          path: android/Galileo.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  site:
+    name: Landing Page
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build landing page
+        run: |
+          node site/build.mjs
+          for f in index.html style.css icon.svg range.svg screenshots/android-home.png screenshots/android-access-gate.png; do
+            test -s "site/dist/$f" || { echo "Missing site/dist/$f" >&2; exit 1; }
+          done
+          ls -lhR site/dist
+
+      - name: Upload landing page artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: galileo-site
+          path: site/dist
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS App & Tests
+    runs-on: macos-15
+    needs: [android]
+    env:
+      GALILEO_VERSION: ${{ inputs.version || '0.0.1' }}
+      GALILEO_BUILD: ${{ inputs.build_number || '1' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (for TLS companion fixture tests)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: galileo-android
+          path: android
+
+      - name: Install libmtp and libusb
+        run: |
+          brew list libmtp >/dev/null 2>&1 || brew install libmtp libusb
+
+      - name: Build macOS app & Share Extension
+        run: |
+          ./createkit/build.sh mac
+          codesign --verify --deep --strict Galileo.app
+          codesign --verify --strict Galileo.app/Contents/PlugIns/GalileoShare.appex
+
+      - name: Run unit and TLS companion tests
+        run: ./createkit/build.sh test
+
+      - name: Package build artifacts
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          ditto -c -k --keepParent Galileo.app dist/Galileo-macOS.zip
+          cp android/Galileo.apk dist/Galileo.apk
+          (
+            cd dist
+            shasum -a 256 Galileo-macOS.zip Galileo.apk > SHA256SUMS.txt
+          )
+          ls -lh dist
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload packaged build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: galileo-release-assets
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

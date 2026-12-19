@@ -6,6 +6,7 @@ cd "$ROOT"
 
 TARGET="${1:-all}"
 VERSION="${GALILEO_VERSION:-0.0.1}"
+BUILD_NUM="${GALILEO_BUILD:-1}"
 OUT="$ROOT/dist"
 
 usage() {
@@ -23,8 +24,8 @@ Targets:
   all       Run android, mac, and site (default)
 
 Environment overrides:
-  GALILEO_VERSION        App version string (default: 2.0.0)
-  GALILEO_BUILD          macOS CFBundleVersion (default: 11)
+  GALILEO_VERSION        App version string (default: 0.0.1)
+  GALILEO_BUILD          Build / versionCode number (default: 1)
   GALILEO_KEYSTORE       Android signing keystore (default: ~/.android/ferry-local.p12)
   ANDROID_HOME           Android SDK path
   JAVA_HOME              JDK 17 path
@@ -33,7 +34,7 @@ USAGE
 
 build_android() {
   echo "==> [CreateKit] Building Android companion APK"
-  bash "$ROOT/android/build.sh"
+  GALILEO_VERSION="$VERSION" GALILEO_BUILD="$BUILD_NUM" bash "$ROOT/android/build.sh"
   ls -lh "$ROOT/android/Galileo.apk"
 }
 
@@ -42,7 +43,7 @@ build_mac() {
     build_android
   fi
   echo "==> [CreateKit] Building macOS Galileo.app (v$VERSION)"
-  GALILEO_VERSION="$VERSION" bash "$ROOT/build.sh"
+  GALILEO_VERSION="$VERSION" GALILEO_BUILD="$BUILD_NUM" bash "$ROOT/build.sh"
   codesign --verify --deep --strict "$ROOT/Galileo.app"
   ls -ld "$ROOT/Galileo.app"
 }

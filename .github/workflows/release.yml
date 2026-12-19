@@ -1,0 +1,138 @@
+name: Release
+
+# Releases are NEVER triggered automatically on push/merge to main.
+# Only run this workflow explicitly via GitHub Actions "Run workflow" or by pushing a v* tag.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 0.0.2)"
+        required: true
+        type: string
+      build_number:
+        description: "Numeric build / Android versionCode (must increase each release)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Validate release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Compute version and build number
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD: ${{ inputs.build_number }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="${INPUT_VERSION#v}"
+            BUILD_NUM="$INPUT_BUILD"
+            PRERELEASE="$INPUT_PRERELEASE"
+          else
+            VERSION="${REF_NAME#v}"
+            MANIFEST_CODE=$(grep -oE 'android:versionCode="[0-9]+"' android/AndroidManifest.xml | head -n1 | grep -oE '[0-9]+' || true)
+            BUILD_NUM="${MANIFEST_CODE:-$RUN_NUMBER}"
+            PRERELEASE="false"
+          fi
+
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "Invalid semver version: '$VERSION'" >&2
+            exit 1
+          fi
+          if ! echo "$BUILD_NUM" | grep -qE '^[0-9]+$'; then
+            echo "Invalid numeric build_number: '$BUILD_NUM'" >&2
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Prepared release Galileo v$VERSION (build $BUILD_NUM, prerelease=$PRERELEASE)"
+
+  build:
+    name: Build & test
+    needs: [prepare]
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      build_number: ${{ needs.prepare.outputs.build_number }}
+    secrets: inherit
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the "release" environment in GitHub Settings -> Environments
+    # if you want a manual approval click before publishing.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: galileo-release-assets
+          path: dist
+
+      - name: Verify checksums
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          ls -lh
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          TARGET_COMMIT: ${{ github.sha }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — uploading updated assets."
+            gh release upload "$TAG" \
+              dist/Galileo-macOS.zip \
+              dist/Galileo.apk \
+              dist/SHA256SUMS.txt \
+              --clobber
+          else
+            ARGS=(
+              "$TAG"
+              dist/Galileo-macOS.zip
+              dist/Galileo.apk
+              dist/SHA256SUMS.txt
+              --title "Galileo v$VERSION"
+              --target "$TARGET_COMMIT"
+              --generate-notes
+            )
+            if [ "$PRERELEASE" = "true" ]; then
+              ARGS+=(--prerelease)
+            fi
+            gh release create "${ARGS[@]}"
+          fi
