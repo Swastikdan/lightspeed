@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --color-canvas: #0a0a0b;
+  --color-surface: #111113;
+  --color-surface-2: #161619;
+  --color-surface-3: #1e1e22;
+  --color-app-bg: #1d1d1e;
+  --color-app-bar: #252527;
+  --color-app-line: #2d2d30;
+  --color-app-selected: #245cd6;
+  --color-app-usb: #4f77f6;
+  --color-app-wifi: #38bdf8;
+  --color-app-folder: #5eb5f7;
+  --color-app-stop: #dc2626;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #0a0a0b;
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    background-color: #0a0a0b;
+    color: #f5f5f5;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+}
+
+/* Subtle Cal.com hero grid backdrop */
+.hero-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 72% 62% at 50% 18%, #000 28%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 62% at 50% 18%, #000 28%, transparent 100%);
+}
+
+/* macOS traffic lights inside hero window mockup */
+.ls-lights {
+  display: inline-block;
+  width: 50px;
+  height: 12px;
+  flex-shrink: 0;
+  background:
+    radial-gradient(circle at 6px 6px, #ff5f57 5.2px, transparent 5.8px),
+    radial-gradient(circle at 25px 6px, #febc2e 5.2px, transparent 5.8px),
+    radial-gradient(circle at 44px 6px, #28c840 5.2px, transparent 5.8px);
+}
+
+/* Interactive mode state rules for the hero window */
+.ls-window[data-mode="wifi"] .ls-chip-usb,
+.ls-window[data-mode="wifi"] .ls-chip-plus,
+.ls-window[data-mode="wifi"] .ls-leg-usb {
+  display: none;
+}
+
+/* Discrete 40-segment transfer bar */
+.ls-seg-track {
+  display: grid;
+  grid-template-columns: repeat(40, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.ls-seg {
+  display: block;
+  height: 7px;
+  border-radius: 2.5px;
+  background: #3d3d42;
+  transition: background-color 0.25s ease;
+}
+
+.ls-seg.usb {
+  background: #4f77f6;
+}
+
+.ls-seg.wifi {
+  background: #38bdf8;
+}
+
+.ls-seg.active {
+  animation: ls-pulse-seg 1.8s ease-in-out infinite;
+}
+
+@keyframes ls-pulse-seg {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@media (max-width: 720px) {
+  .ls-seg-track {
+    gap: 2px;
+  }
+  .ls-seg {
+    height: 6px;
+    border-radius: 1.5px;
+  }
+}
+
+/* Accordion chevron animation */
+details[open] summary .ls-chevron {
+  transform: rotate(180deg);
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@lightspeed/android",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "compile": "bash build.sh compile",
+    "build": "bash build.sh package",
+    "lint": "bash lint.sh",
+    "format": "bash format.sh write",
+    "format:check": "bash format.sh check"
+  }
+}

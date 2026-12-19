@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/icon.svg" width="64" height="64" alt="Lightspeed logo">
+  <img src="apps/web/icon.svg" width="64" height="64" alt="Lightspeed logo">
 </p>
 
 <h1 align="center">Lightspeed</h1>
@@ -29,8 +29,8 @@ Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in tw
   - **Menu bar drop target** — Drop onto the Lightspeed icon with live transfer **%** right beside it.
   - **Share menus on both devices** — Right-click → **Share → Lightspeed** on Mac, or **Send with Lightspeed** on Android to auto-pull directly into `~/Downloads/`.
 - **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
-- **Extra feature: Optional clipboard & link sharing** — Off by default (zero forced permissions). Enable **Clipboard & links** to send your phone's clipboard with one tap, share links from any app via **Send with Lightspeed**, or push clipboard/links from Mac to Android (auto-opening `http://`/`https://` links in your default browser when enabled, or via a quiet notification in the background).
-- **Extra feature: Stream / open files directly on Mac** — Right-click any file over Wi-Fi → **Open on Mac (Stream)** to play movies, audio, photos, or PDFs instantly through a loopback-only HTTP-Range proxy (`127.0.0.1`, random per-session token) without downloading the full file first.
+- **Clipboard sharing** — Enable **Clipboard & links** on Android and **Clipboard & Link Sync** in the Mac menu bar. For automatic sharing, select **Automatically Send Copied Text to Phone** on Mac and **Send new text when I return** on Android. Android allows clipboard reads when Lightspeed has focus. You can also share text from another app using **Send with Lightspeed**.
+- **File preview** — Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
 - **Tiny & bloat-free** — Built directly in native Swift and plain Android views (`53 KB` APK, `≤ 4 MB` buffer pool even on 20 GB files). No Electron, no accounts, no ads, no Java install needed.
 - **Self-updating without clutter** — Both apps download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
 
@@ -82,7 +82,7 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | :--- | :--- | :--- |
 | **USB only** | Plug in a data cable and select **File transfer** | Standard wired MTP transfer. No phone app required. |
 | **Wi-Fi only** | Install `Lightspeed.apk`, tap **Start sharing**, enter the address on Mac, and confirm the 4-digit code | Encrypted TLS 1.3/1.2 transfer over your local network. |
-| **USB + Wi-Fi** | Start sharing in the Android app on the same Wi-Fi, then plug in USB (**File transfer**) | Pairs automatically over USB with zero code entry and splits files ≥ 2 MiB across USB + parallel Wi-Fi streams, verified by SHA-256. |
+| **USB + Wi-Fi** | Start sharing in the Android app on the same Wi-Fi, then plug in USB (**File transfer**) | Match the displayed code and approve both devices once. Trusted pairs reconnect automatically and split files ≥ 2 MiB across USB + parallel Wi-Fi streams, verified by SHA-256. |
 
 ## Measured speed & memory efficiency
 
@@ -102,8 +102,8 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 
 ## Security model
 
-- **TLS 1.3 / 1.2** with certificate pinning bound strictly to the private LAN Wi-Fi IPv4 address.
-- **Trusted Macs** store only **SHA-256 hashes** of a 256-bit CSPRNG token (`~/Library/Application Support/Twinport/device.token`, `0600` perms), compared in constant time (`MessageDigest.isEqual`).
+- **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
+- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores an independent random 256-bit credential per phone certificate in `~/Library/Application Support/Twinport/` with mode `0600`. A USB receipt links the transports and requires the same approval as Wi-Fi.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.
 - **Protected paths** block remote writes/creates/moves/deletes targeting `Ferry-Link-*`, `Ferry-USB-*`, `Android/data`, and `Android/obb`.
 
@@ -112,7 +112,9 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 Get the latest release from **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**:
 
 - **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Because builds are ad hoc signed (not Apple-notarized), on first launch open **System Settings → Privacy & Security → Open Anyway** if prompted. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
-- **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Grant **All files access**, and optionally allow unrestricted battery use so background sharing stays alive.
+- **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications, background activity and automatic clipboard sync are optional.
+
+Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed remembers the last phone, checks its saved certificate and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Stop sharing** on Android or **Disconnect Wi-Fi** on Mac keeps that side off until you reconnect manually. **Allow once** expires when the phone sharing session ends.
 
 ## Mac shortcuts & file actions
 
@@ -121,49 +123,67 @@ Get the latest release from **[GitHub Releases](https://github.com/Swastikdan/li
 | `⌘[` / `⌘]` | Back / Forward in focused pane |
 | `⌘↑` | Enclosing folder |
 | `⌘R` | Refresh & reconnect |
-| `Delete` / `⌘Delete` | Delete selected phone items (with confirmation) |
+| `Delete` / `⌘Delete` | Move Mac items to Trash or confirm permanent deletion on the phone |
+| `Space` | Open or close a file preview |
 | `Return` | Rename single selected phone item |
 | `⌘E` | Edit phone file on Mac |
 | `⌘S` | Save edited copy back to phone (verified before replacing) |
 | `⌘P` | Pause / Resume active transfer |
 | `⌘.` | Stop active transfer |
 
-## Build locally with CreateKit
+## Turborepo workspaces
 
-```bash
-./createkit/build.sh android   # Build & sign android/Lightspeed.apk
-./createkit/build.sh mac       # Build & ad-hoc sign Lightspeed.app + LightspeedShare.appex
-./createkit/build.sh site      # Build landing page static assets into site/dist
-./createkit/build.sh test      # Run Mac unit tests & TLS companion fixture tests
-./createkit/build.sh release   # Package dist/Lightspeed-macOS.zip, dist/Lightspeed.apk, SHA256SUMS.txt
-./createkit/build.sh all       # Default: android + mac + site
-```
+Install Node.js 22 and pnpm 10.30.3, then run `pnpm install --frozen-lockfile` at the repository root. All three apps use the root pnpm lockfile.
+
+| Workspace | Source | Build command | Output |
+| --- | --- | --- | --- |
+| `@lightspeed/web` | [Astro and Tailwind](apps/web/) | `pnpm run build:web` | `apps/web/dist/` |
+| `@lightspeed/android` | [Android companion](apps/android/) | `pnpm run build:android` | `apps/android/dist/Lightspeed.apk` |
+| `@lightspeed/macos` | [Swift app, extension and tests](apps/macos/) | `pnpm run build:macos` | `apps/macos/dist/Lightspeed.app` |
+
+The Mac workspace depends on Android. Turbo compiles the native apps in parallel and waits for the signed APK before packaging the Mac app. The web workspace builds independently. CI downloads the Android job’s signed APK and runs the Mac `bundle` task to embed that exact artifact.
 
 ### Prerequisites
 
-- **macOS build:** Xcode (Command Line Tools or Xcode.app) and Homebrew (`brew install libmtp libusb`).
-- **Android build:** JDK 17 (`openjdk@17`), Android SDK 36, and build tools `36.0.0`. Set `LIGHTSPEED_KEYSTORE` (defaults to `~/.android/ferry-local.p12`) to keep the same signing key across updates.
-- **Site build:** Node.js 18+ (zero npm dependencies).
+- **macOS** needs Xcode with `swift format` and Homebrew packages `libmtp` and `libusb`.
+- **Android** needs JDK 17, Android SDK 36, build tools 36.0.0 and the command-line tools including Android Lint. Set `JAVA_HOME` and `ANDROID_HOME` to their installation paths. Set `LIGHTSPEED_KEYSTORE` to keep the same signing key across updates. It defaults to `~/.android/ferry-local.p12`.
+- **Web** needs only the root install. Run `pnpm run dev:web` for development.
+
+### Build locally with CreateKit
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run format        # Apply formatting across the three workspaces
+pnpm run check         # Check formatting and lint without editing source
+pnpm run build         # Build all three apps
+pnpm test              # Run Swift unit tests and the Java TLS fixture
+pnpm run release       # Check, build, test and package the native apps in dist/
+```
+
+The existing `./createkit/build.sh` entry point accepts `android`, `mac`, `site`, `all`, `test` and `release`. To check one workspace, run `pnpm run check --filter=@lightspeed/web` or substitute the Android or macOS workspace name.
+
+Biome checks Astro markup, scripts, CSS and JSON. Android uses Google Java Format and Android Lint. The formatter downloads from Maven Central on first use and its SHA-256 is verified. Swift uses the Xcode formatter and strict lint checks. CI rejects formatting changes and lint errors before signing or deployment. Android Lint warnings remain visible.
+
+Turbo caches web output and unsigned native compilation. Packaging, signing, tests and source checks run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip restoring shared Turbo outputs.
 
 ## CI/CD & Releases
 
-GitHub Actions handles builds and testing automatically, while **releases only publish when you explicitly trigger them**:
+[PR validation](.github/workflows/ci.yml) runs formatting checks, lint, builds and tests for changes targeting `main`. It uses a temporary Android signing key and does not deploy or publish.
 
-| Workflow | Trigger | What it does | Publishes Release? |
-| :--- | :--- | :--- | :---: |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every push / PR to `main` | Auto-increments build number (`github.run_number`) & patch version (`0.0.<run_number>`), builds Android APK (`ubuntu-latest`), builds & **auto-deploys Landing Page to Cloudflare Workers** on merges to `main`, builds macOS app + Share Extension & runs all tests (`macos-26`), uploads artifacts for 14 days. | **No** |
-| [`.github/workflows/release.yml`](.github/workflows/release.yml) | Manual **Run workflow** (`workflow_dispatch`) or pushing a `v*` tag | Validates version/build number, runs `ci.yml` as a reusable workflow, verifies SHA-256 checksums, and creates/updates the GitHub Release inside the `release` environment. | **Yes (explicit only)** |
+[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, deploys the website when Cloudflare is configured and publishes a GitHub Release with the ZIP, APK and checksums.
+
+Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
 ### Optional repository setup
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
-- **Consistent Android signing key in CI:** Add these repository secrets so every CI/release APK shares your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. (Without them, CI falls back to an ephemeral keystore so builds still pass.)
+- **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. (Ordinary CI builds and releases without a configured key use an ephemeral key. Those APKs cannot update an installation signed with another key.)
 
 ## Landing page
 
 **Live site:** **https://lightspeedapp.swastik.workers.dev**
 
-The static landing page lives in [`site/`](site/) and builds into `site/dist/` via `node site/build.mjs` (zero npm dependencies). It is deployed to **Cloudflare Workers Static Assets** via [`wrangler.jsonc`](wrangler.jsonc) (`name: "lightspeedapp"`), and **every push/merge to `main` automatically rebuilds and deploys it** using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` GitHub Actions secrets.
+The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is deployed to **Cloudflare Workers Static Assets** via [`wrangler.jsonc`](wrangler.jsonc) (`name: "lightspeedapp"`), and **each PR merged into `main` automatically rebuilds and deploys it** using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` GitHub Actions secrets.
 
 ## Contributing
 

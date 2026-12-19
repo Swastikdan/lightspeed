@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
+  if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
+    export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+  fi
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+prefix=$(brew --prefix)
+swiftc -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/Control.swift Sources/Cable.swift Sources/Hybrid.swift Sources/LinkTest.swift Sources/Wireless.swift Sources/Stream.swift Sources/Updates.swift Sources/NotchDrop.swift Sources/ShareBar.swift Sources/Engine.swift Sources/Model.swift Sources/Table.swift Tests/main.swift -o "$tmp/test"
+"$tmp/test"

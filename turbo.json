@@ -1,0 +1,125 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalEnv": [
+    "BUILD_PLATFORM"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build",
+        "compile"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "LIGHTSPEED_VERSION",
+        "LIGHTSPEED_BUILD",
+        "SDKROOT",
+        "DEVELOPER_DIR",
+        "MACOSX_DEPLOYMENT_TARGET"
+      ]
+    },
+    "@lightspeed/android#compile": {
+      "inputs": [
+        "src/**",
+        "res/**",
+        "AndroidManifest.xml",
+        "build.sh"
+      ],
+      "outputs": [
+        ".native-build/**"
+      ],
+      "passThroughEnv": [
+        "ANDROID_HOME",
+        "JAVA_HOME"
+      ]
+    },
+    "@lightspeed/android#build": {
+      "dependsOn": [
+        "compile"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "ANDROID_HOME",
+        "JAVA_HOME",
+        "LIGHTSPEED_*"
+      ]
+    },
+    "@lightspeed/macos#compile": {
+      "inputs": [
+        "Sources/**",
+        "ShareExtension/**",
+        "build.sh"
+      ],
+      "outputs": [
+        ".native-build/**"
+      ],
+      "env": [
+        "MACOSX_DEPLOYMENT_TARGET"
+      ],
+      "passThroughEnv": [
+        "SDKROOT",
+        "DEVELOPER_DIR"
+      ]
+    },
+    "@lightspeed/macos#bundle": {
+      "dependsOn": [
+        "compile"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "LIGHTSPEED_VERSION",
+        "LIGHTSPEED_BUILD",
+        "SDKROOT",
+        "DEVELOPER_DIR",
+        "MACOSX_DEPLOYMENT_TARGET"
+      ]
+    },
+    "@lightspeed/web#build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/screenshots/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "test": {
+      "cache": false,
+      "passThroughEnv": [
+        "JAVA_HOME",
+        "SDKROOT",
+        "DEVELOPER_DIR"
+      ]
+    },
+    "@lightspeed/android#lint": {
+      "dependsOn": [
+        "compile"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "ANDROID_HOME",
+        "JAVA_HOME"
+      ]
+    },
+    "lint": {
+      "cache": false,
+      "passThroughEnv": [
+        "DEVELOPER_DIR"
+      ]
+    },
+    "format": {
+      "cache": false,
+      "passThroughEnv": [
+        "JAVA_HOME",
+        "DEVELOPER_DIR"
+      ]
+    },
+    "format:check": {
+      "cache": false,
+      "passThroughEnv": [
+        "JAVA_HOME",
+        "DEVELOPER_DIR"
+      ]
+    }
+  }
+}

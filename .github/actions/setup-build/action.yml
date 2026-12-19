@@ -1,0 +1,30 @@
+name: Set up Lightspeed builds
+description: Install pinned Turbo and restore platform-specific compilation caches
+inputs:
+  target:
+    description: Build family
+    required: true
+  fresh:
+    description: Skip shared caches for releases
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: pnpm
+        cache-dependency-path: pnpm-lock.yaml
+    - shell: bash
+      run: |
+        pnpm install --frozen-lockfile --ignore-scripts
+        echo "TURBO_TELEMETRY_DISABLED=1" >> "$GITHUB_ENV"
+        echo "BUILD_PLATFORM=$RUNNER_OS-$RUNNER_ARCH-${ImageVersion:-local}-$(node -v)" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      if: inputs.fresh != 'true'
+      with:
+        path: .turbo/cache
+        key: turbo-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ github.sha }}
+        restore-keys: |
+          turbo-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-

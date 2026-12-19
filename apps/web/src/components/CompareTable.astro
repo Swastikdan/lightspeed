@@ -1,0 +1,82 @@
+---
+const rows = [
+  ['USB + Wi-Fi bonding', 'Yes', 'No', 'No', 'No', 'No'],
+  ['No Developer Options required', 'Yes', 'Yes', 'Yes', 'No', 'Yes'],
+  ['USB works without phone app', 'Yes', 'Yes', 'No', 'No', 'No'],
+  ['Local LAN (no internet)', 'Yes', 'Yes', 'Yes', 'Yes', 'No'],
+  ['TLS pinning + SHA-256 verify', 'Yes', 'No', 'Varies', 'No', 'Server'],
+  ['Notch, menu bar % & Share menu', 'Yes', 'No', 'No', 'No', 'Partial'],
+  ['Android Share → auto-pull', 'Yes', 'No', 'Manual', 'No', 'Delayed'],
+  ['Trusted Macs (approve once)', 'Yes', '—', 'Partial', 'Keys', 'Account'],
+  ['Android app size', '~53 KB', '—', '15–50 MB', '—', '100+ MB'],
+]
+---
+
+<section id="why" class="border-b border-white/[0.08] py-20 sm:py-24">
+  <div class="mx-auto max-w-6xl px-5 sm:px-6">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="text-[12.5px] font-medium tracking-[0.02em] text-zinc-500 uppercase">Comparison</p>
+      <h2
+        class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
+      >
+        Why Lightspeed
+      </h2>
+      <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400 sm:text-[16.5px]">
+        Native speed in kilobytes. No Electron runtime, no debugging toggles, no cloud detour.
+      </p>
+    </div>
+
+    <div class="mt-12 overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[660px] border-collapse text-left text-[13.5px]">
+          <thead>
+            <tr class="border-b border-white/[0.08] text-[12px] font-medium text-zinc-400">
+              <th class="px-5 py-4 font-medium">Feature</th>
+              <th
+                class="border-x border-white/[0.08] bg-white/[0.04] px-5 py-4 font-semibold text-white"
+              >
+                Lightspeed
+              </th>
+              <th class="px-5 py-4 font-medium">AFT / OpenMTP</th>
+              <th class="px-5 py-4 font-medium">LocalSend</th>
+              <th class="px-5 py-4 font-medium">adb</th>
+              <th class="px-5 py-4 font-medium">Cloud</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-white/[0.06]">
+            {rows.map(([feature, ls, aft, local, adb, cloud]) => (
+              <tr class="transition-colors hover:bg-white/[0.02]">
+                <td class="px-5 py-3.5 font-medium text-zinc-200">{feature}</td>
+                <td class="border-x border-white/[0.08] bg-white/[0.03] px-5 py-3.5 font-semibold text-emerald-400 tabular-nums">
+                  {ls === 'Yes' ? (
+                    <span class="inline-flex items-center gap-1.5">
+                      <svg
+                        viewBox="0 0 16 16"
+                        class="h-3.5 w-3.5 shrink-0"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m3 8.5 3.2 3.2L13 5" />
+                      </svg>
+                      Yes
+                    </span>
+                  ) : (
+                    ls
+                  )}
+                </td>
+                <td class="px-5 py-3.5 text-zinc-400">{aft}</td>
+                <td class="px-5 py-3.5 text-zinc-400">{local}</td>
+                <td class="px-5 py-3.5 text-zinc-400">{adb}</td>
+                <td class="px-5 py-3.5 text-zinc-400">{cloud}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>

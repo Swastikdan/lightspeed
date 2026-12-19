@@ -1,0 +1,21 @@
+{
+  "name": "lightspeed",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "scripts": {
+    "build": "turbo run build",
+    "build:android": "turbo run build --filter=@lightspeed/android",
+    "build:macos": "turbo run build --filter=@lightspeed/macos",
+    "build:web": "turbo run build --filter=@lightspeed/web",
+    "dev:web": "pnpm --filter @lightspeed/web dev",
+    "test": "turbo run test",
+    "release": "bash createkit/build.sh release",
+    "lint": "turbo run lint",
+    "format": "turbo run format",
+    "format:check": "turbo run format:check",
+    "check": "turbo run lint format:check"
+  },
+  "devDependencies": {
+    "turbo": "2.11.17"
+  }
+}

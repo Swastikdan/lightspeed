@@ -1,6 +1,6 @@
 {
   "name": "lightspeedapp",
   "compatibility_date": "2026-06-01",
-  "build": { "command": "node site/build.mjs" },
-  "assets": { "directory": "./site/dist" }
+  "build": { "command": "pnpm install --frozen-lockfile && pnpm run build:web" },
+  "assets": { "directory": "./apps/web/dist" }
 }

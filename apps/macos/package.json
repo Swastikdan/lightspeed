@@ -1,0 +1,17 @@
+{
+  "name": "@lightspeed/macos",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@lightspeed/android": "workspace:*"
+  },
+  "scripts": {
+    "compile": "bash build.sh compile",
+    "build": "bash build.sh package",
+    "bundle": "bash build.sh package",
+    "test": "bash test.sh && bash Tests/wireless.sh",
+    "lint": "swift format lint --strict --recursive Sources ShareExtension Tests tools",
+    "format": "swift format --in-place --recursive Sources ShareExtension Tests tools",
+    "format:check": "bash check-format.sh"
+  }
+}

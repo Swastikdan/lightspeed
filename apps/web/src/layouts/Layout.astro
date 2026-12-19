@@ -1,0 +1,35 @@
+---
+import '../styles/global.css'
+
+interface Props {
+  title?: string
+  description?: string
+}
+
+const {
+  title = 'Lightspeed — Fast Mac ⇄ Android file transfer',
+  description = 'AirDrop-style wireless transfers for Mac and Android. 53 KB Android app, 1.2 MB Mac download, zero cloud, plus USB + Wi-Fi speed bonding.',
+} = Astro.props
+---
+
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#0a0a0b">
+    <title>{title}</title>
+    <meta name="description" content={description}>
+    <link rel="icon" href="/icon-dark.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    >
+  </head>
+  <body class="bg-canvas text-zinc-100 antialiased selection:bg-white selection:text-black">
+    <slot />
+  </body>
+</html>

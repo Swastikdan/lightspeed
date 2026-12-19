@@ -1,152 +1,75 @@
 name: Release
 
-# Releases are NEVER triggered automatically on push/merge to main.
-# Only run this workflow explicitly via GitHub Actions "Run workflow" or by pushing a v* tag.
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Release version without leading v (leave blank to auto-bump next patch)"
-        required: false
-        type: string
-      build_number:
-        description: "Numeric build / Android versionCode (leave blank to auto-increment)"
-        required: false
-        type: string
-      prerelease:
-        description: "Mark as pre-release"
-        required: false
-        type: boolean
-        default: false
   push:
-    tags:
-      - "v*"
+    branches: [main]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   prepare:
-    name: Validate release metadata
     runs-on: ubuntu-latest
     outputs:
+      pr: ${{ steps.meta.outputs.pr }}
       version: ${{ steps.meta.outputs.version }}
-      build_number: ${{ steps.meta.outputs.build_number }}
-      tag: ${{ steps.meta.outputs.tag }}
-      prerelease: ${{ steps.meta.outputs.prerelease }}
+      build: ${{ steps.meta.outputs.build }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Compute version and build number
+      - uses: actions/checkout@v4
+      - name: Identify the PR merged at this commit
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_BUILD: ${{ inputs.build_number }}
-          INPUT_PRERELEASE: ${{ inputs.prerelease }}
-          REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ -n "$INPUT_BUILD" ]; then
-              BUILD_NUM="$INPUT_BUILD"
-            else
-              BUILD_NUM="$RUN_NUMBER"
-            fi
-            if [ -n "$INPUT_VERSION" ]; then
-              VERSION="${INPUT_VERSION#v}"
-            else
-              BASE=$(tr -d '[:space:]' < VERSION 2>/dev/null || echo "0.0.2")
-              MAJOR_MINOR=$(echo "$BASE" | cut -d. -f1-2)
-              VERSION="${MAJOR_MINOR}.${BUILD_NUM}"
-            fi
-            PRERELEASE="$INPUT_PRERELEASE"
-          else
-            VERSION="${REF_NAME#v}"
-            MANIFEST_CODE=$(grep -oE 'android:versionCode="[0-9]+"' android/AndroidManifest.xml | head -n1 | grep -oE '[0-9]+' || true)
-            if [ -n "$MANIFEST_CODE" ] && [ "$MANIFEST_CODE" -gt "$RUN_NUMBER" ]; then
-              BUILD_NUM="$MANIFEST_CODE"
-            else
-              BUILD_NUM="$RUN_NUMBER"
-            fi
-            PRERELEASE="false"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" > pulls.json
+          pr=$(jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.base.ref == "main" and .merged_at and .merge_commit_sha == $sha)][0].number // empty' pulls.json)
+          if [ -z "$pr" ]; then
+            echo "No merged PR for this commit. Skipping release."
+            exit 0
           fi
-
-          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
-            echo "Invalid semver version: '$VERSION'" >&2
-            exit 1
-          fi
-          if ! echo "$BUILD_NUM" | grep -qE '^[0-9]+$'; then
-            echo "Invalid numeric build_number: '$BUILD_NUM'" >&2
-            exit 1
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
-          echo "Prepared release Lightspeed v$VERSION (build $BUILD_NUM, prerelease=$PRERELEASE)"
+          base=$(tr -d '[:space:]' < VERSION)
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          build=$((GITHUB_RUN_NUMBER + 2))
+          {
+            echo "pr=$pr"
+            echo "build=$build"
+            echo "version=${base%.*}.$build"
+          } >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build & test
-    needs: [prepare]
+    needs: prepare
+    if: needs.prepare.outputs.pr != ''
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
-      build_number: ${{ needs.prepare.outputs.build_number }}
+      build_number: ${{ needs.prepare.outputs.build }}
     secrets: inherit
 
   publish:
-    name: Publish GitHub Release
     needs: [prepare, build]
     runs-on: ubuntu-latest
-    # Configure required reviewers on the "release" environment in GitHub Settings -> Environments
-    # if you want a manual approval click before publishing.
     environment: release
     permissions:
       contents: write
+      pull-requests: read
     steps:
-      - name: Download packaged release assets
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
         with:
           name: lightspeed-release-assets
           path: dist
-
       - name: Verify checksums
-        run: |
-          cd dist
-          sha256sum -c SHA256SUMS.txt
-          ls -lh
-
-      - name: Create or update GitHub Release
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Publish the merged PR's release notes and verified builds
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.prepare.outputs.tag }}
+          PR: ${{ needs.prepare.outputs.pr }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-          TARGET_COMMIT: ${{ github.sha }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists — uploading updated assets."
-            gh release upload "$TAG" \
-              dist/Lightspeed-macOS.zip \
-              dist/Lightspeed.apk \
-              dist/SHA256SUMS.txt \
-              --clobber
-          else
-            ARGS=(
-              "$TAG"
-              dist/Lightspeed-macOS.zip
-              dist/Lightspeed.apk
-              dist/SHA256SUMS.txt
-              --title "Lightspeed v$VERSION"
-              --target "$TARGET_COMMIT"
-              --generate-notes
-            )
-            if [ "$PRERELEASE" = "true" ]; then
-              ARGS+=(--prerelease)
-            fi
-            gh release create "${ARGS[@]}"
-          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | node createkit/release-notes.mjs > notes.md
+          gh release create "v$VERSION" dist/Lightspeed-macOS.zip dist/Lightspeed.apk dist/SHA256SUMS.txt \
+            --title "Lightspeed v$VERSION" --target "$GITHUB_SHA" --notes-file notes.md
