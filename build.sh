@@ -6,8 +6,8 @@ if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
     export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   fi
 fi
-version=${TWINPORT_VERSION:-1.4.0}
-build_num=${TWINPORT_BUILD:-8}
+version=${TWINPORT_VERSION:-1.5.0}
+build_num=${TWINPORT_BUILD:-10}
 prefix=$(brew --prefix)
 target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 app="$PWD/Twinport.app/Contents"
@@ -27,6 +27,20 @@ cat > "$app/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>$target</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to your paired Android phone for Wi-Fi file transfers.</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key>
+<array><dict>
+<key>CFBundleTypeName</key><string>Files and Folders</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSItemContentTypes</key><array><string>public.item</string></array>
+</dict></array>
+<key>NSServices</key>
+<array><dict>
+<key>NSMenuItem</key><dict><key>default</key><string>Send with Twinport</string></dict>
+<key>NSMessage</key><string>sendWithTwinport</string>
+<key>NSPortName</key><string>Twinport</string>
+<key>NSSendFileTypes</key><array><string>public.item</string></array>
+<key>NSSendTypes</key><array><string>NSFilenamesPboardType</string><string>public.file-url</string></array>
+</dict></array>
 </dict></plist>
 PLIST
 swiftc -O -target "$(uname -m)-apple-macos$target" -import-objc-header Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 *.swift -o "$app/MacOS/Twinport"

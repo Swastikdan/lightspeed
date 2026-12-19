@@ -36,11 +36,16 @@ public class Main extends Activity implements Server.Listener {
   static final int RED = 0xFFC6283B;
   static final long WIFILOCK_IDLE_MS = 20_000L;
 
-  volatile String fingerprint;
-  volatile Server server;
-  volatile File marker;
-  volatile int generation;
-  WifiManager.WifiLock wifiLock;
+  static volatile String fingerprint;
+  static volatile Server server;
+  static volatile File marker;
+  static volatile int generation;
+  static volatile String activeIP;
+  static volatile Main activeUI;
+  static WifiManager.WifiLock wifiLock;
+  static PowerManager.WakeLock wakeLock;
+  static final Handler mainHandler = new Handler(Looper.getMainLooper());
+  static volatile Context appContext;
 
   TextView status, details, ipChip, links, usbStat, wifiStat, usbChip, wifiChip, badgeText;
   View badgeDot, linkCard, usbBar, wifiBar;
@@ -50,6 +55,7 @@ public class Main extends Activity implements Server.Listener {
   JSONArray entries;
   JSONArray trustedHosts;
   boolean expanded;
+  boolean pendingInstall;
 
   int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
@@ -163,6 +169,10 @@ public class Main extends Activity implements Server.Listener {
     }
 
     loadTrusted();
+    appContext = getApplicationContext();
+    activeUI = this;
+    ShareService.onStopRequested = () -> stopSession(appContext);
+    Updates.cleanupCache(this, version);
 
     ScrollView scroll = new ScrollView(this);
     scroll.setBackgroundColor(BG);
@@ -531,23 +541,26 @@ public class Main extends Activity implements Server.Listener {
     }
   }
 
-  // Dynamic battery-saving WifiLock: acquire on activity, release after 20 s idle.
-  private final Runnable releaseWifiLock =
+  // Dynamic battery-saving WifiLock + partial CPU wake lock during active transfers only.
+  private static final Runnable releaseWifiLock =
       () -> {
         try {
           if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+          if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         } catch (Exception ignored) {
         }
       };
 
   public void onActivity() {
-    runOnUiThread(
+    Context ctx = appContext;
+    if (ctx == null || server == null) return;
+    mainHandler.post(
         () -> {
           if (server == null) return;
-          links.removeCallbacks(releaseWifiLock);
+          mainHandler.removeCallbacks(releaseWifiLock);
           try {
             if (wifiLock == null) {
-              WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+              WifiManager wm = ctx.getSystemService(WifiManager.class);
               if (wm != null) {
                 wifiLock =
                     wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Twinport:Transfer");
@@ -555,9 +568,17 @@ public class Main extends Activity implements Server.Listener {
               }
             }
             if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+            if (wakeLock == null) {
+              PowerManager pm = ctx.getSystemService(PowerManager.class);
+              if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Twinport:Transfer");
+                wakeLock.setReferenceCounted(false);
+              }
+            }
+            if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(5 * 60 * 1000L);
           } catch (Exception ignored) {
           }
-          links.postDelayed(releaseWifiLock, WIFILOCK_IDLE_MS);
+          mainHandler.postDelayed(releaseWifiLock, WIFILOCK_IDLE_MS);
         });
   }
 
@@ -570,6 +591,8 @@ public class Main extends Activity implements Server.Listener {
                 Updates update = Updates.latest(version);
                 runOnUiThread(
                     () -> {
+                      button.setEnabled(true);
+                      button.setText("Check for updates");
                       if (isDestroyed() || isFinishing()) return;
                       if (update == null) {
                         notice("Twinport is up to date.");
@@ -578,31 +601,92 @@ public class Main extends Activity implements Server.Listener {
                       new AlertDialog.Builder(this)
                           .setTitle("Twinport " + update.version + " is available")
                           .setMessage(
-                              "Download Twinport.apk from GitHub to your Downloads folder. Open it to install.")
+                              "Download and install Twinport "
+                                  + update.version
+                                  + " directly in the app. Android will ask you to confirm the update.")
                           .setNegativeButton("Later", null)
                           .setPositiveButton(
-                              "Download",
-                              (d, i) -> {
-                                try {
-                                  update.download(this);
-                                  notice("Downloading Twinport.apk to Downloads.");
-                                } catch (Exception e) {
-                                  notice("Couldn’t download. " + e.getMessage());
-                                }
-                              })
+                              "Update now", (d, i) -> downloadAndInstall(update, button))
                           .show();
                     });
               } catch (Exception e) {
-                runOnUiThread(() -> notice("Couldn’t check for updates. " + e.getMessage()));
-              } finally {
                 runOnUiThread(
                     () -> {
                       button.setEnabled(true);
                       button.setText("Check for updates");
+                      notice("Couldn’t check for updates. " + e.getMessage());
                     });
               }
             })
         .start();
+  }
+
+  void downloadAndInstall(Updates update, Button button) {
+    button.setEnabled(false);
+    button.setText("Downloading…");
+    new Thread(
+            () -> {
+              try {
+                update.downloadToCache(
+                    this,
+                    version,
+                    pct ->
+                        runOnUiThread(
+                            () -> {
+                              if (!isDestroyed() && !isFinishing()) {
+                                button.setText("Downloading " + pct + "%…");
+                              }
+                            }));
+                runOnUiThread(
+                    () -> {
+                      button.setEnabled(true);
+                      button.setText("Check for updates");
+                      if (!isDestroyed() && !isFinishing()) installDownloadedUpdate();
+                    });
+              } catch (Exception e) {
+                runOnUiThread(
+                    () -> {
+                      button.setEnabled(true);
+                      button.setText("Check for updates");
+                      notice("Update failed. " + e.getMessage());
+                    });
+              }
+            })
+        .start();
+  }
+
+  void installDownloadedUpdate() {
+    File apk = ApkProvider.updateFile(this);
+    if (!apk.isFile()) {
+      notice("Update file missing. Check for updates again.");
+      return;
+    }
+    if (!getPackageManager().canRequestPackageInstalls()) {
+      pendingInstall = true;
+      new AlertDialog.Builder(this)
+          .setTitle("Allow app updates")
+          .setMessage(
+              "Android requires permission once so Twinport can launch its own update installer. Enable “Allow from this source” and return here.")
+          .setNegativeButton("Cancel", (d, i) -> pendingInstall = false)
+          .setPositiveButton(
+              "Open Settings",
+              (d, i) ->
+                  startActivity(
+                      new Intent(
+                          Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                          Uri.parse("package:" + getPackageName()))))
+          .show();
+      return;
+    }
+    pendingInstall = false;
+    try {
+      Intent intent = new Intent(Intent.ACTION_VIEW);
+      intent.setDataAndType(ApkProvider.contentUri(), "application/vnd.android.package-archive");
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(intent);
+    } catch (Exception e) {
+      notice("Couldn’t open installer. " + e.getMessage());
+    }
   }
 
   void notice(String text) {
@@ -611,12 +695,23 @@ public class Main extends Activity implements Server.Listener {
 
   public void completed(String name, boolean sent, long bytes) {
     long time = System.currentTimeMillis();
-    runOnUiThread(
+    Context ctx = appContext != null ? appContext : this;
+    mainHandler.post(
         () -> {
-          entries.put(new JSONArray().put(name).put(sent).put(bytes).put(time));
-          if (entries.length() > 100) entries.remove(0);
-          getPreferences(0).edit().putString("history", entries.toString()).apply();
-          showHistory();
+          JSONArray list;
+          try {
+            list = new JSONArray(ctx.getSharedPreferences("Main", 0).getString("history", "[]"));
+          } catch (JSONException e) {
+            list = new JSONArray();
+          }
+          list.put(new JSONArray().put(name).put(sent).put(bytes).put(time));
+          if (list.length() > 100) list.remove(0);
+          ctx.getSharedPreferences("Main", 0).edit().putString("history", list.toString()).apply();
+          Main ui = activeUI;
+          if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
+            ui.entries = list;
+            ui.showHistory();
+          }
         });
   }
 
@@ -685,7 +780,33 @@ public class Main extends Activity implements Server.Listener {
 
   public void onResume() {
     super.onResume();
-    if (server == null) idle();
+    activeUI = this;
+    if (server == null) {
+      idle();
+    } else {
+      showRunningState();
+    }
+    if (pendingInstall && getPackageManager().canRequestPackageInstalls()) {
+      installDownloadedUpdate();
+    }
+  }
+
+  void showRunningState() {
+    String ip = activeIP != null ? activeIP : "";
+    linkCard.setVisibility(View.VISIBLE);
+    ipChip.setVisibility(View.VISIBLE);
+    ipChip.setText("Wi-Fi  ·  " + ip);
+    toggle.setEnabled(true);
+    stylePrimaryButton(true);
+    toggle.setText("Stop sharing");
+    setBadge("READY", GREEN, 0xFFE8F7EF, GREEN);
+    status.setText("Ready to receive");
+    details.setText(
+        "Trusted Macs connect automatically. Twinport stays active in the background until you tap Stop.");
+    links.setText("Waiting for Mac");
+    usbStat.setText("USB  —");
+    wifiStat.setText("Wi-Fi  idle");
+    updateSplitBar(0, 1);
   }
 
   void idle() {
@@ -724,11 +845,17 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void start() {
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 100);
+    }
     int gen = ++generation;
     toggle.setEnabled(false);
     setLinkChips(false, false);
     setBadge("STARTING", BLUE, 0xFFEAF2FF, BLUE);
     status.setText("Starting…");
+    Context ctx = getApplicationContext();
     new Thread(
             () -> {
               try {
@@ -771,7 +898,7 @@ public class Main extends Activity implements Server.Listener {
                   throw e;
                 }
                 changed(f);
-                runOnUiThread(
+                mainHandler.post(
                     () -> {
                       if (gen != generation) {
                         s.close();
@@ -780,29 +907,21 @@ public class Main extends Activity implements Server.Listener {
                       }
                       marker = f;
                       server = s;
-                      linkCard.setVisibility(View.VISIBLE);
-                      ipChip.setVisibility(View.VISIBLE);
-                      ipChip.setText("Wi-Fi  ·  " + ip.getHostAddress());
-                      getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                      toggle.setEnabled(true);
-                      stylePrimaryButton(true);
-                      toggle.setText("Stop sharing");
-                      setBadge("READY", GREEN, 0xFFE8F7EF, GREEN);
-                      status.setText("Ready to receive");
-                      details.setText(
-                          "Trusted Macs connect automatically. New devices must match the 4-digit code before sending anything.");
-                      links.setText("Waiting for Mac");
-                      usbStat.setText("USB  —");
-                      wifiStat.setText("Wi-Fi  idle");
-                      updateSplitBar(0, 1);
+                      activeIP = ip.getHostAddress();
+                      ShareService.start(ctx, "Wi-Fi · " + activeIP + " · Ready");
+                      Main ui = activeUI;
+                      if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
+                        ui.showRunningState();
+                      }
                     });
                 s.serve();
               } catch (Exception e) {
-                runOnUiThread(
+                mainHandler.post(
                     () -> {
-                      if (gen == generation) {
-                        idle();
-                        details.setText("Couldn’t start sharing. " + e.getMessage());
+                      Main ui = activeUI;
+                      if (gen == generation && ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
+                        ui.idle();
+                        ui.details.setText("Couldn’t start sharing. " + e.getMessage());
                       }
                     });
               }
@@ -811,11 +930,15 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void pairedByCable() {
-    runOnUiThread(
+    Context ctx = appContext;
+    mainHandler.post(
         () -> {
-          if (server != null) {
-            setLinkChips(true, true);
-            status.setText("Paired over USB");
+          if (server == null) return;
+          if (ctx != null) ShareService.update(ctx, "USB + Wi-Fi paired");
+          Main ui = activeUI;
+          if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
+            ui.setLinkChips(true, true);
+            ui.status.setText("Paired over USB");
           }
         });
   }
@@ -830,14 +953,15 @@ public class Main extends Activity implements Server.Listener {
     String check = Server.approvalCode(fingerprint, token);
     String displayHost = Server.sanitizeHost(hostName);
     int gen = generation;
-    runOnUiThread(
+    mainHandler.post(
         () -> {
-          if (server == null || gen != generation) {
+          Main ui = activeUI;
+          if (server == null || gen != generation || ui == null || ui.isDestroyed() || ui.isFinishing()) {
             wait.countDown();
             return;
           }
           AlertDialog dialog =
-              new AlertDialog.Builder(this)
+              new AlertDialog.Builder(ui)
                   .setTitle("Allow " + displayHost + "?")
                   .setMessage(
                       "Verify that "
@@ -850,21 +974,21 @@ public class Main extends Activity implements Server.Listener {
                       "Allow once",
                       (d, i) -> {
                         ok[0] = true;
-                        setLinkChips(false, true);
-                        status.setText("Connected to " + displayHost);
+                        ui.setLinkChips(false, true);
+                        ui.status.setText("Connected to " + displayHost);
                       })
                   .setPositiveButton(
                       "Trust this Mac",
                       (d, i) -> {
-                        trustToken(token, displayHost);
+                        ui.trustToken(token, displayHost);
                         ok[0] = true;
-                        setLinkChips(false, true);
-                        status.setText("Connected to " + displayHost);
+                        ui.setLinkChips(false, true);
+                        ui.status.setText("Connected to " + displayHost);
                       })
                   .create();
           dialog.setOnDismissListener(d -> wait.countDown());
           dialog.show();
-          details.postDelayed(dialog::dismiss, 29000);
+          mainHandler.postDelayed(dialog::dismiss, 29000);
         });
     return wait.await(30, TimeUnit.SECONDS) && ok[0] && generation == gen;
   }
@@ -899,22 +1023,16 @@ public class Main extends Activity implements Server.Listener {
   public void progress(
       String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
     int current = generation;
-    runOnUiThread(
+    Context ctx = appContext;
+    mainHandler.post(
         () -> {
           if (server == null || generation != current) return;
-          links.removeCallbacks(stale);
-          links.postDelayed(stale, phase.equals("verify") ? 180000 : 20000);
           boolean both = usb > 0 && wifi > 0;
           boolean hasUSB = available == 2 || usb > 0;
-          setLinkChips(hasUSB, true);
           String mode = both ? "USB + Wi-Fi" : usb > 0 ? "USB" : "Wi-Fi";
+          String note;
           if (phase.equals("ready")) {
-            links.setText(hasUSB ? "USB + Wi-Fi connected" : "Wi-Fi connected");
-            if (usb + wifi == 0) {
-              usbStat.setText(hasUSB ? "USB  ready" : "USB  —");
-              wifiStat.setText("Wi-Fi  ready");
-              updateSplitBar(hasUSB ? 1 : 0, 1);
-            }
+            note = hasUSB ? "USB + Wi-Fi connected" : "Wi-Fi connected";
           } else {
             String action =
                 phase.equals("verify")
@@ -922,42 +1040,71 @@ public class Main extends Activity implements Server.Listener {
                     : phase.equals("done")
                         ? "Verified"
                         : phase.equals("send") ? "Receiving" : "Sending";
-            links.setText(action + "  ·  " + (usb + wifi == 0 ? "Starting" : mode));
+            note = action + " · " + (usb + wifi == 0 ? "Starting" : mode);
+          }
+          if (ctx != null && (phase.equals("ready") || phase.equals("done") || phase.equals("verify"))) {
+            ShareService.update(ctx, note);
+          }
+          Main ui = activeUI;
+          if (ui == null || ui.isDestroyed() || ui.isFinishing()) return;
+          ui.links.removeCallbacks(ui.stale);
+          ui.links.postDelayed(ui.stale, phase.equals("verify") ? 180000 : 20000);
+          ui.setLinkChips(hasUSB, true);
+          ui.links.setText(note);
+          if (phase.equals("ready") && usb + wifi == 0) {
+            ui.usbStat.setText(hasUSB ? "USB  ready" : "USB  —");
+            ui.wifiStat.setText("Wi-Fi  ready");
+            ui.updateSplitBar(hasUSB ? 1 : 0, 1);
           }
           if (usb + wifi > 0) {
-            usbStat.setText("USB  " + amount(usb));
-            wifiStat.setText("Wi-Fi  " + amount(wifi));
-            updateSplitBar(usb, wifi);
+            ui.usbStat.setText("USB  " + ui.amount(usb));
+            ui.wifiStat.setText("Wi-Fi  " + ui.amount(wifi));
+            ui.updateSplitBar(usb, wifi);
           }
         });
   }
 
   public void changed(File file) {
-    MediaScannerConnection.scanFile(this, new String[] {file.getPath()}, null, null);
+    Context ctx = appContext != null ? appContext : this;
+    MediaScannerConnection.scanFile(ctx, new String[] {file.getPath()}, null, null);
   }
 
-  void stop() {
+  static void stopSession(Context ctx) {
     generation++;
-    links.removeCallbacks(stale);
-    links.removeCallbacks(releaseWifiLock);
+    mainHandler.removeCallbacks(releaseWifiLock);
     Server old = server;
     server = null;
+    activeIP = null;
     if (old != null) new Thread(old::close).start();
-    if (marker != null) {
-      marker.delete();
-      changed(marker);
-      marker = null;
+    File oldMarker = marker;
+    marker = null;
+    if (oldMarker != null) {
+      oldMarker.delete();
+      if (ctx != null) {
+        MediaScannerConnection.scanFile(ctx, new String[] {oldMarker.getPath()}, null, null);
+      }
     }
     try {
       if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+      if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
     } catch (Exception ignored) {
     }
-    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    idle();
+    if (ctx != null) ShareService.stop(ctx);
+    mainHandler.post(
+        () -> {
+          Main ui = activeUI;
+          if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
+            ui.idle();
+          }
+        });
+  }
+
+  void stop() {
+    stopSession(getApplicationContext());
   }
 
   public void onDestroy() {
-    stop();
+    if (activeUI == this) activeUI = null;
     super.onDestroy();
   }
 }

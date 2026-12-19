@@ -1,10 +1,12 @@
 import SwiftUI
 
 @main struct TwinportApp: App {
+  @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
   @StateObject private var model = Browser()
   var body: some Scene {
     Window("Twinport", id: "main") {
       Home(model: model).frame(minWidth: 800, minHeight: 520)
+        .onAppear { delegate.attach(model) }
     }.defaultSize(width: 1050, height: 680).windowStyle(.hiddenTitleBar)
       .commands {
         CommandGroup(after: .appInfo) {
@@ -152,6 +154,7 @@ struct Home: View {
       .animation(reduced ? nil : .snappy(duration: 0.27), value: model.online)
       .animation(reduced ? nil : .snappy(duration: 0.23), value: model.wireless)
       .sheet(isPresented: $model.showWiFi) { WiFiSetup(model: model) }
+      .sheet(isPresented: $model.showDevicePicker) { DevicePickerSheet(model: model) }
       .background(.regularMaterial)
       .alert(
         "Transfer test passed",

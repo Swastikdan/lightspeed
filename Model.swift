@@ -33,6 +33,79 @@ final class Browser: ObservableObject {
   @Published var showWiFi = false
   @Published var wirelessAddress: String?
   @Published var testResult: String?
+  @Published var pendingShareURLs = [URL]()
+  @Published var showDevicePicker = false
+  @Published var availableTargets = [TargetDevice]()
+  @Published var savedDevices: [TargetDevice] = Browser.loadSavedDevices()
+  private static func loadSavedDevices() -> [TargetDevice] {
+    guard let data = UserDefaults.standard.data(forKey: "twinportDevices"),
+      let list = try? JSONDecoder().decode([TargetDevice].self, from: data)
+    else { return [] }
+    return list
+  }
+  private func rememberDevice(name: String, ip: String, pin: String, mode: String) {
+    var list = savedDevices.filter { $0.id != pin }
+    list.insert(TargetDevice(id: pin, name: name, address: ip, pin: pin, mode: mode), at: 0)
+    if list.count > 8 { list = Array(list.prefix(8)) }
+    savedDevices = list
+    if let data = try? JSONEncoder().encode(list) {
+      UserDefaults.standard.set(data, forKey: "twinportDevices")
+    }
+  }
+  func shareFiles(_ urls: [URL]) {
+    let valid = urls.filter { $0.isFileURL }
+    guard !valid.isEmpty else { return }
+    NSApp.activate(ignoringOtherApps: true)
+    var targets = [TargetDevice]()
+    var currentPin: String? = nil
+    if online {
+      let pin = wireless ? UserDefaults.standard.string(forKey: "ferryPin") : nil
+      currentPin = pin
+      targets.append(
+        TargetDevice(
+          id: pin ?? "usb", name: title, address: wirelessAddress, pin: pin, mode: connection))
+    }
+    for saved in savedDevices where saved.id != currentPin {
+      targets.append(saved)
+    }
+    if targets.isEmpty {
+      pendingShareURLs = valid
+      message = "Connect your phone to send \(valid.count) \(valid.count == 1 ? "item" : "items")."
+      return
+    }
+    if targets.count == 1 {
+      sendToDownloads(valid)
+      return
+    }
+    pendingShareURLs = valid
+    availableTargets = targets
+    showDevicePicker = true
+  }
+  func confirmShare(to device: TargetDevice) {
+    let urls = pendingShareURLs
+    pendingShareURLs.removeAll()
+    showDevicePicker = false
+    guard !urls.isEmpty else { return }
+    let activePin = wireless ? UserDefaults.standard.string(forKey: "ferryPin") : nil
+    if online && (device.id == activePin || (device.id == "usb" && !wireless)) {
+      sendToDownloads(urls)
+      return
+    }
+    guard let ip = device.address, let pin = device.pin else { return }
+    pendingShareURLs = urls
+    useWiFi(ip, code: pin)
+  }
+  private func sendToDownloads(_ urls: [URL]) {
+    guard !busy, !connecting, let key = session, !urls.isEmpty else {
+      pendingShareURLs = urls
+      message = "Finish the current transfer, then retry sending."
+      return
+    }
+    transfer(key, volume, refreshPhone: true) { device in
+      let folder = (try? device.folderID("Download")) ?? UInt32.max
+      try upload(urls.map(local), to: folder, on: device, batch: device.control)
+    }
+  }
   @Published var checkingUpdate = false
   @Published var availableUpdate: AppUpdate?
   @Published var updateNotice: String?
@@ -195,6 +268,12 @@ final class Browser: ObservableObject {
       UserDefaults.standard.set(link.wire.ip, forKey: "ferryIP")
       UserDefaults.standard.set(link.wire.pin, forKey: "ferryPin")
       UserDefaults.standard.set(true, forKey: "ferryAuto")
+      self.rememberDevice(name: name, ip: link.wire.ip, pin: link.wire.pin, mode: label)
+      if !self.pendingShareURLs.isEmpty {
+        let queued = self.pendingShareURLs
+        self.pendingShareURLs.removeAll()
+        self.sendToDownloads(queued)
+      }
       if self.testOnConnect {
         self.testOnConnect = false
         self.runLinkTest(log: true)
