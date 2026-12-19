@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 await mkdir('dist/screenshots', {recursive:true})
 for (const file of ['icon.svg','icon-dark.svg','mark.svg','mark-dark.svg','style.css']) await copyFile(file,'dist/'+file)
-for (const shot of ['android-home.png','android-access-gate.png']) {
+for (const shot of ['macos-home.png','android-home.png','android-access-gate.png']) {
   await copyFile('../docs/screenshots/'+shot, 'dist/screenshots/'+shot)
 }
 

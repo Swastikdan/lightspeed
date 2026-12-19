@@ -36,6 +36,12 @@ Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in tw
 
 ## Screenshots
 
+### macOS app (`USB + Wi-Fi` at `91.5 MB/s`)
+
+<p align="center">
+  <img src="docs/screenshots/macos-home.png" width="820" alt="Lightspeed for macOS transferring 9GB FILE.mkv at 91.5 MB/s across USB and Wi-Fi">
+</p>
+
 ### Android companion (`v0.0.1`)
 
 | Home workspace | First-run storage gate |

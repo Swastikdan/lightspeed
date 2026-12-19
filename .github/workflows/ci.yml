@@ -146,7 +146,7 @@ jobs:
       - name: Build landing page
         run: |
           node site/build.mjs
-          for f in index.html style.css icon.svg icon-dark.svg mark.svg mark-dark.svg range.svg screenshots/android-home.png screenshots/android-access-gate.png; do
+          for f in index.html style.css icon.svg icon-dark.svg mark.svg mark-dark.svg range.svg screenshots/macos-home.png screenshots/android-home.png screenshots/android-access-gate.png; do
             test -s "site/dist/$f" || { echo "Missing site/dist/$f" >&2; exit 1; }
           done
           ls -lhR site/dist

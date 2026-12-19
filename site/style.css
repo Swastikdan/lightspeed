@@ -208,6 +208,18 @@ figure {
   backdrop-filter: blur(22px);
 }
 
+.hero-shot {
+  padding: 0;
+  background: #ffffff;
+  border-radius: 16px;
+}
+
+.hero-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .bar {
   display: flex;
   align-items: center;
