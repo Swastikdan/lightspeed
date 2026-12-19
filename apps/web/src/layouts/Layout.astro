@@ -4,12 +4,20 @@ import '../styles/global.css'
 interface Props {
   title?: string
   description?: string
+  image?: string
+  imageAlt?: string
 }
 
 const {
   title = 'Lightspeed — Fast Mac ⇄ Android file transfer',
   description = 'AirDrop-style wireless transfers for Mac and Android. 53 KB Android app, 1.2 MB Mac download, zero cloud, plus USB + Wi-Fi speed bonding.',
+  image = '/og-image.png',
+  imageAlt = 'Lightspeed — Fast Mac ⇄ Android file transfer with USB + Wi-Fi speed bonding',
 } = Astro.props
+
+const site = Astro.site ?? new URL('https://lightspeedapp.vercel.app')
+const canonicalUrl = new URL(Astro.url.pathname, site).href
+const imageUrl = new URL(image, site).href
 ---
 
 <!doctype html>
@@ -21,6 +29,22 @@ const {
     <meta name="theme-color" content="#0a0a0b">
     <title>{title}</title>
     <meta name="description" content={description}>
+    <link rel="canonical" href={canonicalUrl}>
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Lightspeed">
+    <meta property="og:title" content={title}>
+    <meta property="og:description" content={description}>
+    <meta property="og:url" content={canonicalUrl}>
+    <meta property="og:image" content={imageUrl}>
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content={imageAlt}>
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content={title}>
+    <meta name="twitter:description" content={description}>
+    <meta name="twitter:image" content={imageUrl}>
+    <meta name="twitter:image:alt" content={imageAlt}>
     <link rel="icon" href="/icon-dark.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
