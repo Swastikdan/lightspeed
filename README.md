@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://lightspeedapp.swastik.workers.dev"><strong>Website</strong></a> ·
+  <a href="https://lightspeedapp.vercel.app/"><strong>Website</strong></a> ·
   <a href="https://github.com/Swastikdan/lightspeed/releases/latest"><strong>Download Latest Release</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-lightspeed">Why Lightspeed</a> ·
@@ -170,7 +170,7 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 [PR validation](.github/workflows/ci.yml) runs formatting checks, lint, builds and tests for changes targeting `main`. It uses a temporary Android signing key and does not deploy or publish.
 
-[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, deploys the website when Cloudflare is configured and publishes a GitHub Release with the ZIP, APK and checksums.
+[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts and publishes a GitHub Release with the ZIP, APK and checksums. Vercel automatically builds and deploys the landing page on push to `main`.
 
 Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
@@ -189,9 +189,9 @@ The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the a
 
 ## Landing page
 
-**Live site:** **https://lightspeedapp.swastik.workers.dev**
+**Live site:** **https://lightspeedapp.vercel.app/**
 
-The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is deployed to **Cloudflare Workers Static Assets** via [`wrangler.jsonc`](wrangler.jsonc) (`name: "lightspeedapp"`), and **each PR merged into `main` automatically rebuilds and deploys it** using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` GitHub Actions secrets.
+The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is hosted on **Vercel**, which automatically builds and deploys on each push to `main`, while GitHub Actions only validates formatting and linting.
 
 ## Contributing
 
