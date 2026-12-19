@@ -164,7 +164,32 @@ try """
 let fed = try! AppUpdate.feedUpdate(feedURL.path, installed: "1.0.0")
 precondition(fed?.version == "9.9.9" && fed?.notes == "- Auto check\n- SHA-256")
 precondition(try! AppUpdate.feedUpdate(feedURL.path, installed: "9.9.9") == nil)
-print("PASS update version comparison, tag parsing, notes, SHA-256 sums, progress, and feed")
+let goodManifest = Data(
+  """
+  {"version":"9.9.9","tag":"v9.9.9-build.9","notes":"- itch.io updates","macos":{"asset":"Lightspeed-macOS.zip","sha256":"\(fakeSum)","url":"https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/v9.9.9-build.9"}}
+  """.utf8)
+let parsed = try! AppUpdate.parseManifest(goodManifest, installed: "1.0.0")
+precondition(parsed?.version == "9.9.9" && parsed?.expectedSHA256 == fakeSum)
+precondition(parsed?.notes == "- itch.io updates")
+precondition(try! AppUpdate.parseManifest(goodManifest, installed: "9.9.9") == nil)
+let badHostManifest = Data(
+  """
+  {"version":"9.9.9","macos":{"asset":"Lightspeed-macOS.zip","sha256":"\(fakeSum)","url":"https://evil.example/Lightspeed-macOS.zip"}}
+  """.utf8)
+rejects { _ = try AppUpdate.parseManifest(badHostManifest, installed: "1.0.0") }
+let badSchemeManifest = Data(
+  """
+  {"version":"9.9.9","macos":{"asset":"Lightspeed-macOS.zip","sha256":"\(fakeSum)","url":"http://flux.swastik.workers.dev/games/lightspeed/macos-arm64/v9.9.9-build.9"}}
+  """.utf8)
+rejects { _ = try AppUpdate.parseManifest(badSchemeManifest, installed: "1.0.0") }
+let badHashManifest = Data(
+  """
+  {"version":"9.9.9","macos":{"asset":"Lightspeed-macOS.zip","sha256":"not-a-hash","url":"https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/v9.9.9-build.9"}}
+  """.utf8)
+rejects { _ = try AppUpdate.parseManifest(badHashManifest, installed: "1.0.0") }
+print(
+  "PASS update version comparison, tag parsing, notes, SHA-256 sums, progress, feed, and itch.io manifest"
+)
 precondition(formatETA(42) == "42s left")
 precondition(formatETA(74) == "1m 14s left")
 precondition(formatETA(720) == "12m left")

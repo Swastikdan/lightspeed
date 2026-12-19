@@ -109,7 +109,7 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 
 ## Downloads & installing
 
-Get the latest release from **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**:
+Get the latest release from **[itch.io](https://swastik-git-dev.itch.io/lightspeed)** (direct downloads via [`flux.swastik.workers.dev`](https://flux.swastik.workers.dev/games/lightspeed/latest)) or **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**:
 
 - **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Because builds are ad hoc signed (not Apple-notarized), on first launch open **System Settings → Privacy & Security → Open Anyway** if prompted. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
 - **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications, background activity and automatic clipboard sync are optional.
@@ -170,7 +170,7 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 [PR validation](.github/workflows/ci.yml) runs formatting checks, lint, builds and tests for changes targeting `main`. It uses a temporary Android signing key and does not deploy or publish.
 
-[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts and publishes a GitHub Release with the ZIP, APK and checksums. Vercel automatically builds and deploys the landing page on push to `main`.
+[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, publishes a GitHub Release with the ZIP, APK and checksums, and uploads the verified builds and `update.json` manifest to **itch.io** (`swastik-git-dev/lightspeed`) when `ITCH_API_KEY` is configured. In-app updates and landing-page downloads are served from itch.io through the reusable owner-locked Cloudflare Worker at `flux.swastik.workers.dev/games/lightspeed/...`. Vercel automatically builds and deploys the landing page on push to `main`.
 
 Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
@@ -186,6 +186,7 @@ The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the a
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
 - **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. PR validation uses a temporary key. Releases require the signing certificate used by v0.0.1.
+- **itch.io publishing & in-app updates:** Add the `ITCH_API_KEY` repository secret (from the `swastik-git-dev` itch.io account) so releases upload builds and `update.json` to `swastik-git-dev/lightspeed`.
 
 ## Landing page
 

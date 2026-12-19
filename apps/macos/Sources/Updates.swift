@@ -23,7 +23,13 @@ enum UpdateStatus: Equatable {
 }
 
 struct AppUpdate: Equatable {
-  static let repo = "Swastikdan/lightspeed"
+  static let updateOrigin = "https://flux.swastik.workers.dev"
+  static let manifestURL = URL(
+    string: "\(updateOrigin)/games/lightspeed/update-manifest/latest")!
+  static let allowedUpdateHosts: Set<String> = [
+    "flux.swastik.workers.dev",
+    "flux-itch-downloads.swastik.workers.dev",
+  ]
   static let assetName = "Lightspeed-macOS.zip"
   static let fallbackAsset = "Galileo-macOS.zip"
   static let checksumAsset = "SHA256SUMS.txt"
@@ -161,6 +167,43 @@ struct AppUpdate: Equatable {
     return nil
   }
 
+  /// Parses the itch.io-hosted `update.json` manifest published alongside each release.
+  static func parseManifest(_ data: Data, installed: String = currentVersion) throws -> AppUpdate? {
+    guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let rawVersion = json["version"] as? String,
+      let version = versionFromTag(rawVersion)
+    else {
+      throw Failure("Unexpected update manifest payload.")
+    }
+    guard try isNewer(version, than: installed) else { return nil }
+    guard let macos = json["macos"] as? [String: Any],
+      let rawURL = macos["url"] as? String,
+      let downloadURL = URL(string: rawURL),
+      downloadURL.scheme?.lowercased() == "https",
+      downloadURL.user == nil,
+      let host = downloadURL.host?.lowercased(),
+      allowedUpdateHosts.contains(host)
+    else {
+      throw Failure("Update download URL is missing or not trusted.")
+    }
+    guard let rawHash = (macos["sha256"] as? String)?.lowercased(),
+      rawHash.count == 64, rawHash.allSatisfy(\.isHexDigit)
+    else {
+      throw Failure("Update manifest is missing a valid SHA-256 checksum.")
+    }
+    let name = (macos["asset"] as? String) ?? assetName
+    let notes = (json["notes"] as? String) ?? ""
+    return AppUpdate(
+      version: version,
+      url: downloadURL,
+      releaseURL: downloadURL,
+      assetName: name,
+      expectedSHA256: rawHash,
+      checksumURL: nil,
+      notes: notes
+    )
+  }
+
   static func latest(installed: String = currentVersion) throws -> AppUpdate? {
     if let feed = ProcessInfo.processInfo.environment["LIGHTSPEED_UPDATE_FEED"]?
       .trimmingCharacters(in: .whitespacesAndNewlines), !feed.isEmpty
@@ -168,90 +211,23 @@ struct AppUpdate: Equatable {
       return try feedUpdate(feed, installed: installed)
     }
 
-    var best: (number: [Int], update: AppUpdate)?
-    for page in 1...10 {
-      let endpoint = URL(
-        string: "https://api.github.com/repos/\(repo)/releases?per_page=100&page=\(page)")!
-      var request = URLRequest(url: endpoint)
-      request.timeoutInterval = 15
-      request.setValue("Lightspeed-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
-      request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-      let (data, response) = try performSync(request)
-      guard let http = response as? HTTPURLResponse else {
-        throw Failure("GitHub returned an invalid response.")
-      }
-      if http.statusCode == 404 {
-        throw Failure("No published releases found yet.")
-      }
-      guard http.statusCode == 200 else {
-        throw Failure("GitHub returned HTTP \(http.statusCode). Try again later.")
-      }
-      guard data.count <= 4 * 1024 * 1024 else {
-        throw Failure("Release details too large.")
-      }
-      guard let releases = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-        throw Failure("Unexpected GitHub release payload.")
-      }
-      for release in releases {
-        guard (release["draft"] as? Bool) == false,
-          (release["prerelease"] as? Bool) == false,
-          let rawTag = release["tag_name"] as? String,
-          let version = versionFromTag(rawTag),
-          let number = versionNumber(version),
-          let installedNum = versionNumber(installed),
-          number.lexicographicallyPrecedes(installedNum) == false && number != installedNum
-        else { continue }
-        if let best, number.lexicographicallyPrecedes(best.number) || number == best.number {
-          continue
-        }
-        guard let assets = release["assets"] as? [[String: Any]] else { continue }
-        let downloadPrefix = "https://github.com/\(repo)/releases/download/"
-        let checksumURL = assets.compactMap { asset -> URL? in
-          guard let name = asset["name"] as? String,
-            name == checksumAsset || name == "SHA256SUMS",
-            let link = asset["browser_download_url"] as? String,
-            link.hasPrefix(downloadPrefix),
-            link.hasSuffix("/\(name)")
-          else { return nil }
-          return URL(string: link)
-        }.first
-
-        guard
-          let matched = assets.compactMap({ asset -> (String, URL, String?)? in
-            guard let name = asset["name"] as? String,
-              name == assetName || name == fallbackAsset,
-              let link = asset["browser_download_url"] as? String,
-              link.hasPrefix(downloadPrefix),
-              link.hasSuffix("/\(name)"),
-              let url = URL(string: link)
-            else { return nil }
-            return (name, url, parseDigest(asset["digest"] as? String))
-          }).first
-        else { continue }
-
-        let htmlURL =
-          (release["html_url"] as? String).flatMap(URL.init(string:))
-          ?? URL(string: "https://github.com/\(repo)/releases/latest")!
-        let notes = appNotes(from: release["body"] as? String ?? "")
-        best = (
-          number,
-          AppUpdate(
-            version: version,
-            url: matched.1,
-            releaseURL: htmlURL,
-            assetName: matched.0,
-            expectedSHA256: matched.2,
-            checksumURL: checksumURL,
-            notes: notes
-          )
-        )
-      }
-      let linkHeader = http.value(forHTTPHeaderField: "Link") ?? ""
-      if !linkHeader.contains("rel=\"next\"") {
-        break
-      }
+    var request = URLRequest(url: manifestURL)
+    request.timeoutInterval = 15
+    request.setValue("Lightspeed-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
+    let (data, response) = try performSync(request)
+    guard let http = response as? HTTPURLResponse else {
+      throw Failure("The update server returned an invalid response.")
     }
-    return best?.update
+    if http.statusCode == 404 {
+      throw Failure("No published updates found yet.")
+    }
+    guard http.statusCode == 200 else {
+      throw Failure("Update server returned HTTP \(http.statusCode). Try again later.")
+    }
+    guard data.count <= 256 * 1024 else {
+      throw Failure("Update details too large.")
+    }
+    return try parseManifest(data, installed: installed)
   }
 
   /// Reads a local or HTTP JSON feed (`{"version","download","sha256"?,"notes"?}`).
@@ -423,7 +399,7 @@ struct AppUpdate: Equatable {
       if let expected = resolveExpectedSHA256() {
         let actual = try Self.sha256File(archiveURL)
         guard actual == expected else {
-          throw Failure("Update checksum did not match the GitHub release.")
+          throw Failure("Update checksum did not match the published release.")
         }
       }
 
@@ -484,6 +460,26 @@ struct AppUpdate: Equatable {
     }
   }
 
+  private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+      _ session: URLSession,
+      task: URLSessionTask,
+      willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest,
+      completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+      guard let url = request.url,
+        url.scheme?.lowercased() == "https",
+        url.user == nil,
+        !(url.query?.lowercased().contains("api_key=") ?? false)
+      else {
+        completionHandler(nil)
+        return
+      }
+      completionHandler(request)
+    }
+  }
+
   private static func performSync(_ request: URLRequest) throws -> (Data, URLResponse) {
     let sem = DispatchSemaphore(value: 0)
     final class Box: @unchecked Sendable {
@@ -492,18 +488,21 @@ struct AppUpdate: Equatable {
       var error: Error?
     }
     let box = Box()
-    URLSession.shared.dataTask(with: request) { d, r, e in
+    let session = URLSession(
+      configuration: .ephemeral, delegate: RedirectGuard(), delegateQueue: nil)
+    defer { session.finishTasksAndInvalidate() }
+    session.dataTask(with: request) { d, r, e in
       box.data = d
       box.response = r
       box.error = e
       sem.signal()
     }.resume()
     guard sem.wait(timeout: .now() + 20) == .success else {
-      throw Failure("Timed out contacting GitHub.")
+      throw Failure("Timed out contacting the update server.")
     }
     if let error = box.error { throw error }
     guard let data = box.data, let response = box.response else {
-      throw Failure("No response from GitHub.")
+      throw Failure("No response from the update server.")
     }
     return (data, response)
   }
@@ -517,6 +516,24 @@ struct AppUpdate: Equatable {
 
     init(onProgress: ((UpdateProgress) -> Void)?) {
       self.onProgress = onProgress
+    }
+
+    func urlSession(
+      _ session: URLSession,
+      task: URLSessionTask,
+      willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest,
+      completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+      guard let url = request.url,
+        url.scheme?.lowercased() == "https",
+        url.user == nil,
+        !(url.query?.lowercased().contains("api_key=") ?? false)
+      else {
+        completionHandler(nil)
+        return
+      }
+      completionHandler(request)
     }
 
     func urlSession(

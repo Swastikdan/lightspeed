@@ -76,3 +76,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | node createkit/release-notes.mjs > notes.md
           gh release create "v$VERSION" dist/Lightspeed-macOS.zip dist/Lightspeed.apk dist/SHA256SUMS.txt \
             --title "Lightspeed v$VERSION" --target "$GITHUB_SHA" --notes-file notes.md
+      - name: Upload verified builds and update manifest to itch.io
+        env:
+          BUTLER_API_KEY: ${{ secrets.ITCH_API_KEY }}
+          LIGHTSPEED_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          LIGHTSPEED_BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+        run: |
+          if [ -z "$BUTLER_API_KEY" ]; then
+            echo "::notice::ITCH_API_KEY secret not set; skipping itch.io upload."
+            exit 0
+          fi
+          bash createkit/publish-itch.sh dist notes.md
