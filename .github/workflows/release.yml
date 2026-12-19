@@ -38,6 +38,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   build:
+    permissions:
+      actions: write
+      contents: read
     needs: prepare
     if: needs.prepare.outputs.pr != ''
     uses: ./.github/workflows/ci.yml

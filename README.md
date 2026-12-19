@@ -174,6 +174,14 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
+### macOS runner fallback
+
+With `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG` and `CIRCLECI_PIPELINE_DEFINITION_ID` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it cancels that request and sends the same revision to CircleCI. A failed build or test stays failed. Fork PRs and repositories without a pipeline definition run directly on GitHub. Enable the definition only after the macOS workflow exists on the default branch.
+
+CircleCI retrieves the public Android artifact through nightly.link and verifies its SHA-256 against the Android job before packaging. The Android signing key stays on GitHub. GitHub compares the embedded APK to the original before publishing.
+
+The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the application ID `local.ferry` and update provider authority stable for existing installations.
+
 ### Optional repository setup
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
