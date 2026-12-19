@@ -169,15 +169,6 @@ func run() throws {
   } catch {}
   print("PASS path traversal, protected control paths, and wrong certificate rejection")
 
-  // Verify bidirectional clipboard/link sharing over pinned TLS.
-  let pulled = try w.pullClips()
-  precondition(pulled == ["https://example.com/from-phone"])
-  let emptyClips = try w.pullClips()
-  precondition(emptyClips.isEmpty)
-  try w.pushClip("https://example.com/lightspeed")
-  try w.pushClip(String(repeating: "🙂", count: 16384), automatic: true)
-  print("PASS clipboard and link queue round trip")
-
   // Verify loopback HTTP-Range media streaming against the real Java TLS companion.
   let sampleName = "clip.bin"
   let sampleURL = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(sampleName)

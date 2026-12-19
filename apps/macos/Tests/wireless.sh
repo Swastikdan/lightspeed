@@ -19,7 +19,5 @@ swiftc -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib
 grep -qx "BOTH 22020747" "$tmp/pin"
 grep -q "^COMPLETED received " "$tmp/pin"
 grep -q "^COMPLETED sent " "$tmp/pin"
-grep -qx "CLIP https://example.com/lightspeed" "$tmp/pin"
 test "$(grep -cx APPROVAL "$tmp/pin")" -eq 2 || { echo "Expected only the denied and accepted first-use prompts"; exit 1; }
-grep -qx "AUTO 65536" "$tmp/pin"
-echo "PASS companion received both-link totals, history completion events, and clipboard push"
+echo "PASS companion received both-link totals and history completion events"
