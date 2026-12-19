@@ -17,7 +17,11 @@ class Fixture{
       public void progress(String phase,long usb,long wifi,int available){
         if(phase.equals("done")&&usb>0&&wifi>0&&available==2)System.out.println("BOTH "+(usb+wifi));
       }
+      public void receivedClip(String text){
+        System.out.println("CLIP "+text);
+      }
     });
+    Server.enqueueClip("https://example.com/from-phone");
     String pin=Server.hex(MessageDigest.getInstance("SHA-256").digest(ks.getCertificate("test").getEncoded())).toUpperCase();System.out.println(pin);System.out.println(Server.approvalCode(pin,"a".repeat(64)));System.out.flush();
     s.serve();
   }

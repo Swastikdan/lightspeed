@@ -117,6 +117,12 @@ final class FileTable: NSTableView {
     d.selected = selectedRowIndexes.map { d.owner.rows[$0] }
     let menu = NSMenu()
     if d.selected.count == 1 {
+      if !d.selected[0].directory, d.owner.model.wireless {
+        menu.addItem(
+          withTitle: "Open on Mac (Stream)", action: #selector(Files.Delegate.streamFile),
+          keyEquivalent: ""
+        ).target = d
+      }
       if !d.selected[0].directory, d.owner.model.editing == nil {
         menu.addItem(
           withTitle: "Edit on Mac…", action: #selector(Files.Delegate.editFile), keyEquivalent: "e"
@@ -214,6 +220,9 @@ struct Files: NSViewRepresentable {
   final class Delegate: NSObject, NSTableViewDelegate, NSTableViewDataSource {
     var session: UUID?
     var selected = [Entry]()
+    @objc func streamFile() {
+      if session == owner.model.session, let item = selected.first { owner.model.streamOnMac(item) }
+    }
     @objc func editFile() {
       if session == owner.model.session, let item = selected.first { owner.model.edit(item) }
     }

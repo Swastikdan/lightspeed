@@ -33,6 +33,92 @@ final class Browser: ObservableObject {
   @Published var showWiFi = false
   @Published var wirelessAddress: String?
   @Published var testResult: String?
+  @Published var lastLink: URL?
+  @Published var clipboardSyncEnabled: Bool = UserDefaults.standard.bool(forKey: "lightspeedClipSync")
+  @Published var autoOpenLinks: Bool =
+    UserDefaults.standard.object(forKey: "lightspeedAutoOpenLinks") == nil
+    ? true : UserDefaults.standard.bool(forKey: "lightspeedAutoOpenLinks")
+  private var streamServer: StreamServer?
+  func toggleClipboardSync() {
+    clipboardSyncEnabled.toggle()
+    UserDefaults.standard.set(clipboardSyncEnabled, forKey: "lightspeedClipSync")
+    message = clipboardSyncEnabled ? "Clipboard & link sync enabled" : "Clipboard & link sync turned off"
+  }
+  func toggleAutoOpenLinks() {
+    autoOpenLinks.toggle()
+    UserDefaults.standard.set(autoOpenLinks, forKey: "lightspeedAutoOpenLinks")
+  }
+  func sendClipboardToPhone() {
+    guard wireless, online, !busy else {
+      error = "Connect over Wi-Fi to send clipboard to your phone."
+      return
+    }
+    guard let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !text.isEmpty
+    else {
+      message = "Mac clipboard is empty."
+      return
+    }
+    let key = session
+    queue.async { [self] in
+      do {
+        guard let link = phone.wifi else { throw Failure("Connect over Wi-Fi first.") }
+        try link.pushClip(text)
+        let isURL = text.hasPrefix("https://") || text.hasPrefix("http://")
+        DispatchQueue.main.async {
+          guard self.session == key else { return }
+          self.message = isURL ? "Sent link to phone." : "Sent clipboard to phone."
+        }
+      } catch {
+        DispatchQueue.main.async {
+          guard self.session == key else { return }
+          self.error = error.localizedDescription
+        }
+      }
+    }
+  }
+  func streamOnMac(_ item: Entry) {
+    guard !item.directory else { return }
+    guard wireless, online, let link = phone.wifi else {
+      error = "Connect over Wi-Fi to open files directly without downloading."
+      return
+    }
+    guard let remotePath = try? link.path(item.id) else {
+      error = "Folder changed. Refresh and try again."
+      return
+    }
+    do {
+      if streamServer == nil {
+        streamServer = StreamServer(ip: link.wire.ip, pin: link.wire.pin, authToken: link.wire.token)
+      }
+      let url = try streamServer!.register(remotePath: remotePath, name: item.name, size: item.size)
+      message = "Streaming \(item.name)…"
+      NSWorkspace.shared.open(url)
+    } catch {
+      self.error = error.localizedDescription
+    }
+  }
+  private func handleIncomingClips(_ clips: [String]) {
+    guard clipboardSyncEnabled else { return }
+    for raw in clips {
+      let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !text.isEmpty else { continue }
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+      if let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+        scheme == "https" || scheme == "http"
+      {
+        lastLink = url
+        message = "Received link from phone"
+        if autoOpenLinks {
+          NSWorkspace.shared.open(url)
+        }
+      } else {
+        lastLink = nil
+        message = "Copied text from phone"
+      }
+    }
+  }
   @Published var pendingShareURLs = [URL]()
   @Published var showDevicePicker = false
   @Published var availableTargets = [TargetDevice]()
@@ -407,6 +493,12 @@ final class Browser: ObservableObject {
       } else {
         incoming = []
       }
+      let incomingClips: [String]
+      if active, let clips = try? link?.pullClips(), !clips.isEmpty {
+        incomingClips = clips
+      } else {
+        incomingClips = []
+      }
       DispatchQueue.main.async {
         self.polling = false
         guard self.session == key, self.wireless, !self.busy else { return }
@@ -414,6 +506,7 @@ final class Browser: ObservableObject {
           self.pollMisses = 0
           if self.connection != label { self.connection = label }
           if !incoming.isEmpty { self.pullSharedFromPhone(incoming) }
+          if !incomingClips.isEmpty { self.handleIncomingClips(incomingClips) }
         } else {
           self.pollMisses += 1
           if self.pollMisses >= 2 {
@@ -507,6 +600,9 @@ final class Browser: ObservableObject {
         : "Phone disconnected. Reconnect and unlock your phone."
   }
   private func lostPhone() {
+    streamServer?.stop()
+    streamServer = nil
+    lastLink = nil
     cableStatus = ""
     session = nil
     presentDevice = nil

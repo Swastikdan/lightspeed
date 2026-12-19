@@ -120,6 +120,56 @@ func run() throws {
     fatalError("Bad pin accepted")
   } catch {}
   print("PASS path traversal, protected control paths, and wrong certificate rejection")
+
+  // Verify bidirectional clipboard/link sharing over pinned TLS.
+  let pulled = try w.pullClips()
+  precondition(pulled == ["https://example.com/from-phone"])
+  let emptyClips = try w.pullClips()
+  precondition(emptyClips.isEmpty)
+  try w.pushClip("https://example.com/lightspeed")
+  print("PASS clipboard and link queue round trip")
+
+  // Verify loopback HTTP-Range media streaming against the real Java TLS companion.
+  let sampleName = "clip.bin"
+  let sampleURL = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(sampleName)
+  var sampleData = Data(capacity: 256 * 1024)
+  for i in 0..<(256 * 1024) { sampleData.append(UInt8(i % 251)) }
+  try sampleData.write(to: sampleURL)
+  defer { try? fm.removeItem(at: sampleURL) }
+
+  let streamer = StreamServer(ip: "127.0.0.1", pin: CommandLine.arguments[1], authToken: token)
+  defer { streamer.stop() }
+  let streamURL = try streamer.register(
+    remotePath: sampleName, name: sampleName, size: UInt64(sampleData.count))
+
+  func fetch(_ url: URL, range: String? = nil) throws -> (Int, Data) {
+    var req = URLRequest(url: url)
+    if let range { req.setValue(range, forHTTPHeaderField: "Range") }
+    let sem = DispatchSemaphore(value: 0)
+    final class Box: @unchecked Sendable { var code = 0; var data = Data(); var err: Error? }
+    let box = Box()
+    URLSession.shared.dataTask(with: req) { d, r, e in
+      box.code = (r as? HTTPURLResponse)?.statusCode ?? 0
+      box.data = d ?? Data()
+      box.err = e
+      sem.signal()
+    }.resume()
+    precondition(sem.wait(timeout: .now() + 10) == .success)
+    if let err = box.err { throw err }
+    return (box.code, box.data)
+  }
+
+  let (partialCode, partialData) = try fetch(streamURL, range: "bytes=1024-5119")
+  precondition(partialCode == 206 && partialData == sampleData.subdata(in: 1024..<5120))
+  let (fullCode, fullData) = try fetch(streamURL)
+  precondition(fullCode == 200 && fullData == sampleData)
+  let badTokenURL = URL(string: streamURL.absoluteString.replacingOccurrences(
+    of: streamURL.pathComponents[1], with: String(repeating: "0", count: 32)))!
+  let (badCode, _) = try fetch(badTokenURL)
+  precondition(badCode == 403)
+  let (oobCode, _) = try fetch(streamURL, range: "bytes=999999999-")
+  precondition(oobCode == 416)
+  print("PASS localhost HTTP-Range streaming (206 partial, 200 full, 403 bad token, 416 out-of-range)")
 }
 do { try run() } catch {
   print(error)

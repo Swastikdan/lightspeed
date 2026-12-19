@@ -51,7 +51,9 @@ public class Main extends Activity implements Server.Listener {
   View statusDot, liveCard, batteryRow, usbBar, wifiBar;
   TextView liveTitle, liveMeta, usbStat, wifiStat;
   LinearLayout records, trustedList;
-  Button toggle, clear, more, revokeAll;
+  Button toggle, clear, more, revokeAll, clipToggle, sendClipBtn;
+  TextView clipSub;
+  boolean clipSync;
   String version;
   JSONArray entries;
   JSONArray trustedHosts;
@@ -516,6 +518,33 @@ public class Main extends Activity implements Server.Listener {
     wifiStat.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
     liveCard = live;
 
+    // Optional Clipboard & link sharing card (off by default — zero background permissions).
+    clipSync = getSharedPreferences("Main", 0).getBoolean("clipSync", false);
+    LinearLayout clipCard = card(root, 14);
+    LinearLayout clipHeader = new LinearLayout(this);
+    clipHeader.setGravity(Gravity.CENTER_VERTICAL);
+    clipCard.addView(clipHeader, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout clipTextBox = new LinearLayout(this);
+    clipTextBox.setOrientation(LinearLayout.VERTICAL);
+    clipHeader.addView(clipTextBox, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView clipTitle = text(clipTextBox, "Clipboard & links", 15, INK, true);
+    clipTitle.setLetterSpacing(-0.015f);
+    clipSub = text(clipTextBox, "", 12, MUTED, false);
+    clipToggle = ghostButton(clipHeader, clipSync ? "On" : "Off", INK);
+    clipToggle.setOnClickListener(
+        v -> {
+          clipSync = !clipSync;
+          getSharedPreferences("Main", 0).edit().putBoolean("clipSync", clipSync).apply();
+          updateClipCard();
+        });
+    sendClipBtn = ghostButton(clipCard, "Send clipboard to Mac", INK);
+    LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(-1, dp(42));
+    scLp.topMargin = dp(10);
+    sendClipBtn.setLayoutParams(scLp);
+    sendClipBtn.setBackground(rounded(SURFACE_MUTED, 10, 0, 0));
+    sendClipBtn.setOnClickListener(v -> sendCurrentClipboard());
+    updateClipCard();
+
     // Trusted Macs card
     LinearLayout trustCard = card(root, 14);
     LinearLayout trustHeader = new LinearLayout(this);
@@ -638,8 +667,95 @@ public class Main extends Activity implements Server.Listener {
     handleShareIntent(intent);
   }
 
+  void updateClipCard() {
+    if (clipToggle == null || sendClipBtn == null || clipSub == null) return;
+    clipToggle.setText(clipSync ? "On" : "Off");
+    clipToggle.setTextColor(clipSync ? INK : MUTED);
+    clipSub.setText(
+        clipSync
+            ? "Optional · Send clipboard or share links with your Mac"
+            : "Off · Turn on to send clipboard & open Mac links");
+    sendClipBtn.setVisibility(clipSync ? View.VISIBLE : View.GONE);
+  }
+
+  void sendCurrentClipboard() {
+    try {
+      ClipboardManager cm = getSystemService(ClipboardManager.class);
+      if (cm == null || !cm.hasPrimaryClip()) {
+        notice("Clipboard is empty.");
+        return;
+      }
+      ClipData clip = cm.getPrimaryClip();
+      if (clip == null || clip.getItemCount() == 0) {
+        notice("Clipboard is empty.");
+        return;
+      }
+      CharSequence raw = clip.getItemAt(0).coerceToText(this);
+      String text = raw == null ? "" : raw.toString().trim();
+      if (text.isEmpty()) {
+        notice("Clipboard is empty.");
+        return;
+      }
+      if (text.length() > 65536) {
+        notice("Clipboard text is too long to send.");
+        return;
+      }
+      Server.enqueueClip(text);
+      boolean isUrl = text.startsWith("https://") || text.startsWith("http://");
+      if (server != null) {
+        notice(isUrl ? "Sending link to your Mac." : "Sending clipboard to your Mac.");
+      } else {
+        notice("Queued — start sharing on Wi-Fi to send.");
+      }
+    } catch (Exception e) {
+      notice("Couldn’t read clipboard.");
+    }
+  }
+
+  public void receivedClip(String text) {
+    if (text == null || text.isEmpty()) return;
+    Context ctx = appContext != null ? appContext : getApplicationContext();
+    boolean enabled = ctx.getSharedPreferences("Main", 0).getBoolean("clipSync", false);
+    if (!enabled) return;
+    mainHandler.post(
+        () -> {
+          try {
+            ClipboardManager cm = ctx.getSystemService(ClipboardManager.class);
+            if (cm != null) {
+              cm.setPrimaryClip(ClipData.newPlainText("Lightspeed", text));
+            }
+          } catch (Exception ignored) {
+          }
+          boolean isUrl = text.startsWith("https://") || text.startsWith("http://");
+          Main ui = activeUI;
+          if (ui != null && !ui.isDestroyed() && !ui.isFinishing() && ui.hasWindowFocus()) {
+            ui.notice(isUrl ? "Opening link from Mac…" : "Copied from Mac.");
+            if (isUrl) {
+              try {
+                Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(text.trim()));
+                ui.startActivity(view);
+              } catch (Exception ignored) {
+              }
+            }
+          } else {
+            ShareService.notifyClip(ctx, text);
+          }
+        });
+  }
+
   void handleShareIntent(Intent intent) {
     if (intent == null) return;
+    String copyExtra = intent.getStringExtra("copy_text");
+    if (copyExtra != null && !copyExtra.isEmpty()) {
+      intent.removeExtra("copy_text");
+      try {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Lightspeed", copyExtra));
+        notice("Copied to clipboard.");
+      } catch (Exception ignored) {
+      }
+      return;
+    }
     String action = intent.getAction();
     if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
     ArrayList<Uri> uris = new ArrayList<>();
@@ -650,7 +766,20 @@ public class Main extends Activity implements Server.Listener {
       ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
       if (list != null) uris.addAll(list);
     }
-    if (uris.isEmpty()) return;
+    if (uris.isEmpty()) {
+      String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+      if (Intent.ACTION_SEND.equals(action) && sharedText != null && !sharedText.trim().isEmpty()) {
+        intent.setAction(Intent.ACTION_MAIN);
+        String trimmed = sharedText.trim();
+        Server.enqueueClip(trimmed);
+        boolean isUrl = trimmed.startsWith("https://") || trimmed.startsWith("http://");
+        notice(
+            server != null
+                ? (isUrl ? "Sending link to your Mac." : "Sending text to your Mac.")
+                : "Queued — start sharing on Wi-Fi to send.");
+      }
+      return;
+    }
     intent.setAction(Intent.ACTION_MAIN);
     if (!Environment.isExternalStorageManager()) {
       notice("Allow file access first, then share again.");

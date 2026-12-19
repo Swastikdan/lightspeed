@@ -5,8 +5,8 @@
 <h1 align="center">Lightspeed</h1>
 
 <p align="center">
-  Fast, private Mac ↔ Android file transfer over USB, local Wi-Fi, or <strong>both at the same time</strong>.<br>
-  No cloud uploads. No Developer Options. No USB debugging.
+  <strong>AirDrop-style wireless file sharing for Mac ↔ Android</strong> — tiny, private, and zero bloat.<br>
+  <strong>53 KB</strong> Android app · <strong>1.2 MB</strong> Mac download · No cloud · No Developer Options · Plug in USB anytime to go even faster.
 </p>
 
 <p align="center">
@@ -21,12 +21,17 @@
 
 ## What Lightspeed does
 
-Lightspeed pairs a native macOS app (`Lightspeed.app`) with a lightweight monochrome Android companion (`Lightspeed.apk`, ~53 KB) to move photos, videos, folders, and multi-gigabyte archives straight between your devices:
+Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in two ultra-small native apps (**3.1 MB** `Lightspeed.app`, **53 KB** `Lightspeed.apk`) with zero bloat, zero trackers, and zero cloud servers:
 
-- **USB + Wi-Fi link bonding** — Automatically splits files ≥ 2 MiB across standard USB File Transfer (MTP) and up to 4 parallel TLS 1.3/1.2 Wi-Fi streams simultaneously, then verifies every transfer with **SHA-256**.
-- **Works everywhere on macOS** — Dual-pane browser, **MacBook notch drop zone**, **menu bar drop target** with live percentage readout, **Right-click → Share → Lightspeed** (`LightspeedShare.appex`), Finder Services, Dock drops, and multi-device picker.
-- **Seamless Android companion** — Monochrome UI with zero clutter, foreground **background sharing service** (`ShareService`), **Send with Lightspeed** in Android's Share Sheet (auto-pulled to your Mac's `~/Downloads/`), **Trusted Macs** (AirDrop-style approve once, remember hashed tokens), live active transfer card, and **Recent transfers** history.
-- **Self-updating without clutter** — Both apps download updates into a temporary private directory, verify integrity/signatures, install in place, and delete the temp file immediately. Nothing is left sitting in **Downloads**.
+- **Wireless-first, AirDrop-like sharing** — Keep background sharing on over your local Wi-Fi, **trust your Mac once** (no repeat prompts), and send files from anywhere:
+  - **MacBook notch drop tray** — Drag any file toward the top center and drop it straight to your phone.
+  - **Menu bar drop target** — Drop onto the Lightspeed icon with live transfer **%** right beside it.
+  - **Share menus on both devices** — Right-click → **Share → Lightspeed** on Mac, or **Send with Lightspeed** on Android to auto-pull directly into `~/Downloads/`.
+- **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
+- **Extra feature: Optional clipboard & link sharing** — Off by default (zero forced permissions). Enable **Clipboard & links** to send your phone's clipboard with one tap, share links from any app via **Send with Lightspeed**, or push clipboard/links from Mac to Android (auto-opening `http://`/`https://` links in your default browser when enabled, or via a quiet notification in the background).
+- **Extra feature: Stream / open files directly on Mac** — Right-click any file over Wi-Fi → **Open on Mac (Stream)** to play movies, audio, photos, or PDFs instantly through a loopback-only HTTP-Range proxy (`127.0.0.1`, random per-session token) without downloading the full file first.
+- **Tiny & bloat-free** — Built directly in native Swift and plain Android views (`53 KB` APK, `≤ 4 MB` buffer pool even on 20 GB files). No Electron, no accounts, no ads, no Java install needed.
+- **Self-updating without clutter** — Both apps download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
 
 ## Screenshots
 

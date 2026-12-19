@@ -14,6 +14,7 @@ public final class ShareService extends Service {
   static final String ACTION_UPDATE = "local.ferry.UPDATE";
   static final String EXTRA_TEXT = "text";
   static final int NOTIFICATION_ID = 1;
+  static final int CLIP_NOTIFICATION_ID = 2;
 
   static volatile Runnable onStopRequested;
   private WifiManager.WifiLock wifiLock;
@@ -136,6 +137,49 @@ public final class ShareService extends Service {
   public void onTaskRemoved(Intent rootIntent) {
     // Keep foreground sharing active even if the user swipes Lightspeed out of Recents.
     super.onTaskRemoved(rootIntent);
+  }
+
+  static void notifyClip(Context context, String text) {
+    if (context == null || text == null || text.isEmpty()) return;
+    NotificationManager nm = context.getSystemService(NotificationManager.class);
+    if (nm == null) return;
+    NotificationChannel ch =
+        new NotificationChannel(CHANNEL, "Lightspeed Sharing", NotificationManager.IMPORTANCE_LOW);
+    ch.setShowBadge(false);
+    nm.createNotificationChannel(ch);
+
+    boolean isUrl =
+        text.startsWith("https://") || text.startsWith("http://");
+    String preview = text.length() > 120 ? text.substring(0, 117) + "…" : text;
+
+    Intent copyIntent = new Intent(context, Main.class);
+    copyIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    copyIntent.putExtra("copy_text", text);
+    PendingIntent copyPending =
+        PendingIntent.getActivity(
+            context, 10, copyIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+    Notification.Builder builder =
+        new Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.lightspeed_glyph)
+            .setContentTitle(isUrl ? "Link from Mac" : "Copied from Mac")
+            .setContentText(preview)
+            .setAutoCancel(true)
+            .setContentIntent(copyPending)
+            .addAction(new Notification.Action.Builder(null, "Copy", copyPending).build());
+
+    if (isUrl) {
+      try {
+        Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(text.trim()));
+        view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent openPending =
+            PendingIntent.getActivity(
+                context, 11, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        builder.addAction(new Notification.Action.Builder(null, "Open link", openPending).build());
+      } catch (Exception ignored) {
+      }
+    }
+    nm.notify(CLIP_NOTIFICATION_ID, builder.build());
   }
 
   public void onDestroy() {

@@ -14,9 +14,10 @@ keytool -genkeypair -alias test -keyalg EC -groupname secp256r1 -storepass fixtu
 java -cp "$tmp" local.ferry.Fixture "$tmp/key.p12" "$tmp/shared" > "$tmp/pin" &
 pid=$!
 prefix=$(brew --prefix)
-swiftc -import-objc-header Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Control.swift Cable.swift Hybrid.swift LinkTest.swift Wireless.swift Engine.swift Tests/Wireless/main.swift -o "$tmp/test"
+swiftc -import-objc-header Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Control.swift Cable.swift Hybrid.swift LinkTest.swift Wireless.swift Stream.swift Engine.swift Tests/Wireless/main.swift -o "$tmp/test"
 "$tmp/test" "$(head -n 1 "$tmp/pin")" "$tmp/shared" "$(sed -n 2p "$tmp/pin")"
 grep -qx "BOTH 22020747" "$tmp/pin"
 grep -q "^COMPLETED received " "$tmp/pin"
 grep -q "^COMPLETED sent " "$tmp/pin"
-echo "PASS companion received both-link totals and history completion events"
+grep -qx "CLIP https://example.com/lightspeed" "$tmp/pin"
+echo "PASS companion received both-link totals, history completion events, and clipboard push"
