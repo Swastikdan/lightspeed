@@ -184,9 +184,11 @@ final class NotchDropController {
     p.contentView = view
     panel = p
 
-    timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
       self?.tick()
     }
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
   }
 
   private func tick() {
@@ -208,8 +210,10 @@ final class NotchDropController {
         || (pb.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType"))
           as? [String])?.isEmpty == false
     }
-    guard dragHasFiles, let screen = NSScreen.main else { return }
     let mouse = NSEvent.mouseLocation
+    guard dragHasFiles,
+      let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+    else { return }
     let nearTop = mouse.y >= screen.frame.maxY - 240
     let nearCenter = abs(mouse.x - screen.frame.midX) <= 340
     if nearTop && nearCenter {

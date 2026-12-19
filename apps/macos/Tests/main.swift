@@ -209,3 +209,19 @@ let dupes = [
 let unique = Browser.dedupeDevices(dupes)
 precondition(unique.count == 2 && unique[0].id == "new-pin" && unique[1].id == "pixel-pin")
 print("PASS device picker deduplication")
+
+let appDelegate = MacAppDelegate()
+precondition(!appDelegate.applicationShouldTerminateAfterLastWindowClosed(app))
+var windowOpened = false
+let shareBrowser = Browser(autoConnect: false)
+shareBrowser.savedDevices = []
+shareBrowser.onOpenWindow = { windowOpened = true }
+let queuedFile = root.appendingPathComponent(".empty")
+shareBrowser.shareFiles([queuedFile])
+precondition(windowOpened && shareBrowser.pendingShareURLs == [queuedFile])
+precondition(shareBrowser.message.contains("Waiting for your phone to connect"))
+precondition(!Browser.requiresInteractiveApproval(trusted: true, savedMatches: true))
+precondition(Browser.requiresInteractiveApproval(trusted: false, savedMatches: true))
+precondition(Browser.requiresInteractiveApproval(trusted: true, savedMatches: false))
+precondition(Browser.requiresInteractiveApproval(trusted: false, savedMatches: false))
+print("PASS background lifecycle, offline share queueing, and interactive approval guard")
