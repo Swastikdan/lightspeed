@@ -122,7 +122,7 @@ jobs:
 
   macos:
     name: macOS App & Tests
-    runs-on: macos-15
+    runs-on: macos-26
     needs: [android]
     env:
       LIGHTSPEED_VERSION: ${{ inputs.version || '0.0.1' }}

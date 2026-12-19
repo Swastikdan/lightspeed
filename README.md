@@ -138,7 +138,7 @@ GitHub Actions handles builds and testing automatically, while **releases only p
 
 | Workflow | Trigger | What it does | Publishes Release? |
 | :--- | :--- | :--- | :---: |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every push / PR to `main` | Builds Android APK (`ubuntu-latest`), builds Landing Page (`ubuntu-latest`), builds macOS app + Share Extension & runs all tests (`macos-15`), uploads artifacts for 14 days. | **No** |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Every push / PR to `main` | Builds Android APK (`ubuntu-latest`), builds Landing Page (`ubuntu-latest`), builds macOS app + Share Extension & runs all tests (`macos-26`), uploads artifacts for 14 days. | **No** |
 | [`.github/workflows/release.yml`](.github/workflows/release.yml) | Manual **Run workflow** (`workflow_dispatch`) or pushing a `v*` tag | Validates version/build number, runs `ci.yml` as a reusable workflow, verifies SHA-256 checksums, and creates/updates the GitHub Release inside the `release` environment. | **Yes (explicit only)** |
 
 ### Optional repository setup
