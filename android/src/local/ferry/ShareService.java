@@ -3,11 +3,12 @@ package local.ferry;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.*;
 
-// Keeps Twinport sharing alive in the background with a quiet ongoing notification and Stop button.
+// Keeps Galileo sharing alive in the background across app switches, screen lock, and task swiping.
 public final class ShareService extends Service {
-  static final String CHANNEL = "twinport_sharing";
+  static final String CHANNEL = "galileo_sharing";
   static final String ACTION_START = "local.ferry.START";
   static final String ACTION_STOP = "local.ferry.STOP";
   static final String ACTION_UPDATE = "local.ferry.UPDATE";
@@ -15,6 +16,8 @@ public final class ShareService extends Service {
   static final int NOTIFICATION_ID = 1;
 
   static volatile Runnable onStopRequested;
+  private WifiManager.WifiLock wifiLock;
+  private PowerManager.WakeLock wakeLock;
 
   static void start(Context context, String text) {
     Intent intent = new Intent(context, ShareService.class);
@@ -40,12 +43,42 @@ public final class ShareService extends Service {
     }
   }
 
+  private void acquireLocks() {
+    try {
+      if (wakeLock == null) {
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm != null) {
+          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Galileo:Service");
+          wakeLock.setReferenceCounted(false);
+        }
+      }
+      if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
+      if (wifiLock == null) {
+        WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+        if (wm != null) {
+          wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Galileo:Service");
+          wifiLock.setReferenceCounted(false);
+        }
+      }
+      if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+    } catch (Exception ignored) {
+    }
+  }
+
+  private void releaseLocks() {
+    try {
+      if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+      if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+    } catch (Exception ignored) {
+    }
+  }
+
   private void ensureChannel() {
     NotificationManager nm = getSystemService(NotificationManager.class);
     if (nm == null) return;
     NotificationChannel ch =
         new NotificationChannel(CHANNEL, "Galileo Sharing", NotificationManager.IMPORTANCE_LOW);
-    ch.setDescription("Shown while Galileo is ready to transfer files in the background.");
+    ch.setDescription("Keeps Galileo ready for local file transfers in the background.");
     ch.setShowBadge(false);
     nm.createNotificationChannel(ch);
   }
@@ -69,6 +102,7 @@ public final class ShareService extends Service {
         .setContentText(text == null || text.isEmpty() ? "Ready on your Wi-Fi network" : text)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
+        .setCategory(Notification.CATEGORY_SERVICE)
         .setContentIntent(openPending)
         .addAction(new Notification.Action.Builder(null, "Stop", stopPending).build())
         .build();
@@ -80,10 +114,12 @@ public final class ShareService extends Service {
     if (ACTION_STOP.equals(action)) {
       Runnable stop = onStopRequested;
       if (stop != null) stop.run();
+      releaseLocks();
       stopForeground(STOP_FOREGROUND_REMOVE);
       stopSelf();
       return START_NOT_STICKY;
     }
+    acquireLocks();
     String text = intent != null ? intent.getStringExtra(EXTRA_TEXT) : null;
     Notification n = buildNotification(text);
     if (ACTION_UPDATE.equals(action)) {
@@ -95,6 +131,16 @@ public final class ShareService extends Service {
       startForeground(NOTIFICATION_ID, n);
     }
     return START_STICKY;
+  }
+
+  public void onTaskRemoved(Intent rootIntent) {
+    // Keep foreground sharing active even if the user swipes Galileo out of Recents.
+    super.onTaskRemoved(rootIntent);
+  }
+
+  public void onDestroy() {
+    releaseLocks();
+    super.onDestroy();
   }
 
   public IBinder onBind(Intent intent) {

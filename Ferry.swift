@@ -182,7 +182,7 @@ struct Home: View {
         isPresented: Binding(
           get: { model.availableUpdate != nil }, set: { if !$0 { model.availableUpdate = nil } })
       ) {
-        Button("Download") {
+        Button("Update Now") {
           if let update = model.availableUpdate { model.downloadUpdate(update) }
         }
         Button("Release Notes") {
@@ -191,7 +191,7 @@ struct Home: View {
         }
         Button("Later", role: .cancel) { model.availableUpdate = nil }
       } message: {
-        Text("Saves Galileo-macOS.zip from GitHub Releases to your Downloads folder.")
+        Text("Downloads temporarily, updates Galileo in place, removes the update file, and relaunches.")
       }
       .alert(
         "Galileo",

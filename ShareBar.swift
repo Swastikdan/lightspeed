@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct TargetDevice: Identifiable, Equatable, Codable {
@@ -16,7 +17,7 @@ final class StatusDropTarget: NSView {
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes([.fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType")])
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -32,11 +33,35 @@ final class StatusDropTarget: NSView {
     onClick?()
   }
 
+  private func extractURLs(_ pasteboard: NSPasteboard) -> [URL] {
+    if let urls = pasteboard.readObjects(
+      forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+      !urls.isEmpty
+    {
+      return urls
+    }
+    if let paths = pasteboard.propertyList(
+      forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
+      !paths.isEmpty
+    {
+      return paths.map { URL(fileURLWithPath: $0) }
+    }
+    return []
+  }
+
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    guard hasFileURLs(sender.draggingPasteboard) else { return [] }
+    guard !extractURLs(sender.draggingPasteboard).isEmpty else { return [] }
     highlighted = true
     needsDisplay = true
     return .copy
+  }
+
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    return .copy
+  }
+
+  override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    return !extractURLs(sender.draggingPasteboard).isEmpty
   }
 
   override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -47,17 +72,10 @@ final class StatusDropTarget: NSView {
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     highlighted = false
     needsDisplay = true
-    guard
-      let urls = sender.draggingPasteboard.readObjects(
-        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-      !urls.isEmpty
-    else { return false }
+    let urls = extractURLs(sender.draggingPasteboard)
+    guard !urls.isEmpty else { return false }
     onDrop?(urls)
     return true
-  }
-
-  private func hasFileURLs(_ pasteboard: NSPasteboard) -> Bool {
-    pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
   }
 }
 
@@ -67,14 +85,44 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var notch: NotchDropController?
   private var menu = NSMenu()
   private var pendingURLs = [URL]()
+  private var cancellables = Set<AnyCancellable>()
 
   func attach(_ browser: Browser) {
     self.model = browser
     notch?.model = browser
+    cancellables.removeAll()
+    // Live transfer percentage right beside the Galileo icon in the menu bar.
+    browser.$copying
+      .combineLatest(browser.display.$progress, browser.$paused)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] copying, progress, paused in
+        self?.updateStatusBadge(copying: copying, progress: progress, paused: paused)
+      }
+      .store(in: &cancellables)
     if !pendingURLs.isEmpty {
       let queued = pendingURLs
       pendingURLs.removeAll()
       DispatchQueue.main.async { browser.shareFiles(queued) }
+    }
+  }
+
+  private func updateStatusBadge(copying: Bool, progress: CopyProgress, paused: Bool) {
+    guard let item = statusItem, let button = item.button else { return }
+    if copying {
+      let pct = Int((min(1, max(0, progress.fraction)) * 100).rounded())
+      item.length = NSStatusItem.variableLength
+      let label = paused ? " Ⅱ" : (progress.verifying ? " ✓" : " \(pct)%")
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+        .foregroundColor: NSColor.labelColor,
+      ]
+      button.attributedTitle = NSAttributedString(string: label, attributes: attrs)
+      button.imagePosition = .imageLeft
+    } else {
+      item.length = NSStatusItem.squareLength
+      button.title = ""
+      button.attributedTitle = NSAttributedString(string: "")
+      button.imagePosition = .imageOnly
     }
   }
 
@@ -116,7 +164,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  // Exact Galileo 3-petal monochrome mark as a macOS template menu bar icon.
   static func makeGalileoTemplateIcon(size: CGFloat = 17) -> NSImage {
     let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
       guard let c = NSGraphicsContext.current?.cgContext else { return false }
@@ -207,7 +254,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     quitItem.target = self
     menu.addItem(quitItem)
 
-    // Assign statusItem.menu transiently so AppKit anchors it accurately below the menu bar icon.
     if let item = statusItem, let button = item.button {
       item.menu = menu
       button.performClick(nil)

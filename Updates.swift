@@ -10,7 +10,7 @@ struct AppUpdate {
   let releaseURL: URL
 
   static var currentVersion: String {
-    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0"
+    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.1"
   }
 
   static func isNewer(_ candidate: String, than installed: String) throws -> Bool {
@@ -66,27 +66,77 @@ struct AppUpdate {
     throw Failure("Galileo \(version) has no macOS download yet.")
   }
 
-  func downloadToDownloads() throws -> URL {
-    let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-    let target = downloads.appendingPathComponent(Self.assetName)
-    let stem = (Self.assetName as NSString).deletingPathExtension
-    let ext = (Self.assetName as NSString).pathExtension
-    var destination = target
-    var index = 2
-    while fm.fileExists(atPath: destination.path) {
-      destination = downloads.appendingPathComponent("\(stem)-\(index).\(ext)")
-      index += 1
+  // Downloads into a private temporary directory, verifies the app bundle,
+  // installs it in place after Galileo quits, deletes all temporary files, and relaunches.
+  func installInPlace() throws {
+    let workDir = fm.temporaryDirectory.appendingPathComponent("Galileo-update-\(UUID())")
+    try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+    let zipURL = workDir.appendingPathComponent("update.zip")
+    let extractDir = workDir.appendingPathComponent("app")
+    do {
+      var request = URLRequest(url: url)
+      request.timeoutInterval = 120
+      request.setValue("Galileo-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+      let (temp, response) = try Self.downloadSync(request)
+      guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+        try? fm.removeItem(at: temp)
+        throw Failure("Couldn’t download the update.")
+      }
+      try fm.moveItem(at: temp, to: zipURL)
+
+      try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+      let unzip = Process()
+      unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+      unzip.arguments = ["-xk", zipURL.path, extractDir.path]
+      try unzip.run()
+      unzip.waitUntilExit()
+      guard unzip.terminationStatus == 0 else {
+        throw Failure("Couldn’t unpack the update archive.")
+      }
+
+      let candidate = extractDir.appendingPathComponent("Galileo.app")
+      guard fm.fileExists(atPath: candidate.path) else {
+        throw Failure("Update archive did not contain Galileo.app.")
+      }
+      let verify = Process()
+      verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+      verify.arguments = ["--verify", "--deep", "--strict", candidate.path]
+      try verify.run()
+      verify.waitUntilExit()
+      guard verify.terminationStatus == 0 else {
+        throw Failure("Update signature check failed.")
+      }
+
+      let bundle = Bundle.main.bundleURL
+      let pid = ProcessInfo.processInfo.processIdentifier
+      let script = workDir.appendingPathComponent("apply.sh")
+      let shell = """
+        #!/bin/sh
+        while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
+        rm -rf "\(bundle.path).old"
+        mv "\(bundle.path)" "\(bundle.path).old" 2>/dev/null || true
+        if ditto "\(candidate.path)" "\(bundle.path)"; then
+          rm -rf "\(bundle.path).old"
+          pluginkit -a "\(bundle.path)/Contents/PlugIns/GalileoShare.appex" 2>/dev/null || true
+          open "\(bundle.path)"
+        else
+          mv "\(bundle.path).old" "\(bundle.path)" 2>/dev/null || true
+          open "\(bundle.path)"
+        fi
+        rm -rf "\(workDir.path)"
+        """
+      try shell.write(to: script, atomically: true, encoding: .utf8)
+      try fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: script.path)
+
+      let launcher = Process()
+      launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
+      launcher.arguments = [script.path]
+      try launcher.run()
+      DispatchQueue.main.async { NSApp.terminate(nil) }
+    } catch {
+      try? fm.removeItem(at: workDir)
+      throw error
     }
-    var request = URLRequest(url: url)
-    request.timeoutInterval = 120
-    request.setValue("Galileo-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
-    let (temp, response) = try Self.downloadSync(request)
-    guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-      throw Failure("Couldn’t download \(Self.assetName).")
-    }
-    defer { try? fm.removeItem(at: temp) }
-    try fm.moveItem(at: temp, to: destination)
-    return destination
   }
 
   private static func performSync(_ request: URLRequest) throws -> (Data, URLResponse) {
@@ -123,7 +173,7 @@ struct AppUpdate {
     let box = Box()
     URLSession.shared.downloadTask(with: request) { url, r, e in
       if let url {
-        let kept = fm.temporaryDirectory.appendingPathComponent("Twinport-\(UUID()).zip")
+        let kept = fm.temporaryDirectory.appendingPathComponent("Galileo-\(UUID()).zip")
         try? fm.moveItem(at: url, to: kept)
         box.location = kept
       }

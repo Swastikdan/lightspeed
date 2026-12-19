@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 TARGET="${1:-all}"
-VERSION="${GALILEO_VERSION:-2.0.0}"
+VERSION="${GALILEO_VERSION:-0.0.1}"
 OUT="$ROOT/dist"
 
 usage() {

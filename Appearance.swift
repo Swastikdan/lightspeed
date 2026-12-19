@@ -15,21 +15,27 @@ struct FerryButton: ButtonStyle {
       Group {
         if glass {
           configuration.label
-            .background(Color.primary.opacity(hovering && enabled ? 0.105 : 0.045), in: Capsule())
+            .background(
+              Color.primary.opacity(
+                !enabled ? 0.03 : configuration.isPressed ? 0.14 : hovering ? 0.095 : 0.05),
+              in: Capsule()
+            )
             .glassEffect(.regular.interactive(), in: .capsule)
         } else {
           configuration.label.background(
-            Color(nsColor: .labelColor).opacity(hovering && enabled ? 0.075 : 0),
-            in: RoundedRectangle(cornerRadius: 7))
+            Color(nsColor: .labelColor).opacity(
+              !enabled ? 0 : configuration.isPressed ? 0.12 : hovering ? 0.065 : 0),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
       }
       .focusEffectDisabled()
       .contentShape(Rectangle())
       .pointerStyle(enabled ? .link : .default)
       .onHover { hovering = $0 }
-      .scaleEffect(reduced || !enabled ? 1 : configuration.isPressed ? 0.95 : hovering ? 1.02 : 1)
-      .animation(reduced ? nil : .snappy(duration: 0.18), value: hovering)
-      .animation(reduced ? nil : .snappy(duration: 0.14), value: configuration.isPressed)
+      .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.86 : 1.0)
+      .scaleEffect(reduced || !enabled ? 1 : configuration.isPressed ? 0.97 : 1.0)
+      .animation(reduced ? nil : .easeOut(duration: 0.12), value: hovering)
+      .animation(reduced ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
     }
   }
 }

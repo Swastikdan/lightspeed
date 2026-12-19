@@ -6,13 +6,13 @@ if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
     export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   fi
 fi
-version=${GALILEO_VERSION:-2.0.0}
-build_num=${GALILEO_BUILD:-11}
+version=${GALILEO_VERSION:-0.0.1}
+build_num=${GALILEO_BUILD:-1}
 prefix=$(brew --prefix)
 target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 app="$PWD/Galileo.app/Contents"
 rm -rf "$PWD/Galileo.app"
-mkdir -p "$app"/{MacOS,Frameworks,Resources}
+mkdir -p "$app"/{MacOS,Frameworks,Resources,PlugIns}
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -54,12 +54,52 @@ for lib in libmtp.9 libusb-1.0.0; do
     install_name_tool -change "$prefix/opt/$formula/lib/$lib.dylib" "@executable_path/../Frameworks/$lib.dylib" "$app/MacOS/Galileo"
 done
 install_name_tool -change "$prefix/opt/libusb/lib/libusb-1.0.0.dylib" '@loader_path/libusb-1.0.0.dylib' "$app/Frameworks/libmtp.9.dylib"
+
+# Build and sign the native macOS Share Menu extension (Right-click -> Share -> Galileo).
+ext="$app/PlugIns/GalileoShare.appex/Contents"
+mkdir -p "$ext/MacOS"
+cat > "$ext/Info.plist" <<EXTPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Galileo</string>
+<key>CFBundleDisplayName</key><string>Galileo</string>
+<key>CFBundleExecutable</key><string>GalileoShare</string>
+<key>CFBundleIdentifier</key><string>local.twinport.app.share</string>
+<key>CFBundlePackageType</key><string>XPC!</string>
+<key>CFBundleVersion</key><string>$build_num</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>LSMinimumSystemVersion</key><string>$target</string>
+<key>NSExtension</key><dict>
+  <key>NSExtensionAttributes</key><dict>
+    <key>NSExtensionActivationRule</key><dict>
+      <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>100</integer>
+      <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>100</integer>
+      <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>100</integer>
+    </dict>
+  </dict>
+  <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+  <key>NSExtensionPrincipalClass</key><string>ShareViewController</string>
+</dict>
+</dict></plist>
+EXTPLIST
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/ext.entitlements" <<ENT
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>com.apple.security.app-sandbox</key><true/>
+<key>com.apple.security.files.user-selected.read-only</key><true/>
+</dict></plist>
+ENT
+swiftc -O -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$ext/MacOS/GalileoShare"
+codesign --force --sign - --entitlements "$tmp/ext.entitlements" "$app/PlugIns/GalileoShare.appex"
+
 mkdir "$tmp/Galileo.iconset"
 swift tools/icon.swift "$tmp/Galileo.iconset"
 iconutil -c icns "$tmp/Galileo.iconset" -o "$app/Resources/Galileo.icns"
 apk="android/Galileo.apk"
 [ -f "$apk" ] || apk="android/Twinport.apk"
 cp "$apk" "$app/Resources/Galileo.apk"
-codesign --force --deep --sign - "$PWD/Galileo.app"
+codesign --force --sign - "$app/Frameworks/libusb-1.0.0.dylib"
+codesign --force --sign - "$app/Frameworks/libmtp.9.dylib"
+codesign --force --sign - "$PWD/Galileo.app"

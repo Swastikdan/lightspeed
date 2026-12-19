@@ -1,5 +1,6 @@
 package local.ferry;
 
+import android.animation.LayoutTransition;
 import android.app.*;
 import android.content.*;
 import android.content.res.ColorStateList;
@@ -8,7 +9,6 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.media.MediaScannerConnection;
 import android.net.*;
-import android.net.wifi.WifiManager;
 import android.os.*;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
@@ -26,18 +26,16 @@ import javax.net.ssl.*;
 import org.json.*;
 
 public class Main extends Activity implements Server.Listener {
-  // Galileo monochrome palette — zero shadows, crisp hairlines, single live dot accent.
   static final int BG = 0xFFF6F6F7;
   static final int SURFACE = 0xFFFFFFFF;
-  static final int SURFACE_MUTED = 0xFFF0F0F2;
-  static final int BORDER = 0xFFE4E4E7;
+  static final int SURFACE_MUTED = 0xFFEFEFF1;
+  static final int BORDER = 0xFFE5E5E7;
   static final int INK = 0xFF0A0A0A;
   static final int SECONDARY = 0xFF52525B;
-  static final int MUTED = 0xFF8A8A93;
+  static final int MUTED = 0xFF8E8E93;
   static final int LIVE = 0xFF16A34A;
   static final int WIFI_BAR = 0xFFA1A1AA;
   static final int DANGER = 0xFFB91C1C;
-  static final long WIFILOCK_IDLE_MS = 20_000L;
 
   static volatile String fingerprint;
   static volatile Server server;
@@ -45,14 +43,14 @@ public class Main extends Activity implements Server.Listener {
   static volatile int generation;
   static volatile String activeIP;
   static volatile Main activeUI;
-  static WifiManager.WifiLock wifiLock;
-  static PowerManager.WakeLock wakeLock;
-  static final Handler mainHandler = new Handler(Looper.getMainLooper());
   static volatile Context appContext;
+  static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-  TextView status, details, ipChip, links, usbStat, wifiStat, usbChip, wifiChip, badgeText;
-  View badgeDot, linkCard, usbBar, wifiBar;
-  LinearLayout badgeWrap, chipRow, records, trustedList, trustedCard;
+  View gateView, mainView;
+  TextView statusDotText, status, details, ipLine;
+  View statusDot, liveCard, batteryRow, usbBar, wifiBar;
+  TextView liveTitle, liveMeta, usbStat, wifiStat;
+  LinearLayout records, trustedList;
   Button toggle, clear, more, revokeAll;
   String version;
   JSONArray entries;
@@ -86,12 +84,25 @@ public class Main extends Activity implements Server.Listener {
     return v;
   }
 
+  void attachPressFeedback(View view) {
+    view.setOnTouchListener(
+        (v, event) -> {
+          if (!v.isEnabled()) return false;
+          if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80).start();
+          } else if (event.getAction() == MotionEvent.ACTION_UP
+              || event.getAction() == MotionEvent.ACTION_CANCEL) {
+            v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+          }
+          return false;
+        });
+  }
+
   LinearLayout card(LinearLayout parent, int topMarginDp) {
     LinearLayout panel = new LinearLayout(this);
     panel.setOrientation(LinearLayout.VERTICAL);
-    panel.setPadding(dp(20), dp(20), dp(20), dp(20));
-    panel.setBackground(rounded(SURFACE, 20, BORDER, Math.max(1, dp(1))));
-    // Flat design: zero drop shadow.
+    panel.setPadding(dp(20), dp(18), dp(20), dp(18));
+    panel.setBackground(rounded(SURFACE, 18, BORDER, Math.max(1, dp(1))));
     panel.setElevation(0f);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.topMargin = dp(topMarginDp);
@@ -103,7 +114,7 @@ public class Main extends Activity implements Server.Listener {
     Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
     b.setText(title);
     b.setAllCaps(false);
-    b.setTextSize(13.5f);
+    b.setTextSize(13);
     b.setTextColor(color);
     b.setTypeface(font(true));
     b.setLetterSpacing(-0.01f);
@@ -118,42 +129,9 @@ public class Main extends Activity implements Server.Listener {
             ColorStateList.valueOf(0x140A0A0A),
             rounded(Color.TRANSPARENT, 8, 0, 0),
             rounded(Color.WHITE, 8, 0, 0)));
+    attachPressFeedback(b);
     parent.addView(b);
     return b;
-  }
-
-  TextView linkChip(LinearLayout parent, String label, int color, int bg) {
-    TextView chip = new TextView(this);
-    chip.setText(label);
-    chip.setTextSize(11);
-    chip.setTextColor(color);
-    chip.setTypeface(font(true));
-    chip.setLetterSpacing(0.02f);
-    chip.setPadding(dp(10), dp(4), dp(10), dp(4));
-    chip.setBackground(rounded(bg, 99, 0, 0));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-    lp.rightMargin = dp(6);
-    parent.addView(chip, lp);
-    return chip;
-  }
-
-  void setBadge(String label, int dotColor) {
-    badgeWrap.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
-    badgeDot.setBackground(rounded(dotColor, 99, 0, 0));
-    badgeText.setText(label);
-    badgeText.setTextColor(SECONDARY);
-  }
-
-  void setLinkChips(boolean hasUSB, boolean hasWiFi) {
-    if (!hasUSB && !hasWiFi) {
-      chipRow.setVisibility(View.GONE);
-      badgeWrap.setVisibility(View.VISIBLE);
-      return;
-    }
-    badgeWrap.setVisibility(View.GONE);
-    chipRow.setVisibility(View.VISIBLE);
-    usbChip.setVisibility(hasUSB ? View.VISIBLE : View.GONE);
-    wifiChip.setVisibility(hasWiFi ? View.VISIBLE : View.GONE);
   }
 
   void stylePrimaryButton(boolean active) {
@@ -170,7 +148,6 @@ public class Main extends Activity implements Server.Listener {
     }
   }
 
-  // Custom Galileo bottom-sheet modal (replaces all default Android AlertDialog boxes).
   Dialog showSheet(
       String title,
       String message,
@@ -222,8 +199,8 @@ public class Main extends Activity implements Server.Listener {
               ColorStateList.valueOf(0x28FFFFFF),
               rounded(destructive ? DANGER : INK, 12, 0, 0),
               null));
-      LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(-1, dp(50));
-      sheet.addView(primary, pLp);
+      attachPressFeedback(primary);
+      sheet.addView(primary, new LinearLayout.LayoutParams(-1, dp(50)));
       primary.setOnClickListener(
           v -> {
             dialog.dismiss();
@@ -244,6 +221,7 @@ public class Main extends Activity implements Server.Listener {
               ColorStateList.valueOf(0x140A0A0A),
               rounded(SURFACE, 12, BORDER, Math.max(1, dp(1))),
               null));
+      attachPressFeedback(secondary);
       LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, dp(50));
       sLp.topMargin = dp(10);
       sheet.addView(secondary, sLp);
@@ -256,7 +234,6 @@ public class Main extends Activity implements Server.Listener {
 
     if (cancelLabel != null) {
       Button cancel = ghostButton(sheet, cancelLabel, MUTED);
-      cancel.setTextSize(14.5f);
       LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, dp(44));
       cLp.topMargin = dp(8);
       cancel.setLayoutParams(cLp);
@@ -293,10 +270,9 @@ public class Main extends Activity implements Server.Listener {
     ShareService.onStopRequested = () -> stopSession(appContext);
     Updates.cleanupCache(this, version);
 
-    ScrollView scroll = new ScrollView(this);
-    scroll.setBackgroundColor(BG);
-    scroll.setFillViewport(true);
-    scroll.setOnApplyWindowInsetsListener(
+    FrameLayout host = new FrameLayout(this);
+    host.setBackgroundColor(BG);
+    host.setOnApplyWindowInsetsListener(
         (v, insets) -> {
           Insets edges =
               insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -304,11 +280,11 @@ public class Main extends Activity implements Server.Listener {
           return insets;
         });
 
-    LinearLayout root = new LinearLayout(this);
-    root.setOrientation(LinearLayout.VERTICAL);
-    root.setPadding(dp(20), dp(18), dp(20), dp(32));
-    scroll.addView(root);
-    setContentView(scroll);
+    gateView = buildPermissionGate();
+    mainView = buildWorkspace();
+    host.addView(gateView, new FrameLayout.LayoutParams(-1, -1));
+    host.addView(mainView, new FrameLayout.LayoutParams(-1, -1));
+    setContentView(host);
 
     Window window = getWindow();
     window.setStatusBarColor(BG);
@@ -322,10 +298,85 @@ public class Main extends Activity implements Server.Listener {
               | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
     }
 
-    // Header: Galileo icon + wordmark + minimal version label
+    syncAccessGate();
+    handleShareIntent(getIntent());
+  }
+
+  // Full-screen gate shown before opening Galileo if All files access hasn't been granted yet.
+  View buildPermissionGate() {
+    LinearLayout gate = new LinearLayout(this);
+    gate.setOrientation(LinearLayout.VERTICAL);
+    gate.setGravity(Gravity.CENTER);
+    gate.setBackgroundColor(BG);
+    gate.setPadding(dp(32), dp(32), dp(32), dp(32));
+
+    ImageView logo = new ImageView(this);
+    logo.setImageResource(R.mipmap.twinport);
+    logo.setClipToOutline(true);
+    logo.setOutlineProvider(
+        new ViewOutlineProvider() {
+          public void getOutline(View view, Outline outline) {
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
+          }
+        });
+    gate.addView(logo, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
+    TextView title = text(gate, "Allow file access", 24, INK, true);
+    title.setLetterSpacing(-0.025f);
+    LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(-2, -2);
+    tLp.topMargin = dp(24);
+    title.setLayoutParams(tLp);
+
+    TextView desc =
+        text(
+            gate,
+            "Galileo needs access to shared storage before it can open and transfer files with your Mac.",
+            15,
+            SECONDARY,
+            false);
+    desc.setGravity(Gravity.CENTER);
+    desc.setLineSpacing(dp(3), 1f);
+    LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, -2);
+    dLp.topMargin = dp(10);
+    desc.setLayoutParams(dLp);
+
+    Button allow = new Button(this);
+    allow.setText("Continue to Settings");
+    allow.setAllCaps(false);
+    allow.setTextSize(15);
+    allow.setTypeface(font(true));
+    allow.setTextColor(SURFACE);
+    allow.setStateListAnimator(null);
+    allow.setBackground(
+        new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), rounded(INK, 12, 0, 0), null));
+    attachPressFeedback(allow);
+    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-1, dp(52));
+    bLp.topMargin = dp(28);
+    gate.addView(allow, bLp);
+    allow.setOnClickListener(
+        v ->
+            startActivity(
+                new Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName()))));
+    return gate;
+  }
+
+  View buildWorkspace() {
+    ScrollView scroll = new ScrollView(this);
+    scroll.setBackgroundColor(BG);
+    scroll.setFillViewport(true);
+
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setLayoutTransition(new LayoutTransition());
+    root.setPadding(dp(20), dp(18), dp(20), dp(32));
+    scroll.addView(root);
+
+    // Clean minimal header — no version pill, no status pill clutter.
     LinearLayout header = new LinearLayout(this);
     header.setGravity(Gravity.CENTER_VERTICAL);
-    header.setPadding(dp(2), dp(2), dp(2), dp(6));
+    header.setPadding(dp(2), dp(2), dp(2), dp(8));
     root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
     ImageView logo = new ImageView(this);
@@ -337,7 +388,7 @@ public class Main extends Activity implements Server.Listener {
             outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
           }
         });
-    LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+    LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(36), dp(36));
     logoLp.rightMargin = dp(12);
     header.addView(logo, logoLp);
 
@@ -346,49 +397,22 @@ public class Main extends Activity implements Server.Listener {
     header.addView(brandStack, new LinearLayout.LayoutParams(0, -2, 1));
     TextView brand = text(brandStack, "Galileo", 21, INK, true);
     brand.setLetterSpacing(-0.025f);
-    TextView sub = text(brandStack, "Local USB + Wi-Fi", 12, MUTED, false);
-    sub.setPadding(0, dp(1), 0, 0);
 
-    TextView pill = new TextView(this);
-    pill.setText("v" + version);
-    pill.setTextSize(11.5f);
-    pill.setTextColor(MUTED);
-    pill.setTypeface(font(true));
-    pill.setFontFeatureSettings("tnum");
-    pill.setPadding(dp(10), dp(4), dp(10), dp(4));
-    pill.setBackground(rounded(SURFACE, 99, BORDER, Math.max(1, dp(1))));
-    header.addView(pill);
+    LinearLayout statusLine = new LinearLayout(this);
+    statusLine.setGravity(Gravity.CENTER_VERTICAL);
+    statusLine.setPadding(0, dp(2), 0, 0);
+    brandStack.addView(statusLine);
+    statusDot = new View(this);
+    statusDot.setBackground(rounded(MUTED, 99, 0, 0));
+    LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+    sdLp.rightMargin = dp(6);
+    statusLine.addView(statusDot, sdLp);
+    statusDotText = text(statusLine, "Sharing off", 12, MUTED, false);
 
-    // Primary connection card
-    LinearLayout panel = card(root, 16);
-
-    badgeWrap = new LinearLayout(this);
-    badgeWrap.setGravity(Gravity.CENTER_VERTICAL);
-    badgeWrap.setPadding(dp(9), dp(4), dp(10), dp(4));
-    badgeDot = new View(this);
-    LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
-    dotLp.rightMargin = dp(7);
-    badgeWrap.addView(badgeDot, dotLp);
-    badgeText = new TextView(this);
-    badgeText.setTextSize(10.5f);
-    badgeText.setLetterSpacing(0.06f);
-    badgeText.setTypeface(font(true));
-    badgeWrap.addView(badgeText);
-    panel.addView(badgeWrap, new LinearLayout.LayoutParams(-2, -2));
-
-    chipRow = new LinearLayout(this);
-    chipRow.setOrientation(LinearLayout.HORIZONTAL);
-    chipRow.setGravity(Gravity.CENTER_VERTICAL);
-    panel.addView(chipRow, new LinearLayout.LayoutParams(-2, -2));
-    usbChip = linkChip(chipRow, "USB", SURFACE, INK);
-    wifiChip = linkChip(chipRow, "Wi-Fi", INK, SURFACE_MUTED);
-    chipRow.setVisibility(View.GONE);
-
-    status = text(panel, "", 24, INK, true);
+    // Primary control card
+    LinearLayout panel = card(root, 12);
+    status = text(panel, "", 22, INK, true);
     status.setLetterSpacing(-0.025f);
-    LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-1, -2);
-    stLp.topMargin = dp(14);
-    status.setLayoutParams(stLp);
 
     details = text(panel, "", 14, SECONDARY, false);
     details.setLineSpacing(dp(3), 1f);
@@ -396,30 +420,67 @@ public class Main extends Activity implements Server.Listener {
     detLp.topMargin = dp(6);
     details.setLayoutParams(detLp);
 
-    ipChip = new TextView(this);
-    ipChip.setTextSize(13.5f);
-    ipChip.setTextColor(INK);
-    ipChip.setTypeface(Typeface.MONOSPACE);
-    ipChip.setTextIsSelectable(true);
-    ipChip.setPadding(dp(12), dp(9), dp(12), dp(9));
-    ipChip.setBackground(rounded(SURFACE_MUTED, 10, 0, 0));
+    ipLine = new TextView(this);
+    ipLine.setTextSize(13.5f);
+    ipLine.setTextColor(INK);
+    ipLine.setTypeface(Typeface.MONOSPACE);
+    ipLine.setTextIsSelectable(true);
+    ipLine.setPadding(dp(12), dp(9), dp(12), dp(9));
+    ipLine.setBackground(rounded(SURFACE_MUTED, 10, 0, 0));
     LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(-1, -2);
     ipLp.topMargin = dp(14);
-    panel.addView(ipChip, ipLp);
-    ipChip.setVisibility(View.GONE);
+    panel.addView(ipLine, ipLp);
+    ipLine.setVisibility(View.GONE);
 
-    // Flat monochrome live link sub-panel
-    LinearLayout activityBox = new LinearLayout(this);
-    activityBox.setOrientation(LinearLayout.VERTICAL);
-    activityBox.setPadding(dp(14), dp(12), dp(14), dp(12));
-    activityBox.setBackground(rounded(BG, 12, BORDER, Math.max(1, dp(1))));
-    LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(-1, -2);
-    actLp.topMargin = dp(14);
-    panel.addView(activityBox, actLp);
-    linkCard = activityBox;
+    toggle = new Button(this);
+    toggle.setAllCaps(false);
+    toggle.setTextSize(15);
+    toggle.setLetterSpacing(-0.01f);
+    toggle.setTypeface(font(true));
+    attachPressFeedback(toggle);
+    LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, dp(50));
+    tgLp.topMargin = dp(18);
+    panel.addView(toggle, tgLp);
+    toggle.setOnClickListener(
+        v -> {
+          if (server != null) stop();
+          else start();
+        });
 
-    links = text(activityBox, "", 13, INK, true);
-    links.setLetterSpacing(-0.01f);
+    // Subtle background battery exemption row (only shown when battery optimization is still on)
+    LinearLayout bat = card(root, 12);
+    LinearLayout batRow = new LinearLayout(this);
+    batRow.setGravity(Gravity.CENTER_VERTICAL);
+    bat.addView(batRow, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout batText = new LinearLayout(this);
+    batText.setOrientation(LinearLayout.VERTICAL);
+    batRow.addView(batText, new LinearLayout.LayoutParams(0, -2, 1));
+    text(batText, "Keep active in background", 14, INK, true);
+    text(batText, "Allow unrestricted battery use", 12, MUTED, false);
+    Button batBtn = ghostButton(batRow, "Allow", INK);
+    batBtn.setOnClickListener(
+        v -> {
+          try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+          } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+          }
+        });
+    batteryRow = bat;
+
+    // Live active transfer card (visible strictly during active transfers!)
+    LinearLayout live = card(root, 14);
+    live.setVisibility(View.GONE);
+    text(live, "Active transfer", 12, MUTED, true).setLetterSpacing(0.03f);
+    liveTitle = text(live, "", 16, INK, true);
+    liveTitle.setLetterSpacing(-0.015f);
+    LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(-1, -2);
+    ltLp.topMargin = dp(6);
+    liveTitle.setLayoutParams(ltLp);
+    liveMeta = text(live, "", 12, SECONDARY, false);
+    liveMeta.setFontFeatureSettings("tnum");
 
     LinearLayout barTrack = new LinearLayout(this);
     barTrack.setOrientation(LinearLayout.HORIZONTAL);
@@ -433,8 +494,7 @@ public class Main extends Activity implements Server.Listener {
         });
     LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(5));
     barLp.topMargin = dp(10);
-    activityBox.addView(barTrack, barLp);
-
+    live.addView(barTrack, barLp);
     usbBar = new View(this);
     usbBar.setBackgroundColor(INK);
     barTrack.addView(usbBar, new LinearLayout.LayoutParams(0, -1, 1f));
@@ -446,7 +506,7 @@ public class Main extends Activity implements Server.Listener {
     statsRow.setOrientation(LinearLayout.HORIZONTAL);
     LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(-1, -2);
     srLp.topMargin = dp(8);
-    activityBox.addView(statsRow, srLp);
+    live.addView(statsRow, srLp);
     usbStat = text(statsRow, "USB  —", 12, SECONDARY, false);
     usbStat.setFontFeatureSettings("tnum");
     usbStat.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -454,48 +514,14 @@ public class Main extends Activity implements Server.Listener {
     wifiStat.setFontFeatureSettings("tnum");
     wifiStat.setGravity(Gravity.END);
     wifiStat.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-    linkCard.setVisibility(View.GONE);
-
-    toggle = new Button(this);
-    toggle.setAllCaps(false);
-    toggle.setTextSize(15);
-    toggle.setLetterSpacing(-0.01f);
-    toggle.setTypeface(font(true));
-    LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, dp(50));
-    tgLp.topMargin = dp(18);
-    panel.addView(toggle, tgLp);
-    toggle.setOnClickListener(
-        v -> {
-          if (server != null) {
-            stop();
-            return;
-          }
-          if (!Environment.isExternalStorageManager()) {
-            startActivity(
-                new Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-            return;
-          }
-          start();
-        });
-
-    TextView footnote =
-        text(
-            root,
-            "Trusted Macs connect without prompts. New devices must match a 4-digit code first.",
-            12,
-            MUTED,
-            false);
-    footnote.setLineSpacing(dp(2), 1f);
-    footnote.setPadding(dp(4), dp(12), dp(4), 0);
+    liveCard = live;
 
     // Trusted Macs card
-    trustedCard = card(root, 16);
+    LinearLayout trustCard = card(root, 14);
     LinearLayout trustHeader = new LinearLayout(this);
     trustHeader.setGravity(Gravity.CENTER_VERTICAL);
-    trustedCard.addView(trustHeader, new LinearLayout.LayoutParams(-1, -2));
-    TextView trustTitle = text(trustHeader, "Trusted Macs", 16, INK, true);
+    trustCard.addView(trustHeader, new LinearLayout.LayoutParams(-1, -2));
+    TextView trustTitle = text(trustHeader, "Trusted Macs", 15, INK, true);
     trustTitle.setLetterSpacing(-0.015f);
     trustTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     revokeAll = ghostButton(trustHeader, "Revoke all", DANGER);
@@ -503,7 +529,7 @@ public class Main extends Activity implements Server.Listener {
         v ->
             showSheet(
                 "Revoke all trusted Macs?",
-                "Every Mac will need your approval again the next time it connects over Wi-Fi.",
+                "Every Mac will need your approval again over Wi-Fi.",
                 "Revoke all",
                 () -> {
                   trustedHosts = new JSONArray();
@@ -520,7 +546,7 @@ public class Main extends Activity implements Server.Listener {
     trustedList.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(-1, -2);
     tlLp.topMargin = dp(6);
-    trustedCard.addView(trustedList, tlLp);
+    trustCard.addView(trustedList, tlLp);
     showTrusted();
 
     // Transfer history card
@@ -528,7 +554,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout histHeader = new LinearLayout(this);
     histHeader.setGravity(Gravity.CENTER_VERTICAL);
     history.addView(histHeader, new LinearLayout.LayoutParams(-1, -2));
-    TextView histTitle = text(histHeader, "Recent transfers", 16, INK, true);
+    TextView histTitle = text(histHeader, "Recent transfers", 15, INK, true);
     histTitle.setLetterSpacing(-0.015f);
     histTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     clear = ghostButton(histHeader, "Clear", MUTED);
@@ -536,7 +562,7 @@ public class Main extends Activity implements Server.Listener {
         v ->
             showSheet(
                 "Clear transfer history?",
-                "This clears only the list in Galileo. Your files stay untouched on both devices.",
+                "Clears the list only. Your files stay untouched on both devices.",
                 "Clear history",
                 () -> {
                   entries = new JSONArray();
@@ -573,15 +599,37 @@ public class Main extends Activity implements Server.Listener {
     }
     showHistory();
 
-    // Subtle footer update link
-    Button updates = ghostButton(root, "Check for updates", SECONDARY);
-    LinearLayout.LayoutParams updLp = new LinearLayout.LayoutParams(-2, -2);
-    updLp.topMargin = dp(18);
-    updLp.gravity = Gravity.CENTER_HORIZONTAL;
-    updates.setLayoutParams(updLp);
+    // Minimal footer: Check for updates + quiet version text
+    LinearLayout footer = new LinearLayout(this);
+    footer.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
+    fLp.topMargin = dp(20);
+    root.addView(footer, fLp);
+    Button updates = ghostButton(footer, "Check for updates", SECONDARY);
     updates.setOnClickListener(v -> checkUpdates(updates));
+    TextView ver = text(footer, "·  " + version, 12, MUTED, false);
+    ver.setFontFeatureSettings("tnum");
+    ver.setPadding(dp(4), 0, 0, 0);
 
-    handleShareIntent(getIntent());
+    return scroll;
+  }
+
+  void syncAccessGate() {
+    boolean granted = Environment.isExternalStorageManager();
+    gateView.setVisibility(granted ? View.GONE : View.VISIBLE);
+    mainView.setVisibility(granted ? View.VISIBLE : View.GONE);
+    if (granted) {
+      updateBatteryRow();
+      if (server == null) idle();
+      else showRunningState();
+    }
+  }
+
+  void updateBatteryRow() {
+    if (batteryRow == null) return;
+    PowerManager pm = getSystemService(PowerManager.class);
+    boolean unrestricted = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    batteryRow.setVisibility(unrestricted ? View.GONE : View.VISIBLE);
   }
 
   protected void onNewIntent(Intent intent) {
@@ -590,8 +638,6 @@ public class Main extends Activity implements Server.Listener {
     handleShareIntent(intent);
   }
 
-  // Receives files shared via Android's system Share sheet, saves to Download/Galileo,
-  // and queues them so a connected Mac automatically pulls them into ~/Downloads/.
   void handleShareIntent(Intent intent) {
     if (intent == null) return;
     String action = intent.getAction();
@@ -648,13 +694,13 @@ public class Main extends Activity implements Server.Listener {
                           "Queued "
                               + sentCount
                               + (sentCount == 1 ? " item" : " items")
-                              + " — sending to your Mac automatically.");
+                              + " — sending to your Mac.");
                     } else {
                       notice(
                           "Saved "
                               + sentCount
                               + (sentCount == 1 ? " item" : " items")
-                              + " in Downloads/Galileo. Turn on sharing or connect USB.");
+                              + " in Downloads/Galileo. Start sharing or connect USB.");
                     }
                   });
             })
@@ -739,14 +785,8 @@ public class Main extends Activity implements Server.Listener {
     revokeAll.setVisibility(count >= 2 ? View.VISIBLE : View.GONE);
     if (count == 0) {
       TextView empty =
-          text(
-              trustedList,
-              "No trusted Macs yet. Approve once with “Trust this Mac” for silent reconnects.",
-              13,
-              MUTED,
-              false);
-      empty.setPadding(0, dp(6), 0, dp(2));
-      empty.setLineSpacing(dp(2), 1f);
+          text(trustedList, "No trusted Macs yet. Approve once over Wi-Fi to trust.", 13, MUTED, false);
+      empty.setPadding(0, dp(4), 0, dp(2));
       return;
     }
     for (int i = 0; i < count; i++) {
@@ -779,49 +819,13 @@ public class Main extends Activity implements Server.Listener {
     }
   }
 
-  private static final Runnable releaseWifiLock =
-      () -> {
-        try {
-          if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
-          if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        } catch (Exception ignored) {
-        }
-      };
-
   public void onActivity() {
-    Context ctx = appContext;
-    if (ctx == null || server == null) return;
-    mainHandler.post(
-        () -> {
-          if (server == null) return;
-          mainHandler.removeCallbacks(releaseWifiLock);
-          try {
-            if (wifiLock == null) {
-              WifiManager wm = ctx.getSystemService(WifiManager.class);
-              if (wm != null) {
-                wifiLock =
-                    wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Galileo:Transfer");
-                wifiLock.setReferenceCounted(false);
-              }
-            }
-            if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
-            if (wakeLock == null) {
-              PowerManager pm = ctx.getSystemService(PowerManager.class);
-              if (pm != null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Galileo:Transfer");
-                wakeLock.setReferenceCounted(false);
-              }
-            }
-            if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(5 * 60 * 1000L);
-          } catch (Exception ignored) {
-          }
-          mainHandler.postDelayed(releaseWifiLock, WIFILOCK_IDLE_MS);
-        });
+    // ShareService holds the wake & Wi-Fi locks continuously while sharing is enabled.
   }
 
   void checkUpdates(Button button) {
     button.setEnabled(false);
-    button.setText("Checking GitHub…");
+    button.setText("Checking…");
     new Thread(
             () -> {
               try {
@@ -836,10 +840,8 @@ public class Main extends Activity implements Server.Listener {
                         return;
                       }
                       showSheet(
-                          "Update to v" + update.version,
-                          "Download Galileo "
-                              + update.version
-                              + " directly in the app. Android will ask you to confirm the update.",
+                          "Update to " + update.version,
+                          "Downloads temporarily, updates Galileo in place, and deletes the temporary file.",
                           "Update now",
                           () -> downloadAndInstall(update, button),
                           null,
@@ -873,7 +875,7 @@ public class Main extends Activity implements Server.Listener {
                         runOnUiThread(
                             () -> {
                               if (!isDestroyed() && !isFinishing()) {
-                                button.setText("Downloading " + pct + "%…");
+                                button.setText("Downloading " + pct + "%");
                               }
                             }));
                 runOnUiThread(
@@ -897,14 +899,14 @@ public class Main extends Activity implements Server.Listener {
   void installDownloadedUpdate() {
     File apk = ApkProvider.updateFile(this);
     if (!apk.isFile()) {
-      notice("Update file missing. Check for updates again.");
+      notice("Update file missing. Check again.");
       return;
     }
     if (!getPackageManager().canRequestPackageInstalls()) {
       pendingInstall = true;
       showSheet(
           "Allow app updates",
-          "Android requires one-time permission so Galileo can open its own installer. Enable “Allow from this source” and return here.",
+          "Enable “Allow from this source” once so Galileo can update itself automatically.",
           "Open Settings",
           () ->
               startActivity(
@@ -914,7 +916,10 @@ public class Main extends Activity implements Server.Listener {
           null,
           null,
           "Cancel",
-          () -> pendingInstall = false,
+          () -> {
+            pendingInstall = false;
+            apk.delete();
+          },
           false);
       return;
     }
@@ -963,7 +968,7 @@ public class Main extends Activity implements Server.Listener {
     more.setText(expanded ? "Show less" : "Show all (" + count + ")");
     if (count == 0) {
       TextView empty = text(records, "Completed transfers will appear here.", 13, MUTED, false);
-      empty.setPadding(0, dp(8), 0, dp(2));
+      empty.setPadding(0, dp(4), 0, dp(2));
       return;
     }
     java.text.DateFormat date =
@@ -976,7 +981,7 @@ public class Main extends Activity implements Server.Listener {
       boolean sent = item.optBoolean(1);
       LinearLayout row = new LinearLayout(this);
       row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setPadding(0, dp(11), 0, dp(11));
+      row.setPadding(0, dp(10), 0, dp(10));
       records.addView(row);
 
       TextView icon = new TextView(this);
@@ -986,7 +991,7 @@ public class Main extends Activity implements Server.Listener {
       icon.setTypeface(font(true));
       icon.setTextColor(sent ? INK : SECONDARY);
       icon.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
-      LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(32), dp(32));
+      LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(30), dp(30));
       icLp.rightMargin = dp(12);
       row.addView(icon, icLp);
 
@@ -1022,8 +1027,7 @@ public class Main extends Activity implements Server.Listener {
   public void onResume() {
     super.onResume();
     activeUI = this;
-    if (server == null) idle();
-    else showRunningState();
+    syncAccessGate();
     if (pendingInstall && getPackageManager().canRequestPackageInstalls()) {
       installDownloadedUpdate();
     }
@@ -1031,41 +1035,27 @@ public class Main extends Activity implements Server.Listener {
 
   void showRunningState() {
     String ip = activeIP != null ? activeIP : "";
-    linkCard.setVisibility(View.VISIBLE);
-    ipChip.setVisibility(View.VISIBLE);
-    ipChip.setText("Wi-Fi  ·  " + ip);
+    statusDot.setBackground(rounded(LIVE, 99, 0, 0));
+    statusDotText.setText("Active · " + ip);
+    ipLine.setVisibility(View.VISIBLE);
+    ipLine.setText("Wi-Fi  ·  " + ip);
     toggle.setEnabled(true);
     stylePrimaryButton(true);
     toggle.setText("Stop sharing");
-    setBadge("READY", LIVE);
     status.setText("Ready to receive");
-    details.setText(
-        "Trusted Macs connect silently. Galileo stays active in the background until you tap Stop.");
-    links.setText("Waiting for Mac");
-    usbStat.setText("USB  —");
-    wifiStat.setText("Wi-Fi  idle");
-    updateSplitBar(0, 1);
+    details.setText("Trusted Macs connect silently. Sharing stays on in the background.");
   }
 
   void idle() {
-    linkCard.setVisibility(View.GONE);
-    ipChip.setVisibility(View.GONE);
-    setLinkChips(false, false);
-    boolean ready = Environment.isExternalStorageManager();
+    liveCard.setVisibility(View.GONE);
+    ipLine.setVisibility(View.GONE);
+    statusDot.setBackground(rounded(MUTED, 99, 0, 0));
+    statusDotText.setText("Sharing off");
     toggle.setEnabled(true);
     stylePrimaryButton(false);
-    toggle.setText(ready ? "Start sharing" : "Allow file access");
-    if (ready) {
-      setBadge("OFFLINE", MUTED);
-      status.setText("Sharing is off");
-      details.setText(
-          "Turn sharing on to send and receive with your Mac over Wi-Fi. Plug in USB anytime to combine both links.");
-    } else {
-      setBadge("PERMISSION REQUIRED", INK);
-      status.setText("File access required");
-      details.setText(
-          "Grant All files access so Galileo can read and write shared storage, then return here.");
-    }
+    toggle.setText("Start sharing");
+    status.setText("Sharing is off");
+    details.setText("Turn on to transfer over Wi-Fi. Plug in USB anytime to combine both links.");
   }
 
   InetAddress address() throws Exception {
@@ -1090,10 +1080,11 @@ public class Main extends Activity implements Server.Listener {
     }
     int gen = ++generation;
     toggle.setEnabled(false);
-    setLinkChips(false, false);
-    setBadge("STARTING", INK);
+    statusDotText.setText("Starting…");
     status.setText("Starting…");
     Context ctx = getApplicationContext();
+    // Promote to foreground service immediately so switching apps during startup never kills it.
+    ShareService.start(ctx, "Starting…");
     new Thread(
             () -> {
               try {
@@ -1146,7 +1137,7 @@ public class Main extends Activity implements Server.Listener {
                       marker = f;
                       server = s;
                       activeIP = ip.getHostAddress();
-                      ShareService.start(ctx, "Wi-Fi · " + activeIP + " · Ready");
+                      ShareService.update(ctx, "Wi-Fi · " + activeIP + " · Ready");
                       Main ui = activeUI;
                       if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
                         ui.showRunningState();
@@ -1156,6 +1147,7 @@ public class Main extends Activity implements Server.Listener {
               } catch (Exception e) {
                 mainHandler.post(
                     () -> {
+                      ShareService.stop(ctx);
                       Main ui = activeUI;
                       if (gen == generation
                           && ui != null
@@ -1178,7 +1170,7 @@ public class Main extends Activity implements Server.Listener {
           if (ctx != null) ShareService.update(ctx, "USB + Wi-Fi paired");
           Main ui = activeUI;
           if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
-            ui.setLinkChips(true, true);
+            ui.statusDotText.setText("USB + Wi-Fi");
             ui.status.setText("Paired over USB");
           }
         });
@@ -1215,13 +1207,11 @@ public class Main extends Activity implements Server.Listener {
                   () -> {
                     ui.trustToken(token, displayHost);
                     ok[0] = true;
-                    ui.setLinkChips(false, true);
                     ui.status.setText("Connected to " + displayHost);
                   },
                   "Allow once",
                   () -> {
                     ok[0] = true;
-                    ui.setLinkChips(false, true);
                     ui.status.setText("Connected to " + displayHost);
                   },
                   "Deny",
@@ -1233,16 +1223,9 @@ public class Main extends Activity implements Server.Listener {
     return wait.await(30, TimeUnit.SECONDS) && ok[0] && generation == gen;
   }
 
-  private final Runnable stale =
+  private final Runnable hideLive =
       () -> {
-        if (server != null) {
-          setLinkChips(false, false);
-          setBadge("READY", LIVE);
-          links.setText("Waiting for Mac");
-          usbStat.setText("USB  —");
-          wifiStat.setText("Wi-Fi  idle");
-          updateSplitBar(0, 1);
-        }
+        if (liveCard != null) liveCard.setVisibility(View.GONE);
       };
 
   void updateSplitBar(long usb, long wifi) {
@@ -1270,37 +1253,41 @@ public class Main extends Activity implements Server.Listener {
           boolean both = usb > 0 && wifi > 0;
           boolean hasUSB = available == 2 || usb > 0;
           String mode = both ? "USB + Wi-Fi" : usb > 0 ? "USB" : "Wi-Fi";
-          String note;
-          if (phase.equals("ready")) {
-            note = hasUSB ? "USB + Wi-Fi connected" : "Wi-Fi connected";
-          } else {
-            String action =
-                phase.equals("verify")
-                    ? "Verifying"
-                    : phase.equals("done")
-                        ? "Verified"
-                        : phase.equals("send") ? "Receiving" : "Sending";
-            note = action + " · " + (usb + wifi == 0 ? "Starting" : mode);
-          }
+          String note =
+              phase.equals("ready")
+                  ? (hasUSB ? "USB + Wi-Fi connected" : "Wi-Fi connected")
+                  : (phase.equals("verify")
+                          ? "Verifying"
+                          : phase.equals("done")
+                              ? "Verified"
+                              : phase.equals("send") ? "Receiving" : "Sending")
+                      + " · "
+                      + (usb + wifi == 0 ? "Starting" : mode);
           if (ctx != null
               && (phase.equals("ready") || phase.equals("done") || phase.equals("verify"))) {
             ShareService.update(ctx, note);
           }
           Main ui = activeUI;
           if (ui == null || ui.isDestroyed() || ui.isFinishing()) return;
-          ui.links.removeCallbacks(ui.stale);
-          ui.links.postDelayed(ui.stale, phase.equals("verify") ? 180000 : 20000);
-          ui.setLinkChips(hasUSB, true);
-          ui.links.setText(note);
-          if (phase.equals("ready") && usb + wifi == 0) {
-            ui.usbStat.setText(hasUSB ? "USB  ready" : "USB  —");
-            ui.wifiStat.setText("Wi-Fi  ready");
-            ui.updateSplitBar(hasUSB ? 1 : 0, 1);
+          String ip = activeIP != null ? activeIP : "";
+          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi · " + ip : "Active · " + ip);
+          if (phase.equals("ready")) {
+            mainHandler.removeCallbacks(ui.hideLive);
+            mainHandler.postDelayed(ui.hideLive, 1500);
+            return;
           }
+          mainHandler.removeCallbacks(ui.hideLive);
+          ui.liveCard.setVisibility(View.VISIBLE);
+          ui.liveTitle.setText(note);
+          ui.liveMeta.setText(
+              chunksTotal > 1 ? chunksDone + " of " + chunksTotal + " segments" : "Transferring");
           if (usb + wifi > 0) {
             ui.usbStat.setText("USB  " + ui.amount(usb));
             ui.wifiStat.setText("Wi-Fi  " + ui.amount(wifi));
             ui.updateSplitBar(usb, wifi);
+          }
+          if (phase.equals("done")) {
+            mainHandler.postDelayed(ui.hideLive, 2500);
           }
         });
   }
@@ -1312,7 +1299,6 @@ public class Main extends Activity implements Server.Listener {
 
   static void stopSession(Context ctx) {
     generation++;
-    mainHandler.removeCallbacks(releaseWifiLock);
     Server old = server;
     server = null;
     activeIP = null;
@@ -1324,11 +1310,6 @@ public class Main extends Activity implements Server.Listener {
       if (ctx != null) {
         MediaScannerConnection.scanFile(ctx, new String[] {oldMarker.getPath()}, null, null);
       }
-    }
-    try {
-      if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
-      if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-    } catch (Exception ignored) {
     }
     if (ctx != null) ShareService.stop(ctx);
     mainHandler.post(

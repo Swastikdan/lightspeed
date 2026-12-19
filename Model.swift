@@ -166,17 +166,15 @@ final class Browser: ObservableObject {
   }
   func downloadUpdate(_ update: AppUpdate) {
     availableUpdate = nil
-    message = "Downloading Galileo \(update.version)…"
+    checkingUpdate = true
+    message = "Updating to Galileo \(update.version)…"
     DispatchQueue.global(qos: .userInitiated).async {
-      let result = Result { try update.downloadToDownloads() }
+      let result = Result { try update.installInPlace() }
       DispatchQueue.main.async {
-        switch result {
-        case .success(let file):
-          self.message = "Saved \(file.lastPathComponent) to Downloads."
-          NSWorkspace.shared.activateFileViewerSelecting([file])
-        case .failure(let error):
+        self.checkingUpdate = false
+        if case .failure(let error) = result {
           self.message = ""
-          self.error = "Couldn’t download update.\n\n\(error.localizedDescription)"
+          self.error = "Couldn’t update.\n\n\(error.localizedDescription)"
         }
       }
     }
