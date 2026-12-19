@@ -91,7 +91,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     self.model = browser
     notch?.model = browser
     cancellables.removeAll()
-    // Live transfer percentage right beside the Galileo icon in the menu bar.
+    // Live transfer percentage right beside the Lightspeed icon in the menu bar.
     browser.$copying
       .combineLatest(browser.display.$progress, browser.$paused)
       .receive(on: DispatchQueue.main)
@@ -146,7 +146,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  @objc func sendWithGalileo(
+  @objc func sendWithLightspeed(
     _ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
     guard
@@ -164,27 +164,27 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  static func makeGalileoTemplateIcon(size: CGFloat = 17) -> NSImage {
+  static func makeLightspeedTemplateIcon(size: CGFloat = 17) -> NSImage {
     let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
       guard let c = NSGraphicsContext.current?.cgContext else { return false }
-      let k = size / 44.0
-      let offsetX = (size - 40.0 * k) / 2.0
-      let offsetY = (size - 48.0 * k) / 2.0
-      let petals: [(cx: CGFloat, cy: CGFloat, alpha: CGFloat)] = [
-        (13.88, 48.0 - 17.88, 0.95),
-        (20.00, 48.0 - 24.00, 0.65),
-        (26.12, 48.0 - 30.12, 0.38),
-      ]
-      let rx: CGFloat = 15.6 * k
-      let ry: CGFloat = 5.9 * k
-      for p in petals {
-        c.saveGState()
-        c.translateBy(x: offsetX + p.cx * k, y: offsetY + p.cy * k)
-        c.rotate(by: .pi / 4.0)
-        c.setFillColor(NSColor.labelColor.withAlphaComponent(p.alpha).cgColor)
-        c.fillEllipse(in: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
-        c.restoreGState()
-      }
+      let k = size / 48.0
+      let r = 12.0 * k
+      let cy = size / 2.0
+      let path = CGMutablePath()
+      path.move(to: CGPoint(x: 12.0 * k, y: cy + r))
+      path.addArc(
+        center: CGPoint(x: 12.0 * k, y: cy), radius: r,
+        startAngle: .pi / 2, endAngle: -.pi / 2, clockwise: false)
+      path.closeSubpath()
+      path.move(to: CGPoint(x: 24.0 * k, y: cy + r))
+      path.addArc(
+        center: CGPoint(x: 24.0 * k, y: cy), radius: r,
+        startAngle: .pi / 2, endAngle: -.pi / 2, clockwise: false)
+      path.closeSubpath()
+      path.addEllipse(in: CGRect(x: 24.0 * k, y: cy - r, width: 2 * r, height: 2 * r))
+      c.addPath(path)
+      c.setFillColor(NSColor.labelColor.cgColor)
+      c.fillPath()
       return true
     }
     img.isTemplate = true
@@ -194,9 +194,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func setupStatusItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     guard let button = item.button else { return }
-    button.image = Self.makeGalileoTemplateIcon(size: 17)
+    button.image = Self.makeLightspeedTemplateIcon(size: 17)
     button.imagePosition = .imageOnly
-    button.toolTip = "Drop files here to send with Galileo"
+    button.toolTip = "Drop files here to send with Lightspeed"
 
     let drop = StatusDropTarget(frame: button.bounds)
     drop.autoresizingMask = [.width, .height]
@@ -240,7 +240,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       menu.addItem(sendItem)
     }
 
-    let openItem = NSMenuItem(title: "Open Galileo", action: #selector(openApp), keyEquivalent: "")
+    let openItem = NSMenuItem(title: "Open Lightspeed", action: #selector(openApp), keyEquivalent: "")
     openItem.target = self
     menu.addItem(openItem)
 
@@ -250,7 +250,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(updateItem)
 
     menu.addItem(.separator())
-    let quitItem = NSMenuItem(title: "Quit Galileo", action: #selector(quitApp), keyEquivalent: "q")
+    let quitItem = NSMenuItem(title: "Quit Lightspeed", action: #selector(quitApp), keyEquivalent: "q")
     quitItem.target = self
     menu.addItem(quitItem)
 

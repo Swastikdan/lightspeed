@@ -37,8 +37,8 @@ jobs:
     name: Android APK
     runs-on: ubuntu-latest
     env:
-      GALILEO_VERSION: ${{ inputs.version || '0.0.1' }}
-      GALILEO_BUILD: ${{ inputs.build_number || '1' }}
+      LIGHTSPEED_VERSION: ${{ inputs.version || '0.0.1' }}
+      LIGHTSPEED_BUILD: ${{ inputs.build_number || '1' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -67,12 +67,12 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            KEYSTORE_PATH="$RUNNER_TEMP/galileo-release.p12"
+            KEYSTORE_PATH="$RUNNER_TEMP/lightspeed-release.p12"
             echo "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
-            echo "GALILEO_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            [ -n "$KEYSTORE_PASS" ] && echo "GALILEO_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
-            [ -n "$KEY_ALIAS" ] && echo "GALILEO_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            [ -n "$KEY_PASS" ] && echo "GALILEO_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "LIGHTSPEED_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            [ -n "$KEYSTORE_PASS" ] && echo "LIGHTSPEED_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            [ -n "$KEY_ALIAS" ] && echo "LIGHTSPEED_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            [ -n "$KEY_PASS" ] && echo "LIGHTSPEED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
             echo "Using repository signing keystore secret."
           else
             echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; using an ephemeral keystore for this build. Add signing secrets so published APKs stay update-compatible."
@@ -81,14 +81,14 @@ jobs:
       - name: Build and verify Android APK
         run: |
           bash android/build.sh
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/Galileo.apk
-          ls -lh android/Galileo.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/Lightspeed.apk
+          ls -lh android/Lightspeed.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: galileo-android
-          path: android/Galileo.apk
+          name: lightspeed-android
+          path: android/Lightspeed.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -107,7 +107,7 @@ jobs:
       - name: Build landing page
         run: |
           node site/build.mjs
-          for f in index.html style.css icon.svg range.svg screenshots/android-home.png screenshots/android-access-gate.png; do
+          for f in index.html style.css icon.svg icon-dark.svg mark.svg mark-dark.svg range.svg screenshots/android-home.png screenshots/android-access-gate.png; do
             test -s "site/dist/$f" || { echo "Missing site/dist/$f" >&2; exit 1; }
           done
           ls -lhR site/dist
@@ -115,7 +115,7 @@ jobs:
       - name: Upload landing page artifact
         uses: actions/upload-artifact@v4
         with:
-          name: galileo-site
+          name: lightspeed-site
           path: site/dist
           if-no-files-found: error
           retention-days: 14
@@ -125,8 +125,8 @@ jobs:
     runs-on: macos-15
     needs: [android]
     env:
-      GALILEO_VERSION: ${{ inputs.version || '0.0.1' }}
-      GALILEO_BUILD: ${{ inputs.build_number || '1' }}
+      LIGHTSPEED_VERSION: ${{ inputs.version || '0.0.1' }}
+      LIGHTSPEED_BUILD: ${{ inputs.build_number || '1' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -140,7 +140,7 @@ jobs:
       - name: Download Android APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: galileo-android
+          name: lightspeed-android
           path: android
 
       - name: Install libmtp and libusb
@@ -150,8 +150,8 @@ jobs:
       - name: Build macOS app & Share Extension
         run: |
           ./createkit/build.sh mac
-          codesign --verify --deep --strict Galileo.app
-          codesign --verify --strict Galileo.app/Contents/PlugIns/GalileoShare.appex
+          codesign --verify --deep --strict Lightspeed.app
+          codesign --verify --strict Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
 
       - name: Run unit and TLS companion tests
         run: ./createkit/build.sh test
@@ -160,11 +160,11 @@ jobs:
         run: |
           rm -rf dist
           mkdir -p dist
-          ditto -c -k --keepParent Galileo.app dist/Galileo-macOS.zip
-          cp android/Galileo.apk dist/Galileo.apk
+          ditto -c -k --keepParent Lightspeed.app dist/Lightspeed-macOS.zip
+          cp android/Lightspeed.apk dist/Lightspeed.apk
           (
             cd dist
-            shasum -a 256 Galileo-macOS.zip Galileo.apk > SHA256SUMS.txt
+            shasum -a 256 Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt
           )
           ls -lh dist
           cat dist/SHA256SUMS.txt
@@ -172,7 +172,7 @@ jobs:
       - name: Upload packaged build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: galileo-release-assets
+          name: lightspeed-release-assets
           path: dist/*
           if-no-files-found: error
           retention-days: 14

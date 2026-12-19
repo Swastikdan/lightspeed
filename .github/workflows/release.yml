@@ -72,7 +72,7 @@ jobs:
           echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
-          echo "Prepared release Galileo v$VERSION (build $BUILD_NUM, prerelease=$PRERELEASE)"
+          echo "Prepared release Lightspeed v$VERSION (build $BUILD_NUM, prerelease=$PRERELEASE)"
 
   build:
     name: Build & test
@@ -96,7 +96,7 @@ jobs:
       - name: Download packaged release assets
         uses: actions/download-artifact@v4
         with:
-          name: galileo-release-assets
+          name: lightspeed-release-assets
           path: dist
 
       - name: Verify checksums
@@ -117,17 +117,17 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists — uploading updated assets."
             gh release upload "$TAG" \
-              dist/Galileo-macOS.zip \
-              dist/Galileo.apk \
+              dist/Lightspeed-macOS.zip \
+              dist/Lightspeed.apk \
               dist/SHA256SUMS.txt \
               --clobber
           else
             ARGS=(
               "$TAG"
-              dist/Galileo-macOS.zip
-              dist/Galileo.apk
+              dist/Lightspeed-macOS.zip
+              dist/Lightspeed.apk
               dist/SHA256SUMS.txt
-              --title "Galileo v$VERSION"
+              --title "Lightspeed v$VERSION"
               --target "$TARGET_COMMIT"
               --generate-notes
             )

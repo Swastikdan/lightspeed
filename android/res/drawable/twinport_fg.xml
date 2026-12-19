@@ -1,20 +1,26 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-  <group android:pivotX="24" android:pivotY="24" android:scaleX="0.72" android:scaleY="0.72">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.78"
-        android:pathData="M29.3786,8.93657C31.6069,11.1648 28.8372,17.5474 23.1922,23.1923C17.5472,28.8373 11.1647,31.607 8.93645,29.3788C6.70818,27.1505 9.47795,20.768 15.1229,15.123C20.7679,9.47807 27.1504,6.7083 29.3786,8.93657Z"/>
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.54"
-        android:pathData="M34.2204,13.778C36.4487,16.0063 33.6789,22.3888 28.034,28.0337C22.389,33.6787 16.0065,36.4485 13.7782,34.2202C11.55,31.9919 14.3197,25.6094 19.9647,19.9645C25.6097,14.3195 31.9922,11.5497 34.2204,13.778Z"/>
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.32"
-        android:pathData="M39.0622,18.6199C41.2905,20.8482 38.5207,27.2307 32.8758,32.8757C27.2308,38.5206 20.8483,41.2904 18.62,39.0621C16.3918,36.8338 19.1615,30.4513 24.8065,24.8064C30.4515,19.1614 36.834,16.3916 39.0622,18.6199Z"/>
+  <group
+      android:pivotX="24"
+      android:pivotY="24"
+      android:scaleX="0.54"
+      android:scaleY="0.54">
+    <path android:pathData="M0,24C0,30.6274 5.37258,36 12,36V24C12,30.6274 17.3726,36 24,36V24C24,30.6274 29.3726,36 36,36C42.6274,36 48,30.6274 48,24C48,17.3726 42.6274,12 36,12C29.3726,12 24,17.3726 24,24V12C17.3726,12 12,17.3726 12,24V12C5.37258,12 0,17.3726 0,24Z">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:endX="24"
+            android:endY="36"
+            android:startX="24"
+            android:startY="12"
+            android:type="linear">
+          <item android:color="#E6FFFFFF" android:offset="0" />
+          <item android:color="#8CFFFFFF" android:offset="1" />
+        </gradient>
+      </aapt:attr>
+    </path>
   </group>
 </vector>

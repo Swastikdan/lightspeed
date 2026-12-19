@@ -176,7 +176,7 @@ public final class Server implements Closeable {
                       if (meta.startsWith("host:")) hostName = sanitizeHost(meta.substring(5));
                     }
                     if (!allow(fields[1], fields[0].equals("cable"), hostName, ip))
-                      throw new IOException("Approve Galileo on the phone.");
+                      throw new IOException("Approve Lightspeed on the phone.");
                     listener.onActivity();
                     handle(fields, in, out, state);
                     out.flush();

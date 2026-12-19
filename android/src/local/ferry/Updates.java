@@ -9,9 +9,9 @@ import java.nio.charset.StandardCharsets;
 import org.json.*;
 
 final class Updates {
-  static final String REPO = "Swastikdan/twinport";
-  static final String APK = "Galileo.apk";
-  static final String FALLBACK_APK = "Twinport.apk";
+  static final String REPO = "Swastikdan/lightspeed";
+  static final String APK = "Lightspeed.apk";
+  static final String FALLBACK_APK = "Galileo.apk";
   static final long MAX_APK_BYTES = 20L * 1024L * 1024L;
   final String version;
   final Uri url;
@@ -42,7 +42,7 @@ final class Updates {
     HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
     connection.setConnectTimeout(10000);
     connection.setReadTimeout(15000);
-    connection.setRequestProperty("User-Agent", "Twinport-Android/" + installed);
+    connection.setRequestProperty("User-Agent", "Lightspeed-Android/" + installed);
     connection.setRequestProperty("Accept", "application/vnd.github+json");
     JSONObject release;
     try {
@@ -72,7 +72,7 @@ final class Updates {
       if (link.startsWith("https://github.com/" + REPO + "/releases/download/")
           && link.endsWith("/" + name)) return new Updates(version, Uri.parse(link));
     }
-    throw new IOException("Twinport " + version + " has no Android download yet.");
+    throw new IOException("Lightspeed " + version + " has no Android download yet.");
   }
 
   private static HttpURLConnection openHttpsFollow(URL target) throws IOException {
@@ -85,7 +85,7 @@ final class Updates {
       conn.setInstanceFollowRedirects(false);
       conn.setConnectTimeout(15000);
       conn.setReadTimeout(30000);
-      conn.setRequestProperty("User-Agent", "Twinport-Android");
+      conn.setRequestProperty("User-Agent", "Lightspeed-Android");
       int code = conn.getResponseCode();
       if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
         String next = conn.getHeaderField("Location");
@@ -105,7 +105,7 @@ final class Updates {
 
   File downloadToCache(Context context, String installed, Progress progress) throws Exception {
     File dest = ApkProvider.updateFile(context);
-    File tmp = new File(dest.getParentFile(), "Twinport.apk.tmp");
+    File tmp = new File(dest.getParentFile(), "Lightspeed.apk.tmp");
     if (tmp.exists()) tmp.delete();
     HttpURLConnection conn = openHttpsFollow(new URL(url.toString()));
     try {
@@ -134,13 +134,13 @@ final class Updates {
       conn.disconnect();
     }
 
-    // Verify downloaded archive matches Twinport's package, signing certificate, and is newer.
+    // Verify downloaded archive matches Lightspeed's package, signing certificate, and is newer.
     PackageManager pm = context.getPackageManager();
     PackageInfo archive =
         pm.getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
     if (archive == null || !context.getPackageName().equals(archive.packageName)) {
       tmp.delete();
-      throw new IOException("Downloaded file is not a valid Galileo update.");
+      throw new IOException("Downloaded file is not a valid Lightspeed update.");
     }
     PackageInfo current =
         pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);

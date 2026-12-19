@@ -302,7 +302,7 @@ public class Main extends Activity implements Server.Listener {
     handleShareIntent(getIntent());
   }
 
-  // Full-screen gate shown before opening Galileo if All files access hasn't been granted yet.
+  // Full-screen gate shown before opening Lightspeed if All files access hasn't been granted yet.
   View buildPermissionGate() {
     LinearLayout gate = new LinearLayout(this);
     gate.setOrientation(LinearLayout.VERTICAL);
@@ -330,7 +330,7 @@ public class Main extends Activity implements Server.Listener {
     TextView desc =
         text(
             gate,
-            "Galileo needs access to shared storage before it can open and transfer files with your Mac.",
+            "Lightspeed needs access to shared storage before it can open and transfer files with your Mac.",
             15,
             SECONDARY,
             false);
@@ -395,7 +395,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout brandStack = new LinearLayout(this);
     brandStack.setOrientation(LinearLayout.VERTICAL);
     header.addView(brandStack, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView brand = text(brandStack, "Galileo", 21, INK, true);
+    TextView brand = text(brandStack, "Lightspeed", 21, INK, true);
     brand.setLetterSpacing(-0.025f);
 
     LinearLayout statusLine = new LinearLayout(this);
@@ -661,7 +661,7 @@ public class Main extends Activity implements Server.Listener {
               File outDir =
                   new File(
                       Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                      "Galileo");
+                      "Lightspeed");
               if (!outDir.exists()) outDir.mkdirs();
               int queued = 0;
               for (Uri uri : uris) {
@@ -678,7 +678,7 @@ public class Main extends Activity implements Server.Listener {
                     while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                   }
                   changed(target);
-                  Server.enqueueShare("Download/Galileo/" + target.getName());
+                  Server.enqueueShare("Download/Lightspeed/" + target.getName());
                   completed(target.getName(), true, target.length());
                   queued++;
                 } catch (Exception ignored) {
@@ -700,7 +700,7 @@ public class Main extends Activity implements Server.Listener {
                           "Saved "
                               + sentCount
                               + (sentCount == 1 ? " item" : " items")
-                              + " in Downloads/Galileo. Start sharing or connect USB.");
+                              + " in Downloads/Lightspeed. Start sharing or connect USB.");
                     }
                   });
             })
@@ -836,12 +836,12 @@ public class Main extends Activity implements Server.Listener {
                       button.setText("Check for updates");
                       if (isDestroyed() || isFinishing()) return;
                       if (update == null) {
-                        notice("Galileo is up to date.");
+                        notice("Lightspeed is up to date.");
                         return;
                       }
                       showSheet(
                           "Update to " + update.version,
-                          "Downloads temporarily, updates Galileo in place, and deletes the temporary file.",
+                          "Downloads temporarily, updates Lightspeed in place, and deletes the temporary file.",
                           "Update now",
                           () -> downloadAndInstall(update, button),
                           null,
@@ -906,7 +906,7 @@ public class Main extends Activity implements Server.Listener {
       pendingInstall = true;
       showSheet(
           "Allow app updates",
-          "Enable “Allow from this source” once so Galileo can update itself automatically.",
+          "Enable “Allow from this source” once so Lightspeed can update itself automatically.",
           "Open Settings",
           () ->
               startActivity(

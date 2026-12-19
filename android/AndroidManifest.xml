@@ -10,13 +10,13 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-<application android:icon="@mipmap/twinport" android:roundIcon="@mipmap/twinport" android:allowBackup="false" android:label="Galileo" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-<activity android:name=".Main" android:exported="true" android:launchMode="singleTop" android:label="Galileo" android:windowSoftInputMode="adjustResize">
+<application android:icon="@mipmap/twinport" android:roundIcon="@mipmap/twinport" android:allowBackup="false" android:label="Lightspeed" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+<activity android:name=".Main" android:exported="true" android:launchMode="singleTop" android:label="Lightspeed" android:windowSoftInputMode="adjustResize">
 <intent-filter>
   <action android:name="android.intent.action.MAIN"/>
   <category android:name="android.intent.category.LAUNCHER"/>
 </intent-filter>
-<intent-filter android:label="Send with Galileo">
+<intent-filter android:label="Send with Lightspeed">
   <action android:name="android.intent.action.SEND"/>
   <category android:name="android.intent.category.DEFAULT"/>
   <data android:mimeType="image/*"/>
@@ -26,7 +26,7 @@
   <data android:mimeType="text/*"/>
   <data android:mimeType="*/*"/>
 </intent-filter>
-<intent-filter android:label="Send with Galileo">
+<intent-filter android:label="Send with Lightspeed">
   <action android:name="android.intent.action.SEND_MULTIPLE"/>
   <category android:name="android.intent.category.DEFAULT"/>
   <data android:mimeType="image/*"/>

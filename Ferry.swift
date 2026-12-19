@@ -1,10 +1,10 @@
 import SwiftUI
 
-@main struct GalileoApp: App {
+@main struct LightspeedApp: App {
   @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
   @StateObject private var model = Browser()
   var body: some Scene {
-    Window("Galileo", id: "main") {
+    Window("Lightspeed", id: "main") {
       Home(model: model).frame(minWidth: 800, minHeight: 520)
         .onAppear { delegate.attach(model) }
     }.defaultSize(width: 1050, height: 680).windowStyle(.hiddenTitleBar)
@@ -56,8 +56,7 @@ struct Home: View {
       HStack(spacing: 12) {
         Image(nsImage: NSApp.applicationIconImage)
           .resizable().interpolation(.high).frame(width: 32, height: 32)
-        Text("Galileo").font(.system(size: 20, weight: .bold, design: .rounded))
-        Divider().frame(height: 18).padding(.horizontal, 2)
+        Text("Lightspeed").font(.system(size: 20, weight: .bold, design: .rounded))
         ConnectionBadge(online: model.online, connection: model.connection)
         Spacer()
         HStack(spacing: 7) {
@@ -156,7 +155,7 @@ struct Home: View {
                 .horizontal, 6
               ).frame(height: 26)
             }
-            .help("Copy Galileo.apk to the phone’s Download folder")
+            .help("Copy Lightspeed.apk to the phone’s Download folder")
           }
         }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).frame(
           height: 36)
@@ -178,7 +177,7 @@ struct Home: View {
         Text(model.testResult ?? "")
       }
       .alert(
-        "Galileo \(model.availableUpdate?.version ?? "") is available",
+        "Lightspeed \(model.availableUpdate?.version ?? "") is available",
         isPresented: Binding(
           get: { model.availableUpdate != nil }, set: { if !$0 { model.availableUpdate = nil } })
       ) {
@@ -191,10 +190,10 @@ struct Home: View {
         }
         Button("Later", role: .cancel) { model.availableUpdate = nil }
       } message: {
-        Text("Downloads temporarily, updates Galileo in place, removes the update file, and relaunches.")
+        Text("Downloads temporarily, updates Lightspeed in place, removes the update file, and relaunches.")
       }
       .alert(
-        "Galileo",
+        "Lightspeed",
         isPresented: Binding(
           get: { model.updateNotice != nil }, set: { if !$0 { model.updateNotice = nil } })
       ) {
@@ -203,7 +202,7 @@ struct Home: View {
         Text(model.updateNotice ?? "")
       }
       .alert(
-        "Galileo",
+        "Lightspeed",
         isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })
       ) {
         Button("OK") { model.error = nil }
@@ -367,7 +366,7 @@ struct ConnectionBadge: View {
     } else {
       let hasUSB = connection.contains("USB")
       let hasWiFi = connection.contains("Wi-Fi")
-      HStack(spacing: 5) {
+      HStack(spacing: 6) {
         if hasUSB {
           chip("cable.connector", "USB", usbColor)
         }
@@ -379,11 +378,6 @@ struct ConnectionBadge: View {
           chip("wifi", "Wi-Fi", wifiColor)
         }
       }
-      .padding(.horizontal, 6).padding(.vertical, 3)
-      .background(
-        (hasUSB && hasWiFi ? usbColor : (hasWiFi ? wifiColor : usbColor)).opacity(0.08),
-        in: Capsule()
-      )
     }
   }
   private func chip(_ symbol: String, _ label: String, _ tint: Color) -> some View {
@@ -392,8 +386,8 @@ struct ConnectionBadge: View {
       Text(label).font(.system(size: 11, weight: .semibold))
     }
     .foregroundStyle(tint)
-    .padding(.horizontal, 7).frame(height: 19)
-    .background(tint.opacity(0.13), in: Capsule())
+    .padding(.horizontal, 9).frame(height: 24)
+    .background(tint.opacity(0.14), in: Capsule())
   }
 }
 

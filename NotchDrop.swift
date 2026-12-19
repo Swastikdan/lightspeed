@@ -1,14 +1,12 @@
 import AppKit
 
-// Dynamic-Island-style floating drop zone anchored below the MacBook notch.
-// Fixes drag-release timing, implements prepareForDragOperation & draggingUpdated,
-// reads both file URLs and NSFilenamesPboardType, and keeps the pill visible briefly on release.
+// Spacious Dynamic-Island-style drop tray anchored below the MacBook notch.
 final class NotchDropView: NSView {
   var onDrop: (([URL]) -> Void)?
   var onHoverChanged: ((Bool) -> Void)?
   private var highlighted = false
   private var statusText: String?
-  private let glyph = MacAppDelegate.makeGalileoTemplateIcon(size: 18)
+  private let glyph = MacAppDelegate.makeLightspeedTemplateIcon(size: 24)
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -29,27 +27,45 @@ final class NotchDropView: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let rect = bounds.insetBy(dx: 2, dy: 2)
-    let path = NSBezierPath(roundedRect: rect, xRadius: 19, yRadius: 19)
+    let outer = bounds.insetBy(dx: 2, dy: 2)
+    let path = NSBezierPath(roundedRect: outer, xRadius: 24, yRadius: 24)
     NSColor(white: 0.05, alpha: 0.96).setFill()
     path.fill()
 
-    NSColor.white.withAlphaComponent(highlighted ? 0.42 : 0.14).setStroke()
+    NSColor.white.withAlphaComponent(highlighted ? 0.36 : 0.14).setStroke()
     path.lineWidth = highlighted ? 1.5 : 1.0
     path.stroke()
 
-    let label = statusText ?? (highlighted ? "Release to send" : "Drop to send with Galileo")
-    let attrs: [NSAttributedString.Key: Any] = [
-      .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-      .foregroundColor: NSColor.white.withAlphaComponent(highlighted || statusText != nil ? 1.0 : 0.90),
+    // Inner dashed landing zone makes the generous drop target unmistakable.
+    let inner = outer.insetBy(dx: 10, dy: 10)
+    let zone = NSBezierPath(roundedRect: inner, xRadius: 16, yRadius: 16)
+    if highlighted {
+      NSColor.white.withAlphaComponent(0.09).setFill()
+      zone.fill()
+    }
+    zone.setLineDash([6, 4], count: 2, phase: 0)
+    zone.lineWidth = 1.2
+    NSColor.white.withAlphaComponent(highlighted ? 0.55 : 0.18).setStroke()
+    zone.stroke()
+
+    let title = statusText ?? (highlighted ? "Release to send" : "Drop to send with Lightspeed")
+    let titleAttrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: 14.5, weight: .semibold),
+      .foregroundColor: NSColor.white.withAlphaComponent(highlighted || statusText != nil ? 1.0 : 0.94),
     ]
-    let text = NSAttributedString(string: label, attributes: attrs)
-    let textSize = text.size()
-    let iconSide: CGFloat = 17
-    let gap: CGFloat = 8
-    let totalW = iconSide + gap + textSize.width
-    let startX = (bounds.width - totalW) / 2
-    let centerY = bounds.height / 2
+    let titleStr = NSAttributedString(string: title, attributes: titleAttrs)
+    let titleSize = titleStr.size()
+
+    let sub = statusText == nil ? "Copies directly to your phone’s Downloads" : ""
+    let subAttrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: 11.5, weight: .regular),
+      .foregroundColor: NSColor.white.withAlphaComponent(highlighted ? 0.78 : 0.54),
+    ]
+    let subStr = NSAttributedString(string: sub, attributes: subAttrs)
+    let subSize = subStr.size()
+
+    let iconSide: CGFloat = 24
+    let centerX = bounds.midX
 
     let whiteGlyph = NSImage(size: NSSize(width: iconSide, height: iconSide))
     whiteGlyph.lockFocus()
@@ -57,10 +73,20 @@ final class NotchDropView: NSView {
     NSColor.white.setFill()
     NSRect(origin: .zero, size: NSSize(width: iconSide, height: iconSide)).fill(using: .sourceAtop)
     whiteGlyph.unlockFocus()
-    whiteGlyph.draw(
-      in: NSRect(x: startX, y: centerY - iconSide / 2, width: iconSide, height: iconSide))
 
-    text.draw(at: NSPoint(x: startX + iconSide + gap, y: centerY - textSize.height / 2))
+    if sub.isEmpty {
+      let gap: CGFloat = 10
+      let totalW = iconSide + gap + titleSize.width
+      let startX = centerX - totalW / 2
+      whiteGlyph.draw(
+        in: NSRect(x: startX, y: bounds.midY - iconSide / 2, width: iconSide, height: iconSide))
+      titleStr.draw(at: NSPoint(x: startX + iconSide + gap, y: bounds.midY - titleSize.height / 2))
+    } else {
+      whiteGlyph.draw(
+        in: NSRect(x: centerX - iconSide / 2, y: bounds.midY + 12, width: iconSide, height: iconSide))
+      titleStr.draw(at: NSPoint(x: centerX - titleSize.width / 2, y: bounds.midY - 12))
+      subStr.draw(at: NSPoint(x: centerX - subSize.width / 2, y: bounds.midY - 30))
+    }
   }
 
   private func extractURLs(_ pasteboard: NSPasteboard) -> [URL] {
@@ -128,8 +154,11 @@ final class NotchDropController {
   private var dragHasFiles = false
   private var wasPressed = false
 
+  private let panelWidth: CGFloat = 380
+  private let panelHeight: CGFloat = 104
+
   func start() {
-    let view = NotchDropView(frame: NSRect(x: 0, y: 0, width: 268, height: 48))
+    let view = NotchDropView(frame: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight))
     view.onDrop = { [weak self] urls in
       DispatchQueue.main.async { self?.model?.shareFiles(urls) }
       self?.scheduleHide(after: 0.9)
@@ -141,7 +170,7 @@ final class NotchDropController {
     dropView = view
 
     let p = NSPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 268, height: 48),
+      contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight),
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: false)
     p.level = .statusBar
@@ -162,7 +191,6 @@ final class NotchDropController {
     let pressed = (NSEvent.pressedMouseButtons & 1) != 0
     if !pressed {
       if wasPressed && visible {
-        // Give AppKit plenty of time to deliver performDragOperation after mouse release.
         scheduleHide(after: 0.45)
       }
       wasPressed = false
@@ -179,13 +207,13 @@ final class NotchDropController {
     }
     guard dragHasFiles, let screen = NSScreen.main else { return }
     let mouse = NSEvent.mouseLocation
-    let nearTop = mouse.y >= screen.frame.maxY - 210
-    let nearCenter = abs(mouse.x - screen.frame.midX) <= 300
+    let nearTop = mouse.y >= screen.frame.maxY - 240
+    let nearCenter = abs(mouse.x - screen.frame.midX) <= 340
     if nearTop && nearCenter {
       hideWork?.cancel()
       show(on: screen)
     } else if visible && !hovering {
-      scheduleHide(after: 0.18)
+      scheduleHide(after: 0.22)
     }
   }
 
@@ -200,13 +228,11 @@ final class NotchDropController {
     guard let panel, !visible else { return }
     visible = true
     dropView?.resetStatus()
-    let w: CGFloat = 268
-    let h: CGFloat = 48
-    // Drop cleanly below the MacBook notch / menu bar so the entire pill is visible and easy to hit.
+    // Drop cleanly below the MacBook notch / menu bar with a generous landing area.
     let topOffset = max(screen.safeAreaInsets.top, 28) + 8
-    let x = screen.frame.midX - w / 2
-    let y = screen.frame.maxY - topOffset - h
-    panel.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true)
+    let x = screen.frame.midX - panelWidth / 2
+    let y = screen.frame.maxY - topOffset - panelHeight
+    panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
     panel.alphaValue = 0
     panel.orderFrontRegardless()
     NSAnimationContext.runAnimationGroup { ctx in

@@ -2,6 +2,7 @@
 Ferry.app/
 Twinport.app/
 Galileo.app/
+Lightspeed.app/
 android/*.apk
 dist/
 site/dist/

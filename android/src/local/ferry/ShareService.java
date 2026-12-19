@@ -6,9 +6,9 @@ import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.*;
 
-// Keeps Galileo sharing alive in the background across app switches, screen lock, and task swiping.
+// Keeps Lightspeed sharing alive in the background across app switches, screen lock, and task swiping.
 public final class ShareService extends Service {
-  static final String CHANNEL = "galileo_sharing";
+  static final String CHANNEL = "lightspeed_sharing";
   static final String ACTION_START = "local.ferry.START";
   static final String ACTION_STOP = "local.ferry.STOP";
   static final String ACTION_UPDATE = "local.ferry.UPDATE";
@@ -48,7 +48,7 @@ public final class ShareService extends Service {
       if (wakeLock == null) {
         PowerManager pm = getSystemService(PowerManager.class);
         if (pm != null) {
-          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Galileo:Service");
+          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Lightspeed:Service");
           wakeLock.setReferenceCounted(false);
         }
       }
@@ -56,7 +56,7 @@ public final class ShareService extends Service {
       if (wifiLock == null) {
         WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
         if (wm != null) {
-          wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Galileo:Service");
+          wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Lightspeed:Service");
           wifiLock.setReferenceCounted(false);
         }
       }
@@ -77,8 +77,8 @@ public final class ShareService extends Service {
     NotificationManager nm = getSystemService(NotificationManager.class);
     if (nm == null) return;
     NotificationChannel ch =
-        new NotificationChannel(CHANNEL, "Galileo Sharing", NotificationManager.IMPORTANCE_LOW);
-    ch.setDescription("Keeps Galileo ready for local file transfers in the background.");
+        new NotificationChannel(CHANNEL, "Lightspeed Sharing", NotificationManager.IMPORTANCE_LOW);
+    ch.setDescription("Keeps Lightspeed ready for local file transfers in the background.");
     ch.setShowBadge(false);
     nm.createNotificationChannel(ch);
   }
@@ -97,8 +97,8 @@ public final class ShareService extends Service {
             this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
     return new Notification.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.galileo_glyph)
-        .setContentTitle("Galileo sharing is on")
+        .setSmallIcon(R.drawable.lightspeed_glyph)
+        .setContentTitle("Lightspeed sharing is on")
         .setContentText(text == null || text.isEmpty() ? "Ready on your Wi-Fi network" : text)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
@@ -134,7 +134,7 @@ public final class ShareService extends Service {
   }
 
   public void onTaskRemoved(Intent rootIntent) {
-    // Keep foreground sharing active even if the user swipes Galileo out of Recents.
+    // Keep foreground sharing active even if the user swipes Lightspeed out of Recents.
     super.onTaskRemoved(rootIntent);
   }
 

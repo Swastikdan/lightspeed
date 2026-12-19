@@ -157,7 +157,7 @@ final class Browser: ObservableObject {
         case .success(let update?):
           self.availableUpdate = update
         case .success(nil):
-          self.updateNotice = "Galileo \(AppUpdate.currentVersion) is up to date."
+          self.updateNotice = "Lightspeed \(AppUpdate.currentVersion) is up to date."
         case .failure(let error):
           self.error = "Couldn’t check for updates.\n\n\(error.localizedDescription)"
         }
@@ -167,7 +167,7 @@ final class Browser: ObservableObject {
   func downloadUpdate(_ update: AppUpdate) {
     availableUpdate = nil
     checkingUpdate = true
-    message = "Updating to Galileo \(update.version)…"
+    message = "Updating to Lightspeed \(update.version)…"
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result { try update.installInPlace() }
       DispatchQueue.main.async {
@@ -220,18 +220,18 @@ final class Browser: ObservableObject {
   var canInstall: Bool { online && !wireless && !busy && !connecting }
   func installer() {
     guard canInstall, let key = session,
-      let apk = Bundle.main.url(forResource: "Galileo", withExtension: "apk")
+      let apk = Bundle.main.url(forResource: "Lightspeed", withExtension: "apk")
     else { return }
     showWiFi = false
     transfer(
       key, volume, refreshPhone: true,
       { [weak self] error in
-        if error == nil { self?.message = "Open Galileo.apk in Downloads on your phone." }
+        if error == nil { self?.message = "Open Lightspeed.apk in Downloads on your phone." }
       }
     ) { device in
       let folder = try device.folderID("Download")
       var entry = try local(apk)
-      entry.name = "Galileo.apk"
+      entry.name = "Lightspeed.apk"
       if let existing = try device.list(folder).first(where: { $0.name == entry.name }),
         !existing.directory, existing.size == entry.size {
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -246,7 +246,7 @@ final class Browser: ObservableObject {
     guard !busy, !connecting else { return }
     let ip = address.trimmingCharacters(in: .whitespacesAndNewlines)
     guard CableOffer.validIP(ip) else {
-      setupMessage = "Enter the Wi-Fi address shown in Galileo on your phone."
+      setupMessage = "Enter the Wi-Fi address shown in Lightspeed on your phone."
       return
     }
     confirmation = ""

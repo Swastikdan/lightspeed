@@ -49,7 +49,7 @@ struct WiFiSetup: View {
       if model.online && !model.wireless {
         Label("USB connected", systemImage: "cable.connector").font(.title2.bold())
         Text(
-          "You can transfer files now. To also use Wi-Fi, keep both devices on the same network and tap Start sharing in Galileo on Android. Pairing is automatic."
+          "You can transfer files now. To also use Wi-Fi, keep both devices on the same network and tap Start sharing in Lightspeed on Android. Pairing is automatic."
         )
         .fixedSize(horizontal: false, vertical: true)
         if !model.cableStatus.isEmpty { Text(model.cableStatus).fontWeight(.medium) }
@@ -81,7 +81,7 @@ struct WiFiSetup: View {
       } else {
         Label("Connect your Android", systemImage: "wifi").font(.title2.bold())
         Text(
-          "Tap Start sharing in Galileo on Android. With USB File transfer on, pairing is automatic. For Wi-Fi alone, enter the phone’s address."
+          "Tap Start sharing in Lightspeed on Android. With USB File transfer on, pairing is automatic. For Wi-Fi alone, enter the phone’s address."
         ).fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
           GridRow {

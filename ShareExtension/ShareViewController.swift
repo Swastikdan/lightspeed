@@ -1,7 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-// Minimal macOS Share Menu extension that forwards shared file URLs straight to Galileo.app.
+// Minimal macOS Share Menu extension that forwards shared file URLs straight to Lightspeed.app.
 @objc(ShareViewController)
 final class ShareViewController: NSViewController {
   override func loadView() {

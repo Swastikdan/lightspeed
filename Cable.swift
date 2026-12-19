@@ -44,7 +44,7 @@ extension Phone {
       $0.name.hasPrefix("Ferry-Link-") && $0.name.hasSuffix(".txt") && $0.size == 51
         && UUID(uuidString: String($0.name.dropFirst(11).dropLast(4))) != nil
     }) {
-      throw Failure("Update Galileo on Android to 2.0, then tap Start sharing.")
+      throw Failure("Update Lightspeed on Android, then tap Start sharing.")
     }
     return nil
   }

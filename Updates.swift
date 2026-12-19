@@ -2,9 +2,9 @@ import AppKit
 import Foundation
 
 struct AppUpdate {
-  static let repo = "Swastikdan/twinport"
-  static let assetName = "Galileo-macOS.zip"
-  static let fallbackAsset = "Twinport-macOS.zip"
+  static let repo = "Swastikdan/lightspeed"
+  static let assetName = "Lightspeed-macOS.zip"
+  static let fallbackAsset = "Galileo-macOS.zip"
   let version: String
   let url: URL
   let releaseURL: URL
@@ -33,7 +33,7 @@ struct AppUpdate {
     let endpoint = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
     var request = URLRequest(url: endpoint)
     request.timeoutInterval = 15
-    request.setValue("Galileo-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
+    request.setValue("Lightspeed-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
     let (data, response) = try performSync(request)
     guard let http = response as? HTTPURLResponse else {
@@ -63,20 +63,20 @@ struct AppUpdate {
       else { continue }
       return AppUpdate(version: version, url: downloadURL, releaseURL: htmlURL)
     }
-    throw Failure("Galileo \(version) has no macOS download yet.")
+    throw Failure("Lightspeed \(version) has no macOS download yet.")
   }
 
   // Downloads into a private temporary directory, verifies the app bundle,
-  // installs it in place after Galileo quits, deletes all temporary files, and relaunches.
+  // installs it in place after Lightspeed quits, deletes all temporary files, and relaunches.
   func installInPlace() throws {
-    let workDir = fm.temporaryDirectory.appendingPathComponent("Galileo-update-\(UUID())")
+    let workDir = fm.temporaryDirectory.appendingPathComponent("Lightspeed-update-\(UUID())")
     try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
     let zipURL = workDir.appendingPathComponent("update.zip")
     let extractDir = workDir.appendingPathComponent("app")
     do {
       var request = URLRequest(url: url)
       request.timeoutInterval = 120
-      request.setValue("Galileo-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+      request.setValue("Lightspeed-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
       let (temp, response) = try Self.downloadSync(request)
       guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
         try? fm.removeItem(at: temp)
@@ -94,9 +94,9 @@ struct AppUpdate {
         throw Failure("Couldn’t unpack the update archive.")
       }
 
-      let candidate = extractDir.appendingPathComponent("Galileo.app")
+      let candidate = extractDir.appendingPathComponent("Lightspeed.app")
       guard fm.fileExists(atPath: candidate.path) else {
-        throw Failure("Update archive did not contain Galileo.app.")
+        throw Failure("Update archive did not contain Lightspeed.app.")
       }
       let verify = Process()
       verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
@@ -117,7 +117,7 @@ struct AppUpdate {
         mv "\(bundle.path)" "\(bundle.path).old" 2>/dev/null || true
         if ditto "\(candidate.path)" "\(bundle.path)"; then
           rm -rf "\(bundle.path).old"
-          pluginkit -a "\(bundle.path)/Contents/PlugIns/GalileoShare.appex" 2>/dev/null || true
+          pluginkit -a "\(bundle.path)/Contents/PlugIns/LightspeedShare.appex" 2>/dev/null || true
           open "\(bundle.path)"
         else
           mv "\(bundle.path).old" "\(bundle.path)" 2>/dev/null || true
@@ -173,7 +173,7 @@ struct AppUpdate {
     let box = Box()
     URLSession.shared.downloadTask(with: request) { url, r, e in
       if let url {
-        let kept = fm.temporaryDirectory.appendingPathComponent("Galileo-\(UUID()).zip")
+        let kept = fm.temporaryDirectory.appendingPathComponent("Lightspeed-\(UUID()).zip")
         try? fm.moveItem(at: url, to: kept)
         box.location = kept
       }

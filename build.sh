@@ -6,24 +6,24 @@ if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
     export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   fi
 fi
-version=${GALILEO_VERSION:-0.0.1}
-build_num=${GALILEO_BUILD:-1}
+version=${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-0.0.1}}
+build_num=${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-1}}
 prefix=$(brew --prefix)
 target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
-app="$PWD/Galileo.app/Contents"
-rm -rf "$PWD/Galileo.app"
+app="$PWD/Lightspeed.app/Contents"
+rm -rf "$PWD/Lightspeed.app"
 mkdir -p "$app"/{MacOS,Frameworks,Resources,PlugIns}
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Galileo</string>
-<key>CFBundleDisplayName</key><string>Galileo</string>
-<key>CFBundleExecutable</key><string>Galileo</string>
+<key>CFBundleName</key><string>Lightspeed</string>
+<key>CFBundleDisplayName</key><string>Lightspeed</string>
+<key>CFBundleExecutable</key><string>Lightspeed</string>
 <key>CFBundleIdentifier</key><string>local.twinport.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$build_num</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleIconFile</key><string>Galileo</string>
+<key>CFBundleIconFile</key><string>Lightspeed</string>
 <key>LSMinimumSystemVersion</key><string>$target</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to your paired Android phone for Wi-Fi file transfers.</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -35,15 +35,15 @@ cat > "$app/Info.plist" <<PLIST
 </dict></array>
 <key>NSServices</key>
 <array><dict>
-<key>NSMenuItem</key><dict><key>default</key><string>Send with Galileo</string></dict>
-<key>NSMessage</key><string>sendWithGalileo</string>
-<key>NSPortName</key><string>Galileo</string>
+<key>NSMenuItem</key><dict><key>default</key><string>Send with Lightspeed</string></dict>
+<key>NSMessage</key><string>sendWithLightspeed</string>
+<key>NSPortName</key><string>Lightspeed</string>
 <key>NSSendFileTypes</key><array><string>public.item</string></array>
 <key>NSSendTypes</key><array><string>NSFilenamesPboardType</string><string>public.file-url</string></array>
 </dict></array>
 </dict></plist>
 PLIST
-swiftc -O -target "$(uname -m)-apple-macos$target" -import-objc-header Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 *.swift -o "$app/MacOS/Galileo"
+swiftc -O -target "$(uname -m)-apple-macos$target" -import-objc-header Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 *.swift -o "$app/MacOS/Lightspeed"
 for lib in libmtp.9 libusb-1.0.0; do
     file="$app/Frameworks/$lib.dylib"
     cp -f "$prefix/lib/$lib.dylib" "$file"
@@ -51,19 +51,19 @@ for lib in libmtp.9 libusb-1.0.0; do
     install_name_tool -id "@executable_path/../Frameworks/$lib.dylib" "$file"
     formula=${lib%%[.-]*}
     cp "$prefix/opt/$formula/COPYING" "$app/Resources/$formula-LICENSE"
-    install_name_tool -change "$prefix/opt/$formula/lib/$lib.dylib" "@executable_path/../Frameworks/$lib.dylib" "$app/MacOS/Galileo"
+    install_name_tool -change "$prefix/opt/$formula/lib/$lib.dylib" "@executable_path/../Frameworks/$lib.dylib" "$app/MacOS/Lightspeed"
 done
 install_name_tool -change "$prefix/opt/libusb/lib/libusb-1.0.0.dylib" '@loader_path/libusb-1.0.0.dylib' "$app/Frameworks/libmtp.9.dylib"
 
-# Build and sign the native macOS Share Menu extension (Right-click -> Share -> Galileo).
-ext="$app/PlugIns/GalileoShare.appex/Contents"
+# Build and sign the native macOS Share Menu extension (Right-click -> Share -> Lightspeed).
+ext="$app/PlugIns/LightspeedShare.appex/Contents"
 mkdir -p "$ext/MacOS"
 cat > "$ext/Info.plist" <<EXTPLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Galileo</string>
-<key>CFBundleDisplayName</key><string>Galileo</string>
-<key>CFBundleExecutable</key><string>GalileoShare</string>
+<key>CFBundleName</key><string>Lightspeed</string>
+<key>CFBundleDisplayName</key><string>Lightspeed</string>
+<key>CFBundleExecutable</key><string>LightspeedShare</string>
 <key>CFBundleIdentifier</key><string>local.twinport.app.share</string>
 <key>CFBundlePackageType</key><string>XPC!</string>
 <key>CFBundleVersion</key><string>$build_num</string>
@@ -91,15 +91,15 @@ cat > "$tmp/ext.entitlements" <<ENT
 <key>com.apple.security.files.user-selected.read-only</key><true/>
 </dict></plist>
 ENT
-swiftc -O -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$ext/MacOS/GalileoShare"
-codesign --force --sign - --entitlements "$tmp/ext.entitlements" "$app/PlugIns/GalileoShare.appex"
+swiftc -O -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$ext/MacOS/LightspeedShare"
+codesign --force --sign - --entitlements "$tmp/ext.entitlements" "$app/PlugIns/LightspeedShare.appex"
 
-mkdir "$tmp/Galileo.iconset"
-swift tools/icon.swift "$tmp/Galileo.iconset"
-iconutil -c icns "$tmp/Galileo.iconset" -o "$app/Resources/Galileo.icns"
-apk="android/Galileo.apk"
-[ -f "$apk" ] || apk="android/Twinport.apk"
-cp "$apk" "$app/Resources/Galileo.apk"
+mkdir "$tmp/Lightspeed.iconset"
+swift tools/icon.swift "$tmp/Lightspeed.iconset"
+iconutil -c icns "$tmp/Lightspeed.iconset" -o "$app/Resources/Lightspeed.icns"
+apk="android/Lightspeed.apk"
+[ -f "$apk" ] || apk="android/Galileo.apk"
+cp "$apk" "$app/Resources/Lightspeed.apk"
 codesign --force --sign - "$app/Frameworks/libusb-1.0.0.dylib"
 codesign --force --sign - "$app/Frameworks/libmtp.9.dylib"
-codesign --force --sign - "$PWD/Galileo.app"
+codesign --force --sign - "$PWD/Lightspeed.app"
