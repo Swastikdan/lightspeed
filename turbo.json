@@ -95,14 +95,58 @@
       "dependsOn": [
         "compile"
       ],
-      "cache": false,
+      "inputs": [
+        "src/**",
+        "res/**",
+        "AndroidManifest.xml",
+        "lint.sh"
+      ],
+      "outputs": [],
       "passThroughEnv": [
         "ANDROID_HOME",
         "JAVA_HOME"
       ]
     },
+    "@lightspeed/android#format:check": {
+      "inputs": [
+        "src/**",
+        "tests/**",
+        "format.sh"
+      ],
+      "outputs": [],
+      "passThroughEnv": [
+        "JAVA_HOME"
+      ]
+    },
+    "@lightspeed/macos#lint": {
+      "inputs": [
+        "Sources/**",
+        "ShareExtension/**",
+        "Tests/**",
+        "tools/**",
+        ".swift-format"
+      ],
+      "outputs": [],
+      "passThroughEnv": [
+        "DEVELOPER_DIR"
+      ]
+    },
+    "@lightspeed/macos#format:check": {
+      "inputs": [
+        "Sources/**",
+        "ShareExtension/**",
+        "Tests/**",
+        "tools/**",
+        ".swift-format",
+        "check-format.sh"
+      ],
+      "outputs": [],
+      "passThroughEnv": [
+        "DEVELOPER_DIR"
+      ]
+    },
     "lint": {
-      "cache": false,
+      "outputs": [],
       "passThroughEnv": [
         "DEVELOPER_DIR"
       ]
@@ -115,7 +159,7 @@
       ]
     },
     "format:check": {
-      "cache": false,
+      "outputs": [],
       "passThroughEnv": [
         "JAVA_HOME",
         "DEVELOPER_DIR"

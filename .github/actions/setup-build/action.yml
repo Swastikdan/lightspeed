@@ -22,6 +22,13 @@ runs:
         echo "TURBO_TELEMETRY_DISABLED=1" >> "$GITHUB_ENV"
         echo "BUILD_PLATFORM=$RUNNER_OS-$RUNNER_ARCH-${ImageVersion:-local}-$(node -v)" >> "$GITHUB_ENV"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.target == 'android'
+      with:
+        path: |
+          apps/android/node_modules/.cache
+          ~/.android/cache
+        key: android-tools-v1-${{ runner.os }}-${{ hashFiles('apps/android/format.sh', 'apps/android/lint.sh') }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.fresh != 'true'
       with:
         path: .turbo/cache

@@ -54,6 +54,7 @@ public final class Server implements Closeable {
   final String model, marker;
   final SSLServerSocket server;
   final Listener listener;
+
   private static final class ClientSession {
     final Socket socket;
     final DataOutputStream out;
