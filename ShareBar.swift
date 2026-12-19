@@ -344,29 +344,49 @@ struct DevicePickerSheet: View {
       }
       VStack(spacing: 8) {
         ForEach(model.availableTargets) { device in
-          Button {
-            model.confirmShare(to: device)
-          } label: {
-            HStack(spacing: 12) {
-              Image(systemName: "iphone")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.primary)
-                .frame(width: 30, height: 30)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-              VStack(alignment: .leading, spacing: 2) {
-                Text(device.name).font(.system(size: 13.5, weight: .semibold))
-                Text(device.mode).font(.system(size: 11)).foregroundStyle(.secondary)
+          let isCurrent =
+            model.online
+            && (device.id == (model.wireless ? UserDefaults.standard.string(forKey: "ferryPin") : "usb"))
+          HStack(spacing: 6) {
+            Button {
+              model.confirmShare(to: device)
+            } label: {
+              HStack(spacing: 12) {
+                Image(systemName: "iphone")
+                  .font(.system(size: 16, weight: .medium))
+                  .foregroundStyle(.primary)
+                  .frame(width: 30, height: 30)
+                  .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(device.name).font(.system(size: 13.5, weight: .semibold))
+                  Text(isCurrent ? "\(device.mode) · Connected" : device.mode)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
+                  .foregroundStyle(.secondary)
               }
-              Spacer()
-              Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+              .padding(.horizontal, 12).padding(.vertical, 9)
+              .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .pointerStyle(.link)
+            if !isCurrent {
+              Button {
+                model.forgetDevice(device)
+              } label: {
+                Image(systemName: "xmark")
+                  .font(.system(size: 10, weight: .semibold))
+                  .foregroundStyle(.secondary)
+                  .frame(width: 24, height: 24)
+                  .background(Color.primary.opacity(0.05), in: Circle())
+              }
+              .buttonStyle(.plain)
+              .focusEffectDisabled()
+              .help("Remove saved device")
+            }
           }
-          .buttonStyle(.plain)
-          .focusEffectDisabled()
-          .pointerStyle(.link)
         }
       }
       HStack {

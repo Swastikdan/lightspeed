@@ -139,3 +139,12 @@ precondition(formatETA(74) == "1m 14s left")
 precondition(formatETA(720) == "12m left")
 precondition(formatETA(3900) == "1h 5m left")
 print("PASS ETA formatting")
+
+let dupes = [
+  TargetDevice(id: "new-pin", name: "motorola edge 70 pro", address: "192.168.1.6", pin: "new-pin", mode: "Wi-Fi"),
+  TargetDevice(id: "old-pin", name: "motorola edge 70 pro", address: "192.168.1.6", pin: "old-pin", mode: "Wi-Fi"),
+  TargetDevice(id: "pixel-pin", name: "Pixel 9", address: "192.168.1.9", pin: "pixel-pin", mode: "Wi-Fi"),
+]
+let unique = Browser.dedupeDevices(dupes)
+precondition(unique.count == 2 && unique[0].id == "new-pin" && unique[1].id == "pixel-pin")
+print("PASS device picker deduplication")

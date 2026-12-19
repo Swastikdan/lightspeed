@@ -123,19 +123,56 @@ final class Browser: ObservableObject {
   @Published var showDevicePicker = false
   @Published var availableTargets = [TargetDevice]()
   @Published var savedDevices: [TargetDevice] = Browser.loadSavedDevices()
+  static func dedupeDevices(_ list: [TargetDevice]) -> [TargetDevice] {
+    var seenIDs = Set<String>()
+    var seenKeys = Set<String>()
+    var out = [TargetDevice]()
+    for d in list {
+      let normName = d.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      let normAddr = (d.address ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let key = normAddr.isEmpty ? normName : "\(normName)|\(normAddr)"
+      if seenIDs.contains(d.id) || (!normName.isEmpty && seenKeys.contains(key)) { continue }
+      seenIDs.insert(d.id)
+      if !normName.isEmpty { seenKeys.insert(key) }
+      out.append(d)
+    }
+    return out
+  }
   private static func loadSavedDevices() -> [TargetDevice] {
     guard let data = UserDefaults.standard.data(forKey: "twinportDevices"),
       let list = try? JSONDecoder().decode([TargetDevice].self, from: data)
     else { return [] }
-    return list
+    let cleaned = dedupeDevices(list)
+    if cleaned != list, let encoded = try? JSONEncoder().encode(cleaned) {
+      UserDefaults.standard.set(encoded, forKey: "twinportDevices")
+    }
+    return cleaned
   }
   private func rememberDevice(name: String, ip: String, pin: String, mode: String) {
-    var list = savedDevices.filter { $0.id != pin }
-    list.insert(TargetDevice(id: pin, name: name, address: ip, pin: pin, mode: mode), at: 0)
+    var list = [TargetDevice(id: pin, name: name, address: ip, pin: pin, mode: mode)]
+    list.append(contentsOf: savedDevices)
+    list = Self.dedupeDevices(list)
     if list.count > 8 { list = Array(list.prefix(8)) }
     savedDevices = list
     if let data = try? JSONEncoder().encode(list) {
       UserDefaults.standard.set(data, forKey: "twinportDevices")
+    }
+  }
+  func forgetDevice(_ device: TargetDevice) {
+    savedDevices.removeAll { $0.id == device.id }
+    availableTargets.removeAll { $0.id == device.id }
+    if let data = try? JSONEncoder().encode(savedDevices) {
+      UserDefaults.standard.set(data, forKey: "twinportDevices")
+    }
+    if availableTargets.count == 1, !pendingShareURLs.isEmpty {
+      let urls = pendingShareURLs
+      let only = availableTargets[0]
+      pendingShareURLs.removeAll()
+      showDevicePicker = false
+      confirmShare(to: only, urls: urls)
+    } else if availableTargets.isEmpty {
+      pendingShareURLs.removeAll()
+      showDevicePicker = false
     }
   }
   func shareFiles(_ urls: [URL]) {
@@ -144,6 +181,7 @@ final class Browser: ObservableObject {
     NSApp.activate(ignoringOtherApps: true)
     var targets = [TargetDevice]()
     var currentPin: String? = nil
+    let activeName = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if online {
       let pin = wireless ? UserDefaults.standard.string(forKey: "ferryPin") : nil
       currentPin = pin
@@ -151,9 +189,16 @@ final class Browser: ObservableObject {
         TargetDevice(
           id: pin ?? "usb", name: title, address: wirelessAddress, pin: pin, mode: connection))
     }
-    for saved in savedDevices where saved.id != currentPin {
+    for saved in Self.dedupeDevices(savedDevices) {
+      let samePin = currentPin != nil && saved.id == currentPin
+      let savedName = saved.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      let samePhone =
+        online && !activeName.isEmpty && savedName == activeName
+        && (!wireless || saved.address == wirelessAddress)
+      if samePin || samePhone { continue }
       targets.append(saved)
     }
+    targets = Self.dedupeDevices(targets)
     if targets.isEmpty {
       pendingShareURLs = valid
       message = "Connect your phone to send \(valid.count) \(valid.count == 1 ? "item" : "items")."
@@ -167,8 +212,8 @@ final class Browser: ObservableObject {
     availableTargets = targets
     showDevicePicker = true
   }
-  func confirmShare(to device: TargetDevice) {
-    let urls = pendingShareURLs
+  func confirmShare(to device: TargetDevice, urls override: [URL]? = nil) {
+    let urls = override ?? pendingShareURLs
     pendingShareURLs.removeAll()
     showDevicePicker = false
     guard !urls.isEmpty else { return }
