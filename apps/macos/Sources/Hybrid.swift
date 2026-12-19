@@ -89,6 +89,7 @@ final class Chunks {
   var retries = [Range<UInt64>]()
   var dead = Set<Int>()
   var laneErrors = [Int: Int]()
+  private(set) var allWiFiDead = false
   var failure: Error?
   var started = ProcessInfo.processInfo.systemUptime
   func chunkSize(for size: UInt64) -> UInt64 {
@@ -163,8 +164,15 @@ final class Chunks {
               retries.append(range)
               let count = (laneErrors[lane] ?? 0) + 1
               laneErrors[lane] = count
-              // Give Wi-Fi lanes one reconnect retry before marking them dead for this file.
-              if lane == 1 || count >= 2 { dead.insert(lane) }
+              let usbAvailable = pool.contains(1) && !dead.contains(1)
+              // Mark USB dead immediately. When USB is healthy, also drop failed Wi-Fi lanes
+              // immediately so dead sockets never re-claim retried chunks.
+              if lane == 1 || usbAvailable || count >= 2 { dead.insert(lane) }
+              if pool.contains(where: { $0 != 1 })
+                && pool.allSatisfy({ $0 == 1 || dead.contains($0) })
+              {
+                allWiFiDead = true
+              }
               failure = error
             }
             break
@@ -204,7 +212,9 @@ extension Wireless {
     if object != nil { activeLanes.append(1) }
     for i in 0..<extras.count { activeLanes.append(2 + i) }
     var editing = upload && object != nil
+    var endEditOK = true
     defer { if editing, let id = object, let h = usb.handle { _ = LIBMTP_EndEditObject(h, id) } }
+    let wifiTimeout: Double = object != nil ? 12 : 30
     try work.run(item, lanes: activeLanes.count, activeLanes: activeLanes, control: control) {
       lane, range in
       let stream = lane >= 2 ? extras[lane - 2] : wire
@@ -218,7 +228,8 @@ extension Wireless {
           try usb.writePart(id, offset, &data)
         } else {
           try stream.call(
-            "write", remote, to: work.status(phase, count), offset: offset, data: data, timeout: 30)
+            "write", remote, to: work.status(phase, count), offset: offset, data: data,
+            timeout: wifiTimeout)
         }
       } else {
         let data: Data
@@ -226,7 +237,8 @@ extension Wireless {
           data = try usb.part(id, offset, n)
         } else {
           data = try stream.call(
-            "read", remote, to: work.status(phase, count), offset: offset, count: n, timeout: 30)
+            "read", remote, to: work.status(phase, count), offset: offset, count: n,
+            timeout: wifiTimeout)
         }
         guard data.count == n,
           data.withUnsafeBytes({ pwrite(fd, $0.baseAddress!, n, Int64(offset)) }) == n
@@ -234,7 +246,7 @@ extension Wireless {
       }
     }
     if editing, let id = object, let h = usb.handle {
-      _ = LIBMTP_EndEditObject(h, id)
+      endEditOK = LIBMTP_EndEditObject(h, id) == 0
       editing = false
     }
     try control?.checkpoint()
@@ -246,46 +258,61 @@ extension Wireless {
         usbBytes: work.usbBytes, wifiBytes: work.wifiBytes,
         segments: verifyMap, verifying: true))
 
-    // Hash local and remote files in parallel to cut verification time roughly in half.
-    final class HashBox: @unchecked Sendable {
-      var localResult: Result<String, Error>?
-      var remoteResult: Result<String, Error>?
-    }
-    let box = HashBox()
-    let group = DispatchGroup()
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      box.localResult = Result {
-        try self.fileHash(item.size, control) { offset, n in
-          var data = Data(count: n)
-          guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
-          else { throw Failure("Cannot verify local file.") }
-          return data
-        }
-      }
-      group.leave()
-    }
-    let verifyTimeout = max(30, Double(item.size) / 15e6)
-    let verifyStatus = work.status("verify", count)
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      box.remoteResult = Result {
-        String(
-          decoding: try self.wire.call("hash", remote, to: verifyStatus, timeout: verifyTimeout),
-          as: UTF8.self)
-      }
-      group.leave()
-    }
-    group.wait()
-
-    let local = try box.localResult!.get()
+    let local: String
     let other: String
-    do {
-      other = try box.remoteResult!.get()
-    } catch {
-      guard let id = object, usb.connected else { throw error }
+    if let id = object, usb.connected, work.allWiFiDead {
+      // Wi-Fi already dropped on every lane; hash immediately over USB without waiting on TLS.
       alive = false
+      guard endEditOK else { throw Failure("USB staging file could not be finalized.") }
+      local = try self.fileHash(item.size, control) { offset, n in
+        var data = Data(count: n)
+        guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
+        else { throw Failure("Cannot verify local file.") }
+        return data
+      }
       other = try fileHash(item.size, control) { offset, n in try self.usb.part(id, offset, n) }
+    } else {
+      // Hash local and remote files in parallel to cut verification time roughly in half.
+      final class HashBox: @unchecked Sendable {
+        var localResult: Result<String, Error>?
+        var remoteResult: Result<String, Error>?
+      }
+      let box = HashBox()
+      let group = DispatchGroup()
+      group.enter()
+      DispatchQueue.global(qos: .userInitiated).async {
+        box.localResult = Result {
+          try self.fileHash(item.size, control) { offset, n in
+            var data = Data(count: n)
+            guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
+            else { throw Failure("Cannot verify local file.") }
+            return data
+          }
+        }
+        group.leave()
+      }
+      let verifyTimeout = max(30, Double(item.size) / 15e6)
+      let verifyStatus = work.status("verify", count)
+      group.enter()
+      DispatchQueue.global(qos: .userInitiated).async {
+        box.remoteResult = Result {
+          String(
+            decoding: try self.wire.call("hash", remote, to: verifyStatus, timeout: verifyTimeout),
+            as: UTF8.self)
+        }
+        group.leave()
+      }
+      group.wait()
+
+      local = try box.localResult!.get()
+      do {
+        other = try box.remoteResult!.get()
+      } catch let error as WireError {
+        guard let id = object, usb.connected else { throw error }
+        alive = false
+        guard endEditOK else { throw Failure("USB staging file could not be finalized.") }
+        other = try fileHash(item.size, control) { offset, n in try self.usb.part(id, offset, n) }
+      }
     }
     try control?.checkpoint()
     guard other == local else {

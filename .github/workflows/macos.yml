@@ -59,6 +59,10 @@ jobs:
           fresh: ${{ inputs.package }}
 
       - name: Check formatting and lint (macos)
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (inputs.package && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/macos
 
       - name: Build macOS app & Share Extension

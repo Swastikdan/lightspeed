@@ -37,6 +37,7 @@ public final class Server implements Closeable {
     }
   }
 
+  static final String STOPPED_MESSAGE = "STOPPED_SHARING";
   static final int MAX = 8 * 1024 * 1024;
   static final int IO_BUF = 512 * 1024;
   static final int MAX_FAILED_ATTEMPTS = 3;
@@ -53,12 +54,44 @@ public final class Server implements Closeable {
   final String model, marker;
   final SSLServerSocket server;
   final Listener listener;
+
+  private static final class ClientSession {
+    final Socket socket;
+    final DataOutputStream out;
+    final Object writeLock = new Object();
+    final java.util.concurrent.atomic.AtomicBoolean inRequest =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    volatile boolean notified;
+
+    ClientSession(Socket socket, DataOutputStream out) {
+      this.socket = socket;
+      this.out = out;
+    }
+
+    void notifyStopped() {
+      if (notified || inRequest.get()) return;
+      synchronized (writeLock) {
+        if (notified || inRequest.get()) return;
+        notified = true;
+        try {
+          byte[] msg = utf(STOPPED_MESSAGE);
+          out.writeInt(-msg.length);
+          out.write(msg);
+          out.flush();
+        } catch (IOException ignored) {
+        }
+      }
+    }
+  }
+
   final Set<Socket> clients = ConcurrentHashMap.newKeySet();
+  final Set<ClientSession> sessions = ConcurrentHashMap.newKeySet();
   final ExecutorService workers = Executors.newFixedThreadPool(8);
   final ConcurrentHashMap<String, long[]> rateLimits = new ConcurrentHashMap<>();
   final Object approvalLock = new Object();
   private volatile String authorized;
   volatile boolean closed;
+  volatile boolean stoppedByUser;
 
   public Server(
       SSLContext context,
@@ -163,6 +196,7 @@ public final class Server implements Closeable {
         workers.execute(
             () -> {
               WorkerState state = new WorkerState();
+              ClientSession session = null;
               try (Socket s = client;
                   WorkerState autoClose = state) {
                 s.setSoTimeout(120000);
@@ -176,13 +210,28 @@ public final class Server implements Closeable {
                     new DataInputStream(new BufferedInputStream(s.getInputStream(), IO_BUF));
                 DataOutputStream out =
                     new DataOutputStream(new BufferedOutputStream(s.getOutputStream(), IO_BUF));
-                while (!closed) {
+                session = new ClientSession(s, out);
+                sessions.add(session);
+                while (!closed || (stoppedByUser && !session.notified)) {
                   int length = in.readInt();
                   if (length <= 0 || length > 96 * 1024) break;
                   String[] fields =
                       new String(read(in, length), StandardCharsets.UTF_8).split("\n", -1);
                   if (fields.length != 6) break;
+                  synchronized (session.writeLock) {
+                    if (session.notified) break;
+                    if (stoppedByUser) {
+                      session.notified = true;
+                      byte[] msg = utf(STOPPED_MESSAGE);
+                      out.writeInt(-msg.length);
+                      out.write(msg);
+                      out.flush();
+                      break;
+                    }
+                    session.inRequest.set(true);
+                  }
                   try {
+                    if (stoppedByUser) throw new IOException(STOPPED_MESSAGE);
                     boolean pairing = fields[0].equals("pair") || fields[0].equals("pairUSB");
                     String hostName = "Mac";
                     if (pairing) {
@@ -198,16 +247,29 @@ public final class Server implements Closeable {
                     out.flush();
                   } catch (Exception e) {
                     state.close();
-                    byte[] msg =
-                        utf(e.getMessage() == null ? "Phone request failed" : e.getMessage());
-                    out.writeInt(-msg.length);
-                    out.write(msg);
-                    out.flush();
+                    synchronized (session.writeLock) {
+                      if (!session.notified) {
+                        session.notified = stoppedByUser;
+                        byte[] msg =
+                            utf(
+                                stoppedByUser
+                                    ? STOPPED_MESSAGE
+                                    : e.getMessage() == null
+                                        ? "Phone request failed"
+                                        : e.getMessage());
+                        out.writeInt(-msg.length);
+                        out.write(msg);
+                        out.flush();
+                      }
+                    }
                     break;
+                  } finally {
+                    session.inRequest.set(false);
                   }
                 }
               } catch (Exception ignored) {
               } finally {
+                if (session != null) sessions.remove(session);
                 clients.remove(client);
               }
             });
@@ -499,6 +561,29 @@ public final class Server implements Closeable {
     }
     listener.changed(f);
     reply(out, new byte[0]);
+  }
+
+  public void closeByUser() {
+    stoppedByUser = true;
+    closed = true;
+    try {
+      server.close();
+    } catch (Exception ignored) {
+    }
+    for (ClientSession session : sessions) {
+      session.notifyStopped();
+    }
+    // Wait until notified or in-flight sessions drain (or 5s) before forcing close.
+    long deadline = System.currentTimeMillis() + 5000L;
+    while (!sessions.isEmpty() && System.currentTimeMillis() < deadline) {
+      try {
+        Thread.sleep(50);
+      } catch (InterruptedException ignored) {
+        Thread.currentThread().interrupt();
+        break;
+      }
+    }
+    close();
   }
 
   public void close() {

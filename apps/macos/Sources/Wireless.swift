@@ -2,25 +2,44 @@ import CryptoKit
 import Foundation
 import Network
 
+struct WireError: LocalizedError {
+  let errorDescription: String?
+  let stopped: Bool
+  init(_ message: String, stopped: Bool = false) {
+    errorDescription = message
+    self.stopped = stopped
+  }
+}
 func digest(_ data: Data) -> String {
   SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined()
 }
 final class Wire {
   let ip: String, pin: String, token: String
+  private let lock = NSLock()
   private var socket: NWConnection?
+  private var activeGate: DispatchSemaphore?
+  private var stoppedByHost = false
+  var isStoppedByHost: Bool { lock.withLock { stoppedByHost } }
   private let queue = DispatchQueue(label: "ferry.tls")
   init(_ ip: String, _ pin: String, _ token: String) {
     self.ip = ip
     self.pin = pin
     self.token = token
   }
-  deinit { socket?.cancel() }
+  deinit { close() }
   func close() {
-    socket?.cancel()
-    socket = nil
+    let (conn, gate) = lock.withLock { () -> (NWConnection?, DispatchSemaphore?) in
+      let c = socket
+      socket = nil
+      let g = activeGate
+      activeGate = nil
+      return (c, g)
+    }
+    conn?.cancel()
+    gate?.signal()
   }
   func start() throws -> NWConnection {
-    if let socket { return socket }
+    if let existing = lock.withLock({ socket }) { return existing }
     let tls = NWProtocolTLS.Options()
     sec_protocol_options_set_verify_block(
       tls.securityProtocolOptions,
@@ -41,33 +60,66 @@ final class Wire {
       host: NWEndpoint.Host(ip), port: 48371,
       using: NWParameters(tls: tls, tcp: tcp))
     let gate = DispatchSemaphore(value: 0)
-    conn.stateUpdateHandler = { state in
+    let gateLock = NSLock()
+    var settled = false
+    conn.stateUpdateHandler = { [weak self, weak conn] state in
+      guard let self, let conn else { return }
       switch state {
-      case .ready, .failed, .waiting, .cancelled: gate.signal()
+      case .ready:
+        let shouldSignal = gateLock.withLock {
+          if !settled {
+            settled = true
+            return true
+          }
+          return false
+        }
+        if shouldSignal { gate.signal() }
+      case .failed, .waiting, .cancelled:
+        let shouldSignal = gateLock.withLock {
+          if !settled {
+            settled = true
+            return true
+          }
+          return false
+        }
+        if shouldSignal {
+          gate.signal()
+        } else if self.lock.withLock({ self.socket === conn }) {
+          // Tear down mid-stream drops immediately instead of waiting for read timeouts.
+          self.close()
+        }
       default: break
       }
     }
     conn.start(queue: queue)
     guard gate.wait(timeout: .now() + 5) == .success, case .ready = conn.state else {
+      conn.stateUpdateHandler = nil
       conn.cancel()
-      throw Failure(
+      throw WireError(
         "Cannot connect. Check that both devices are on the same network and sharing is on.")
     }
-    conn.stateUpdateHandler = nil
-    socket = conn
+    lock.withLock { socket = conn }
     return conn
   }
   private func read(_ count: Int, _ connection: NWConnection, _ timeout: Double) throws -> Data {
     if count == 0 { return Data() }
+    if lock.withLock({ socket !== connection }) {
+      throw WireError("Wi-Fi connection interrupted.")
+    }
     let gate = DispatchSemaphore(value: 0)
     let received = Received()
-    connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
-      received.data = data
+    lock.withLock { activeGate = gate }
+    defer { lock.withLock { if activeGate === gate { activeGate = nil } } }
+    connection.receive(minimumIncompleteLength: count, maximumLength: count) {
+      data, _, _, error in
+      received.data = error == nil ? data : nil
       gate.signal()
     }
-    guard gate.wait(timeout: .now() + timeout) == .success, let bytes = received.data,
+    guard gate.wait(timeout: .now() + timeout) == .success,
+      lock.withLock({ socket === connection }),
+      let bytes = received.data,
       bytes.count == count
-    else { throw Failure("Wi-Fi connection interrupted.") }
+    else { throw WireError("Wi-Fi connection interrupted.") }
     return bytes
   }
   private final class Received: @unchecked Sendable { var data: Data? }
@@ -94,9 +146,16 @@ final class Wire {
       }
       let n = Int(
         try read(4, conn, timeout).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian })
-      guard abs(n) <= 64 * 1024 * 1024 else { throw Failure("Unexpected Wi-Fi response.") }
+      guard abs(n) <= 64 * 1024 * 1024 else { throw WireError("Unexpected Wi-Fi response.") }
       let body = try read(abs(n), conn, timeout)
-      if n < 0 { throw Failure(String(decoding: body, as: UTF8.self)) }
+      if n < 0 {
+        let message = String(decoding: body, as: UTF8.self)
+        if message == "STOPPED_SHARING" {
+          lock.withLock { stoppedByHost = true }
+          throw WireError("Android stopped sharing over Wi-Fi.", stopped: true)
+        }
+        throw Failure(message)
+      }
       return body
     } catch {
       close()
@@ -115,6 +174,7 @@ final class Wireless {
   var lastUSB: UInt64 = 0, lastWiFi: UInt64 = 0
   var readyInfo: String { "ready,\(lastUSB),\(lastWiFi),\(usb.connected ? 2:1)" }
   var alive = true
+  var stoppedByHost: Bool { wire.isStoppedByHost }
   init(_ wire: Wire) { self.wire = wire }
   func connect(cable: Bool = false, resume: Bool = false) throws -> String {
     let host = (Host.current().localizedName ?? "Mac")
@@ -244,12 +304,27 @@ final class Wireless {
     if usb.connected, item.size >= 2 * 1024 * 1024, let folder = try? usb.folderID(path(parent)) {
       object = try? usb.stage(temp, folder, fd, size: item.size)
     }
-    if object == nil { try wire.call("create", staging) }
+    if object == nil {
+      do {
+        try wire.call("create", staging)
+      } catch let error as WireError {
+        guard control?.interruption == nil, usb.connected else { throw error }
+        alive = false
+        try send(item, parent, control: control)
+        return
+      }
+    }
     do {
       try copy(item, fd, staging, object, true, control)
       if alive {
-        try wire.call("move", staging, to: dest)
-        _ = try? wire.call("status", dest, to: "received,0,0,1", offset: item.size, timeout: 2)
+        do {
+          try wire.call("move", staging, to: dest)
+          _ = try? wire.call("status", dest, to: "received,0,0,1", offset: item.size, timeout: 2)
+        } catch let error as WireError {
+          guard let object, usb.connected, control?.interruption == nil else { throw error }
+          alive = false
+          try usb.publish(object, at: try path(parent), name: item.name)
+        }
       } else if let object {
         try usb.publish(object, at: try path(parent), name: item.name)
       } else {
@@ -257,17 +332,25 @@ final class Wireless {
       }
     } catch {
       var removed = false
-      if (try? wire.call("remove", staging, timeout: 6)) != nil {
-        removed = true
-      } else {
-        let cleanup = Wire(wire.ip, wire.pin, wire.token)
-        defer { cleanup.close() }
-        if (try? cleanup.call("remove", staging, timeout: 6)) != nil {
+      if alive && !(error is WireError) {
+        if (try? wire.call("remove", staging, timeout: 4)) != nil {
           removed = true
+        } else {
+          let cleanup = Wire(wire.ip, wire.pin, wire.token)
+          defer { cleanup.close() }
+          if (try? cleanup.call("remove", staging, timeout: 4)) != nil {
+            removed = true
+          }
         }
       }
       if !removed, let object, usb.connected {
         usb.discardObject(object)
+      }
+      // If Wi-Fi died without a USB staging object (e.g. < 2 MB or staging failed), retry on USB.
+      if error is WireError, object == nil, usb.connected, control?.interruption == nil {
+        alive = false
+        try send(item, parent, control: control)
+        return
       }
       throw error
     }
@@ -299,7 +382,15 @@ final class Wireless {
         }?.id
       }
     }
-    try copy(item, fd, source, object, false, control)
+    do {
+      try copy(item, fd, source, object, false, control)
+    } catch let error as WireError {
+      guard object == nil, usb.connected, control?.interruption == nil else { throw error }
+      // Wi-Fi dropped without a USB object handle; restart cleanly from offset 0 over USB.
+      alive = false
+      try? fm.removeItem(at: url)
+      try receive(item, url, control: control)
+    }
   }
 }
 
