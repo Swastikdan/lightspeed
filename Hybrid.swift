@@ -81,6 +81,7 @@ final class Chunks {
   private(set) var usbBytes: UInt64 = 0, wifiBytes: UInt64 = 0
   private(set) var chunksDone = 0
   private(set) var chunksTotal = 0
+  private(set) var segments = [UInt8](repeating: SegmentState.empty.rawValue, count: CopyProgress.segmentCount)
   func status(_ phase: String, _ count: Int) -> String {
     lock.withLock { "\(phase),\(usbBytes),\(wifiBytes),\(count),\(chunksDone),\(chunksTotal)" }
   }
@@ -92,14 +93,33 @@ final class Chunks {
   func chunkSize(for size: UInt64) -> UInt64 {
     min(8 * 1024 * 1024, max(1024 * 1024, size / 4))
   }
+  private func mark(_ range: Range<UInt64>, total: UInt64, state: SegmentState) {
+    guard total > 0 else { return }
+    let count = CopyProgress.segmentCount
+    let startIdx = min(count - 1, Int((Double(range.lowerBound) / Double(total)) * Double(count)))
+    let endIdx = min(
+      count - 1,
+      max(startIdx, Int(((Double(range.upperBound - 1) / Double(total)) * Double(count)))))
+    for i in startIdx...endIdx {
+      // Never downgrade a finished USB/Wi-Fi segment back to active/empty.
+      if state == .active && segments[i] >= SegmentState.usb.rawValue { continue }
+      segments[i] = state.rawValue
+    }
+  }
   func claim(_ size: UInt64) -> Range<UInt64>? {
     lock.withLock {
-      if let range = retries.popLast() { return range }
-      guard next < size else { return nil }
-      let step = chunkSize(for: size)
-      let start = next
-      next = min(next + step, size)
-      return start..<next
+      let range: Range<UInt64>
+      if let retry = retries.popLast() {
+        range = retry
+      } else {
+        guard next < size else { return nil }
+        let step = chunkSize(for: size)
+        let start = next
+        next = min(next + step, size)
+        range = start..<next
+      }
+      mark(range, total: size, state: .active)
+      return range
     }
   }
   func run(
@@ -109,7 +129,8 @@ final class Chunks {
     let pool = activeLanes ?? Array(0..<lanes)
     let step = max(1, chunkSize(for: item.size))
     chunksTotal = item.size == 0 ? 0 : Int((item.size + step - 1) / step)
-    control?.publish(item, 0, 0, chunksDone: 0, chunksTotal: chunksTotal)
+    segments = [UInt8](repeating: SegmentState.empty.rawValue, count: CopyProgress.segmentCount)
+    control?.publish(item, 0, 0, segments: segments, force: true)
     while completed < item.size {
       try control?.checkpoint()
       let active = pool.filter { !dead.contains($0) }
@@ -126,15 +147,18 @@ final class Chunks {
               chunksDone += 1
               if lane == 1 {
                 usbBytes += UInt64(range.count)
+                mark(range, total: item.size, state: .usb)
               } else {
                 wifiBytes += UInt64(range.count)
+                mark(range, total: item.size, state: .wifi)
               }
               control?.publish(
                 item, completed, ProcessInfo.processInfo.systemUptime - started, usbBytes: usbBytes,
-                wifiBytes: wifiBytes, chunksDone: chunksDone, chunksTotal: chunksTotal)
+                wifiBytes: wifiBytes, segments: segments)
             }
           } catch {
             lock.withLock {
+              mark(range, total: item.size, state: .empty)
               retries.append(range)
               let count = (laneErrors[lane] ?? 0) + 1
               laneErrors[lane] = count
@@ -148,6 +172,10 @@ final class Chunks {
       }
       try control?.checkpoint()
     }
+    let snapshot = lock.withLock { segments }
+    control?.publish(
+      item, completed, ProcessInfo.processInfo.systemUptime - started, usbBytes: usbBytes,
+      wifiBytes: wifiBytes, segments: snapshot, force: true)
   }
 }
 
@@ -209,13 +237,13 @@ extension Wireless {
       editing = false
     }
     try control?.checkpoint()
-    let elapsed = ProcessInfo.processInfo.systemUptime - work.started
+    let verifyMap = work.lock.withLock { work.segments }
     control?.update?(
       CopyProgress(
-        name: "Verifying " + item.name, fraction: 1, elapsed: elapsed,
-        chunksDone: work.chunksTotal, chunksTotal: work.chunksTotal,
+        name: item.name, fraction: 1, transferred: item.size, totalBytes: item.size,
         copied: control?.copied ?? 0, skipped: control?.skipped ?? 0,
-        usbBytes: work.usbBytes, wifiBytes: work.wifiBytes, verifying: true))
+        usbBytes: work.usbBytes, wifiBytes: work.wifiBytes,
+        segments: verifyMap, verifying: true))
 
     // Hash local and remote files in parallel to cut verification time roughly in half.
     final class HashBox: @unchecked Sendable {

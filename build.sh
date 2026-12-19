@@ -6,8 +6,8 @@ if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
     export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
   fi
 fi
-version=${TWINPORT_VERSION:-1.3.3}
-build_num=${TWINPORT_BUILD:-7}
+version=${TWINPORT_VERSION:-1.4.0}
+build_num=${TWINPORT_BUILD:-8}
 prefix=$(brew --prefix)
 target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 app="$PWD/Twinport.app/Contents"

@@ -12,47 +12,60 @@ enum CopyInterruption: LocalizedError, Equatable {
   }
 }
 
-func formatDuration(_ seconds: Double) -> String {
-  guard seconds.isFinite && seconds >= 0 else { return "" }
+func formatETA(_ seconds: Double) -> String {
+  guard seconds.isFinite && seconds >= 1 else { return "" }
   let total = Int(seconds.rounded())
+  if total < 60 { return "\(total)s left" }
   let h = total / 3600
   let m = (total % 3600) / 60
   let s = total % 60
-  if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
-  return String(format: "%d:%02d", m, s)
+  if h > 0 { return "\(h)h \(m)m left" }
+  if m >= 10 || s == 0 { return "\(m)m left" }
+  return "\(m)m \(s)s left"
+}
+
+func formatBytes(_ value: UInt64) -> String {
+  ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .decimal)
+}
+
+enum SegmentState: UInt8 {
+  case empty = 0
+  case active = 1
+  case usb = 2
+  case wifi = 3
 }
 
 // Shared by one transfer batch. Only the USB worker waits on this condition.
 struct CopyProgress {
+  static let segmentCount = 48
   var name = ""
   var fraction = 0.0
   var rate = 0.0
-  var elapsed = 0.0
   var eta: Double? = nil
-  var chunksDone = 0
-  var chunksTotal = 0
+  var transferred: UInt64 = 0
+  var totalBytes: UInt64 = 0
   var copied = 0
   var skipped = 0
   var usbBytes: UInt64 = 0
   var wifiBytes: UInt64 = 0
+  var segments = [UInt8](repeating: SegmentState.empty.rawValue, count: segmentCount)
   var verifying = false
+  var sizeSummary: String {
+    guard totalBytes > 0 else { return "" }
+    return "\(formatBytes(min(transferred, totalBytes))) / \(formatBytes(totalBytes))"
+  }
+  var etaText: String {
+    if verifying { return "Verifying…" }
+    guard let eta else { return "" }
+    return formatETA(eta)
+  }
   var pathSummary: String {
-    let usb = ByteCountFormatter.string(
-      fromByteCount: Int64(clamping: usbBytes), countStyle: .decimal)
-    let wifi = ByteCountFormatter.string(
-      fromByteCount: Int64(clamping: wifiBytes), countStyle: .decimal)
+    let usb = formatBytes(usbBytes)
+    let wifi = formatBytes(wifiBytes)
     if usbBytes > 0 && wifiBytes > 0 { return "2 links · USB \(usb) · Wi-Fi \(wifi)" }
     if usbBytes > 0 { return "USB \(usb)" }
     if wifiBytes > 0 { return "Wi-Fi \(wifi)" }
     return ""
-  }
-  var timingSummary: String {
-    if verifying { return elapsed > 0 ? "\(formatDuration(elapsed)) elapsed · Verifying…" : "Verifying…" }
-    var parts = [String]()
-    if chunksTotal > 1 { parts.append("\(chunksDone)/\(chunksTotal) chunks") }
-    if elapsed >= 0.5 { parts.append("\(formatDuration(elapsed)) elapsed") }
-    if let eta, eta >= 1 { parts.append("~\(formatDuration(eta)) left") }
-    return parts.joined(separator: " · ")
   }
 }
 
@@ -65,7 +78,7 @@ final class CopyControl {
   private var trackedName = ""
   func publish(
     _ item: Entry, _ bytes: UInt64, _ seconds: Double, usbBytes: UInt64? = nil,
-    wifiBytes: UInt64 = 0, chunksDone: Int = 0, chunksTotal: Int = 0
+    wifiBytes: UInt64 = 0, segments: [UInt8]? = nil, force: Bool = false
   ) {
     let now = ProcessInfo.processInfo.systemUptime
     if trackedName != item.name || bytes == 0 {
@@ -78,7 +91,8 @@ final class CopyControl {
         samples.removeFirst()
       }
     }
-    guard let update, now - lastUpdate >= 0.12 || bytes == item.size && item.size >= 2_097_152
+    guard let update,
+      force || now - lastUpdate >= 0.12 || bytes == item.size && item.size >= 2_097_152
     else { return }
     lastUpdate = now
     var rate = seconds > 0.2 ? Double(bytes) / seconds / 1e6 : 0
@@ -90,17 +104,27 @@ final class CopyControl {
     }
     let remaining = item.size > bytes ? Double(item.size - bytes) : 0
     let eta: Double? = (rate > 0.1 && remaining > 0) ? (remaining / (rate * 1e6)) : nil
-    let computedTotal =
-      chunksTotal > 0 ? chunksTotal : (item.size > 8 * 1024 * 1024 ? Int((item.size + 8 * 1024 * 1024 - 1) / (8 * 1024 * 1024)) : (item.size > 0 ? 1 : 0))
-    let computedDone =
-      chunksTotal > 0 ? chunksDone : (item.size > 0 ? min(computedTotal, Int(bytes / (8 * 1024 * 1024)) + (bytes == item.size ? 1 : 0)) : 0)
+    let u = usbBytes ?? min(bytes, item.size)
+    let fallbackSegments: [UInt8]
+    if let segments {
+      fallbackSegments = segments
+    } else {
+      var map = [UInt8](repeating: 0, count: CopyProgress.segmentCount)
+      let filled =
+        item.size > 0
+        ? Int((Double(bytes) / Double(item.size) * Double(CopyProgress.segmentCount)).rounded(.up))
+        : 0
+      for i in 0..<min(CopyProgress.segmentCount, filled) {
+        map[i] = SegmentState.usb.rawValue
+      }
+      fallbackSegments = map
+    }
     update(
       CopyProgress(
         name: item.name, fraction: min(1, Double(bytes) / Double(max(1, item.size))),
-        rate: rate, elapsed: max(0, seconds), eta: eta,
-        chunksDone: min(computedDone, computedTotal), chunksTotal: computedTotal,
-        copied: copied, skipped: skipped,
-        usbBytes: usbBytes ?? min(bytes, item.size), wifiBytes: wifiBytes))
+        rate: rate, eta: eta, transferred: min(bytes, item.size), totalBytes: item.size,
+        copied: copied, skipped: skipped, usbBytes: u, wifiBytes: wifiBytes,
+        segments: fallbackSegments))
   }
   var summary: String {
     var parts = [String]()

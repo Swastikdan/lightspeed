@@ -115,8 +115,12 @@ final class Wireless {
   var alive = true
   init(_ wire: Wire) { self.wire = wire }
   func connect(cable: Bool = false) throws -> String {
+    let host = (Host.current().localizedName ?? "Mac")
+      .filter { !$0.isNewline && $0.asciiValue.map({ $0 >= 32 }) != false }
+    let label = String(host.prefix(48))
     let fields = String(
-      decoding: try wire.call(cable ? "cable" : "hello", timeout: cable ? 8 : 36), as: UTF8.self
+      decoding: try wire.call(
+        cable ? "cable" : "hello", to: "host:" + label, timeout: cable ? 8 : 36), as: UTF8.self
     ).components(
       separatedBy: "\n")
     guard fields.count == 2, fields[1].hasPrefix("Ferry-Link-") else {

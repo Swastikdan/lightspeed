@@ -78,10 +78,27 @@ final class Browser: ObservableObject {
   private var nextCheck = Date.distantPast
   private var polling = false
   private var pollMisses = 0
-  private static func newToken() -> String {
-    (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+  private static func loadDeviceToken() -> String {
+    let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Twinport", isDirectory: true)
+    let file = dir.appendingPathComponent("device.token")
+    if let raw = try? String(contentsOf: file, encoding: .utf8) {
+      let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      if clean.count == 64, clean.allSatisfy({ $0.isHexDigit }) { return clean }
+    }
+    var bytes = [UInt8](repeating: 0, count: 32)
+    guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+      return (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+        .lowercased()
+    }
+    let created = bytes.map { String(format: "%02x", $0) }.joined()
+    try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    fm.createFile(
+      atPath: file.path, contents: Data(created.utf8),
+      attributes: [.posixPermissions: NSNumber(value: 0o600)])
+    return created
   }
-  private var token = Browser.newToken()
+  private var token = Browser.loadDeviceToken()
   private var cableSuppressed = false
   @Published var cableStatus = ""
   func retryCable() {
@@ -128,7 +145,7 @@ final class Browser: ObservableObject {
     connecting = true
     setupMessage = "Connecting…"
     let known = code.count == 64 ? code : nil
-    let auth = known == nil ? Self.newToken() : token
+    let auth = token
     queue.async { [self] in
       do {
         let pin = try known ?? Wire.fingerprint(ip)
@@ -206,7 +223,7 @@ final class Browser: ObservableObject {
         }
         self.connecting = true
         self.cableStatus = "Pairing over USB…"
-        let auth = Self.newToken()
+        let auth = self.token
         self.queue.async {
           do {
             let (link, name) = try self.phone.pairCable(current, token: auth)

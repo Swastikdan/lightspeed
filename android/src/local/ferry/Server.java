@@ -12,6 +12,13 @@ import javax.net.ssl.*;
 public final class Server implements Closeable {
   public interface Listener {
     boolean approve(String client) throws Exception;
+    default boolean approveHost(String client, String hostName) throws Exception {
+      return approve(client);
+    }
+    default boolean isTrusted(String tokenHash) {
+      return false;
+    }
+    default void onActivity() {}
     void changed(File f);
     default void completed(String name, boolean sent, long bytes) {}
     default void pairedByCable() {}
@@ -24,12 +31,17 @@ public final class Server implements Closeable {
 
   static final int MAX = 8 * 1024 * 1024;
   static final int IO_BUF = 512 * 1024;
+  static final int MAX_FAILED_ATTEMPTS = 3;
+  static final long COOLDOWN_MS = 60_000L;
+
   final File root;
   final String model, marker;
   final SSLServerSocket server;
   final Listener listener;
   final Set<Socket> clients = ConcurrentHashMap.newKeySet();
   final ExecutorService workers = Executors.newFixedThreadPool(8);
+  final ConcurrentHashMap<String, long[]> rateLimits = new ConcurrentHashMap<>();
+  final Object approvalLock = new Object();
   volatile String authorized;
   volatile boolean closed;
 
@@ -64,7 +76,8 @@ public final class Server implements Closeable {
     }
 
     void closeIfMatches(File target) {
-      if (openFile != null && (openFile.equals(target) || openFile.getPath().startsWith(target.getPath() + "/"))) {
+      if (openFile != null
+          && (openFile.equals(target) || openFile.getPath().startsWith(target.getPath() + "/"))) {
         close();
       }
     }
@@ -82,11 +95,47 @@ public final class Server implements Closeable {
     }
   }
 
+  static String sanitizeHost(String raw) {
+    if (raw == null) return "Unknown Mac";
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < raw.length() && out.length() < 48; i++) {
+      char c = raw.charAt(i);
+      if (c >= 32 && c != 127) out.append(c);
+    }
+    String clean = out.toString().trim();
+    return clean.isEmpty() ? "Unknown Mac" : clean;
+  }
+
+  static String hashToken(String token) throws Exception {
+    return hex(MessageDigest.getInstance("SHA-256").digest(utf(token.toLowerCase(Locale.US))));
+  }
+
+  private boolean isBlocked(String ip) {
+    long[] entry = rateLimits.get(ip);
+    if (entry == null) return false;
+    return entry[0] >= MAX_FAILED_ATTEMPTS && (System.currentTimeMillis() - entry[1]) < COOLDOWN_MS;
+  }
+
+  private void recordFailure(String ip) {
+    long now = System.currentTimeMillis();
+    rateLimits.compute(
+        ip,
+        (k, old) -> {
+          if (old == null || now - old[1] > COOLDOWN_MS) return new long[] {1, now};
+          return new long[] {old[0] + 1, now};
+        });
+  }
+
+  private void clearFailure(String ip) {
+    rateLimits.remove(ip);
+  }
+
   public void serve() {
     while (!closed)
       try {
         Socket client = server.accept();
-        if (closed || clients.size() >= 8) {
+        String ip = client.getInetAddress().getHostAddress();
+        if (closed || clients.size() >= 8 || isBlocked(ip)) {
           client.close();
           continue;
         }
@@ -114,8 +163,14 @@ public final class Server implements Closeable {
                       new String(read(in, length), StandardCharsets.UTF_8).split("\n", -1);
                   if (fields.length != 6) break;
                   try {
-                    if (!allow(fields[1], fields[0].equals("cable")))
+                    String hostName = "Mac";
+                    if (!fields[3].isEmpty() && (fields[0].equals("hello") || fields[0].equals("cable"))) {
+                      String meta = decode(fields[3]);
+                      if (meta.startsWith("host:")) hostName = sanitizeHost(meta.substring(5));
+                    }
+                    if (!allow(fields[1], fields[0].equals("cable"), hostName, ip))
                       throw new IOException("Approve Twinport on the phone.");
+                    listener.onActivity();
                     handle(fields, in, out, state);
                     out.flush();
                   } catch (Exception e) {
@@ -144,22 +199,70 @@ public final class Server implements Closeable {
         Locale.US, "%04d", (((hash[0] & 255) << 16) | ((hash[1] & 255) << 8) | (hash[2] & 255)) % 10000);
   }
 
-  private synchronized boolean allow(String token, boolean cable) throws Exception {
-    if (!token.matches("[a-fA-F0-9]{64}")) return false;
+  private boolean allow(String token, boolean cable, String hostName, String ip) throws Exception {
+    if (isBlocked(ip)) return false;
+    if (!token.matches("[a-fA-F0-9]{64}")) {
+      recordFailure(ip);
+      return false;
+    }
+    String normalized = token.toLowerCase(Locale.US);
+    String tokenHash = hashToken(normalized);
+
+    // Constant-time match against session-approved token or persistently trusted Mac.
+    String current = authorized;
+    if (current != null
+        && MessageDigest.isEqual(utf(current), utf(normalized))
+        && !closed) {
+      clearFailure(ip);
+      return true;
+    }
+    if (listener.isTrusted(tokenHash) && !closed) {
+      synchronized (approvalLock) {
+        authorized = normalized;
+      }
+      clearFailure(ip);
+      return true;
+    }
+
     if (cable) {
-      // Only the Mac with write access to this phone can return the current session proof.
+      // Only the Mac with physical USB write access to this phone can return the session proof.
       String proof = hex(MessageDigest.getInstance("SHA-256").digest(utf(marker + token)));
       File receipt = new File(root, "Download/Ferry-USB-" + proof + ".txt");
       if (closed
           || !receipt.isFile()
           || receipt.length() != 64
-          || !Arrays.equals(Files.readAllBytes(receipt.toPath()), utf(proof))) return false;
+          || !MessageDigest.isEqual(Files.readAllBytes(receipt.toPath()), utf(proof))) {
+        recordFailure(ip);
+        return false;
+      }
       if (!receipt.delete()) return false;
       listener.changed(receipt);
-      authorized = token;
+      synchronized (approvalLock) {
+        authorized = normalized;
+      }
+      clearFailure(ip);
       listener.pairedByCable();
-    } else if (authorized == null && listener.approve(token) && !closed) authorized = token;
-    return !closed && token.equals(authorized);
+      return !closed;
+    }
+
+    // Untrusted wireless host: serialize approval prompts and require explicit user action.
+    synchronized (approvalLock) {
+      if (closed) return false;
+      if (authorized != null && MessageDigest.isEqual(utf(authorized), utf(normalized))) return true;
+      if (listener.isTrusted(tokenHash)) {
+        authorized = normalized;
+        clearFailure(ip);
+        return true;
+      }
+      boolean ok = listener.approveHost(token, hostName);
+      if (ok && !closed) {
+        authorized = normalized;
+        clearFailure(ip);
+        return true;
+      }
+      recordFailure(ip);
+      return false;
+    }
   }
 
   public static String hex(byte[] bytes) {
@@ -180,6 +283,19 @@ public final class Server implements Closeable {
 
   static String decode(String text) {
     return new String(Base64.getDecoder().decode(text), StandardCharsets.UTF_8);
+  }
+
+  private boolean isProtectedControlPath(File target) {
+    String rel = target.getPath().startsWith(root.getPath() + "/")
+        ? target.getPath().substring(root.getPath().length() + 1)
+        : "";
+    String name = target.getName();
+    if (name.startsWith("Ferry-Link-") || name.startsWith("Ferry-USB-")) return true;
+    String lower = rel.toLowerCase(Locale.US);
+    return lower.equals("android/data")
+        || lower.startsWith("android/data/")
+        || lower.equals("android/obb")
+        || lower.startsWith("android/obb/");
   }
 
   File resolve(String encoded) throws IOException {
@@ -210,23 +326,33 @@ public final class Server implements Closeable {
     if (pos < 0 || count < 0 || count > MAX) throw new IOException("Invalid byte range");
     if (f.equals(root) && !Arrays.asList("list", "hello", "cable", "status").contains(a[0]))
       throw new IOException("Protected folder");
+    if (Arrays.asList("mkdir", "create", "write", "move", "remove").contains(a[0])
+        && isProtectedControlPath(f))
+      throw new IOException("Protected system or session file.");
     if (!a[3].isEmpty()
         && Arrays.asList("hello", "read", "write", "hash", "status").contains(a[0])) {
-      String[] info = decode(a[3]).split(",");
-      // The Mac reports completion only after publishing the verified file.
-      if (a[0].equals("status")
-          && info.length == 4
-          && (info[0].equals("sent") || info[0].equals("received"))) {
-        if (!f.equals(root)) listener.completed(f.getName(), info[0].equals("sent"), pos);
-        reply(out, new byte[0]);
-        return;
-      }
-      if (info.length >= 4) {
-        int done = info.length >= 6 ? Integer.parseInt(info[4]) : 0;
-        int total = info.length >= 6 ? Integer.parseInt(info[5]) : 0;
-        listener.progress(
-            info[0], Long.parseLong(info[1]), Long.parseLong(info[2]), Integer.parseInt(info[3]),
-            done, total);
+      String meta = decode(a[3]);
+      if (!meta.startsWith("host:")) {
+        String[] info = meta.split(",");
+        // The Mac reports completion only after publishing the verified file.
+        if (a[0].equals("status")
+            && info.length >= 4
+            && (info[0].equals("sent") || info[0].equals("received"))) {
+          if (!f.equals(root)) listener.completed(f.getName(), info[0].equals("sent"), pos);
+          reply(out, new byte[0]);
+          return;
+        }
+        if (info.length >= 4) {
+          int done = info.length >= 6 ? Integer.parseInt(info[4]) : 0;
+          int total = info.length >= 6 ? Integer.parseInt(info[5]) : 0;
+          listener.progress(
+              info[0],
+              Long.parseLong(info[1]),
+              Long.parseLong(info[2]),
+              Integer.parseInt(info[3]),
+              done,
+              total);
+        }
       }
     }
     switch (a[0]) {
@@ -261,7 +387,6 @@ public final class Server implements Closeable {
         if (!f.createNewFile()) throw new IOException("File already exists.");
         break;
       case "read": {
-        // Stream directly from a cached RandomAccessFile with a reused buffer.
         RandomAccessFile file = state.file(f, "r");
         file.seek(pos);
         out.writeInt(count);
@@ -278,7 +403,6 @@ public final class Server implements Closeable {
       case "write": {
         if (!f.isFile() || !f.getName().matches("Ferry-[A-Fa-f0-9-]+[.]part"))
           throw new IOException("Missing temporary file.");
-        // Stream socket bytes straight into the cached RandomAccessFile with zero 8 MiB allocation.
         RandomAccessFile file = state.file(f, "rw");
         file.seek(pos);
         int remaining = count;
@@ -304,6 +428,8 @@ public final class Server implements Closeable {
       case "move": {
         state.closeIfMatches(f);
         File dest = resolve(a[3]);
+        if (isProtectedControlPath(dest))
+          throw new IOException("Protected system or session file.");
         if (!f.getParentFile().equals(dest.getParentFile()) || dest.exists())
           throw new IOException("Destination already exists.");
         Files.move(f.toPath(), dest.toPath());

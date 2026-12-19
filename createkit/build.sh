@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 TARGET="${1:-all}"
-VERSION="${TWINPORT_VERSION:-1.3.3}"
+VERSION="${TWINPORT_VERSION:-1.4.0}"
 OUT="$ROOT/dist"
 
 usage() {

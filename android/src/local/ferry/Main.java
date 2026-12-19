@@ -34,6 +34,7 @@ public class Main extends Activity implements Server.Listener {
   static final int GREEN = 0xFF149E5A;
   static final int AMBER = 0xFFC47A00;
   static final int RED = 0xFFC6283B;
+  static final long WIFILOCK_IDLE_MS = 20_000L;
 
   volatile String fingerprint;
   volatile Server server;
@@ -41,12 +42,13 @@ public class Main extends Activity implements Server.Listener {
   volatile int generation;
   WifiManager.WifiLock wifiLock;
 
-  TextView badgeText, status, details, ipChip, links, usbStat, wifiStat;
+  TextView status, details, ipChip, links, usbStat, wifiStat, usbChip, wifiChip, badgeText;
   View badgeDot, linkCard, usbBar, wifiBar;
-  LinearLayout badgeWrap, records;
-  Button toggle, clear, more;
+  LinearLayout badgeWrap, chipRow, records, trustedList, trustedCard;
+  Button toggle, clear, more, revokeAll;
   String version;
   JSONArray entries;
+  JSONArray trustedHosts;
   boolean expanded;
 
   int dp(int n) {
@@ -95,9 +97,27 @@ public class Main extends Activity implements Server.Listener {
     b.setMinWidth(0);
     b.setMinimumWidth(0);
     b.setPadding(dp(10), dp(6), dp(10), dp(6));
-    b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x180B5BF0), rounded(Color.TRANSPARENT, 10, 0, 0), rounded(Color.WHITE, 10, 0, 0)));
+    b.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(0x180B5BF0),
+            rounded(Color.TRANSPARENT, 10, 0, 0),
+            rounded(Color.WHITE, 10, 0, 0)));
     parent.addView(b);
     return b;
+  }
+
+  TextView linkChip(LinearLayout parent, String label, int color, int bg) {
+    TextView chip = new TextView(this);
+    chip.setText(label);
+    chip.setTextSize(11);
+    chip.setTextColor(color);
+    chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+    chip.setPadding(dp(10), dp(4), dp(10), dp(4));
+    chip.setBackground(rounded(bg, 99, 0, 0));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+    lp.rightMargin = dp(6);
+    parent.addView(chip, lp);
+    return chip;
   }
 
   void setBadge(String label, int dotColor, int bgColor, int textColor) {
@@ -107,14 +127,27 @@ public class Main extends Activity implements Server.Listener {
     badgeText.setTextColor(textColor);
   }
 
+  void setLinkChips(boolean hasUSB, boolean hasWiFi) {
+    if (!hasUSB && !hasWiFi) {
+      chipRow.setVisibility(View.GONE);
+      badgeWrap.setVisibility(View.VISIBLE);
+      return;
+    }
+    badgeWrap.setVisibility(View.GONE);
+    chipRow.setVisibility(View.VISIBLE);
+    usbChip.setVisibility(hasUSB ? View.VISIBLE : View.GONE);
+    wifiChip.setVisibility(hasWiFi ? View.VISIBLE : View.GONE);
+  }
+
   void stylePrimaryButton(boolean active) {
     if (active) {
       GradientDrawable bg = rounded(0xFFFDECEF, 15, 0xFFF4CBD2, Math.max(1, dp(1)));
       toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22C6283B), bg, null));
       toggle.setTextColor(RED);
     } else {
-      GradientDrawable bg = new GradientDrawable(
-          GradientDrawable.Orientation.TL_BR, new int[] {0xFF0B5BF0, 0xFF149EF5});
+      GradientDrawable bg =
+          new GradientDrawable(
+              GradientDrawable.Orientation.TL_BR, new int[] {0xFF0B5BF0, 0xFF149EF5});
       bg.setCornerRadius(dp(15));
       toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), bg, null));
       toggle.setTextColor(Color.WHITE);
@@ -128,6 +161,8 @@ public class Main extends Activity implements Server.Listener {
     } catch (android.content.pm.PackageManager.NameNotFoundException e) {
       throw new IllegalStateException(e);
     }
+
+    loadTrusted();
 
     ScrollView scroll = new ScrollView(this);
     scroll.setBackgroundColor(BG);
@@ -208,6 +243,14 @@ public class Main extends Activity implements Server.Listener {
     badgeText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     badgeWrap.addView(badgeText);
     panel.addView(badgeWrap, new LinearLayout.LayoutParams(-2, -2));
+
+    chipRow = new LinearLayout(this);
+    chipRow.setOrientation(LinearLayout.HORIZONTAL);
+    chipRow.setGravity(Gravity.CENTER_VERTICAL);
+    panel.addView(chipRow, new LinearLayout.LayoutParams(-2, -2));
+    usbChip = linkChip(chipRow, "●  USB", BLUE, 0xFFEAF2FF);
+    wifiChip = linkChip(chipRow, "●  Wi-Fi", 0xFF0A8BB8, 0xFFE6F7FC);
+    chipRow.setVisibility(View.GONE);
 
     status = text(panel, "", 24, INK, true);
     LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-1, -2);
@@ -304,12 +347,42 @@ public class Main extends Activity implements Server.Listener {
     TextView footnote =
         text(
             root,
-            "USB File transfer pairs automatically. Only connect your own Mac — sharing grants access to read, change, and delete files.",
+            "Trusted Macs connect silently without prompts. Untrusted devices always require your approval before seeing or sending files.",
             12,
             SUBTLE,
             false);
     footnote.setLineSpacing(dp(2), 1f);
     footnote.setPadding(dp(6), dp(12), dp(6), 0);
+
+    // Trusted Macs card
+    trustedCard = card(root, 16);
+    LinearLayout trustHeader = new LinearLayout(this);
+    trustHeader.setGravity(Gravity.CENTER_VERTICAL);
+    trustedCard.addView(trustHeader, new LinearLayout.LayoutParams(-1, -2));
+    text(trustHeader, "Trusted Macs", 17, INK, true)
+        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    revokeAll = ghostButton(trustHeader, "Revoke all", RED);
+    revokeAll.setOnClickListener(
+        v ->
+            new AlertDialog.Builder(this)
+                .setTitle("Revoke all trusted Macs?")
+                .setMessage("Every Mac will need your approval again over Wi-Fi.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(
+                    "Revoke all",
+                    (d, w) -> {
+                      trustedHosts = new JSONArray();
+                      saveTrusted();
+                      showTrusted();
+                      if (server != null) server.authorized = null;
+                    })
+                .show());
+    trustedList = new LinearLayout(this);
+    trustedList.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(-1, -2);
+    tlLp.topMargin = dp(6);
+    trustedCard.addView(trustedList, tlLp);
+    showTrusted();
 
     // Transfer history card
     LinearLayout history = card(root, 16);
@@ -317,7 +390,7 @@ public class Main extends Activity implements Server.Listener {
     histHeader.setGravity(Gravity.CENTER_VERTICAL);
     history.addView(histHeader, new LinearLayout.LayoutParams(-1, -2));
     text(histHeader, "Recent transfers", 17, INK, true)
-        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     clear = ghostButton(histHeader, "Clear", SUBTLE);
     clear.setOnClickListener(
         v ->
@@ -365,6 +438,127 @@ public class Main extends Activity implements Server.Listener {
     updLp.gravity = Gravity.CENTER_HORIZONTAL;
     updates.setLayoutParams(updLp);
     updates.setOnClickListener(v -> checkUpdates(updates));
+  }
+
+  // Persistent trusted hosts store (SHA-256 token hashes ONLY — never raw tokens).
+  synchronized void loadTrusted() {
+    try {
+      trustedHosts =
+          new JSONArray(getSharedPreferences("trusted_hosts", 0).getString("hosts", "[]"));
+    } catch (JSONException e) {
+      trustedHosts = new JSONArray();
+    }
+  }
+
+  synchronized void saveTrusted() {
+    getSharedPreferences("trusted_hosts", 0)
+        .edit()
+        .putString("hosts", trustedHosts.toString())
+        .apply();
+  }
+
+  synchronized void trustToken(String token, String hostName) {
+    try {
+      String hash = Server.hashToken(token);
+      if (isTrusted(hash)) return;
+      JSONObject obj = new JSONObject();
+      obj.put("hash", hash);
+      obj.put("name", Server.sanitizeHost(hostName));
+      obj.put("added", System.currentTimeMillis());
+      trustedHosts.put(obj);
+      saveTrusted();
+      runOnUiThread(this::showTrusted);
+    } catch (Exception ignored) {
+    }
+  }
+
+  public synchronized boolean isTrusted(String tokenHash) {
+    byte[] candidate = Server.utf(tokenHash.toLowerCase(Locale.US));
+    for (int i = 0; i < trustedHosts.length(); i++) {
+      JSONObject item = trustedHosts.optJSONObject(i);
+      if (item == null) continue;
+      String stored = item.optString("hash", "").toLowerCase(Locale.US);
+      if (stored.length() == 64 && MessageDigest.isEqual(Server.utf(stored), candidate)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void showTrusted() {
+    trustedList.removeAllViews();
+    int count = trustedHosts.length();
+    revokeAll.setVisibility(count >= 2 ? View.VISIBLE : View.GONE);
+    if (count == 0) {
+      TextView empty =
+          text(
+              trustedList,
+              "No trusted Macs yet. Choose “Trust this Mac” when connecting over Wi-Fi for instant, prompt-free transfers.",
+              13,
+              SUBTLE,
+              false);
+      empty.setPadding(0, dp(6), 0, dp(2));
+      empty.setLineSpacing(dp(2), 1f);
+      return;
+    }
+    for (int i = 0; i < count; i++) {
+      JSONObject item = trustedHosts.optJSONObject(i);
+      if (item == null) continue;
+      final int idx = i;
+      LinearLayout row = new LinearLayout(this);
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      row.setPadding(0, dp(8), 0, dp(8));
+      trustedList.addView(row);
+      TextView name = text(row, item.optString("name", "Mac"), 14, INK, true);
+      name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+      name.setSingleLine();
+      name.setEllipsize(TextUtils.TruncateAt.END);
+      Button remove = ghostButton(row, "Remove", RED);
+      remove.setOnClickListener(
+          v -> {
+            synchronized (this) {
+              trustedHosts.remove(idx);
+              saveTrusted();
+            }
+            if (server != null) server.authorized = null;
+            showTrusted();
+          });
+      if (i < count - 1) {
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFFEEF2F8);
+        trustedList.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+      }
+    }
+  }
+
+  // Dynamic battery-saving WifiLock: acquire on activity, release after 20 s idle.
+  private final Runnable releaseWifiLock =
+      () -> {
+        try {
+          if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        } catch (Exception ignored) {
+        }
+      };
+
+  public void onActivity() {
+    runOnUiThread(
+        () -> {
+          if (server == null) return;
+          links.removeCallbacks(releaseWifiLock);
+          try {
+            if (wifiLock == null) {
+              WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+              if (wm != null) {
+                wifiLock =
+                    wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Twinport:Transfer");
+                wifiLock.setReferenceCounted(false);
+              }
+            }
+            if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+          } catch (Exception ignored) {
+          }
+          links.postDelayed(releaseWifiLock, WIFILOCK_IDLE_MS);
+        });
   }
 
   void checkUpdates(Button button) {
@@ -433,8 +627,7 @@ public class Main extends Activity implements Server.Listener {
     more.setVisibility(count > 5 ? View.VISIBLE : View.GONE);
     more.setText(expanded ? "Show less" : "Show all (" + count + ")");
     if (count == 0) {
-      TextView empty =
-          text(records, "Completed transfers will appear here.", 14, SUBTLE, false);
+      TextView empty = text(records, "Completed transfers will appear here.", 14, SUBTLE, false);
       empty.setPadding(0, dp(10), 0, dp(4));
       return;
     }
@@ -498,6 +691,7 @@ public class Main extends Activity implements Server.Listener {
   void idle() {
     linkCard.setVisibility(View.GONE);
     ipChip.setVisibility(View.GONE);
+    setLinkChips(false, false);
     boolean ready = Environment.isExternalStorageManager();
     toggle.setEnabled(true);
     stylePrimaryButton(false);
@@ -506,7 +700,7 @@ public class Main extends Activity implements Server.Listener {
       setBadge("OFFLINE", SUBTLE, 0xFFECF0F6, MUTED);
       status.setText("Sharing is off");
       details.setText(
-          "Connect both devices to the same Wi-Fi, then start sharing. Plug in a USB data cable to transfer over both links at once.");
+          "Turn sharing on to receive files from trusted Macs over Wi-Fi. Plug in a USB data cable anytime to combine both links.");
     } else {
       setBadge("PERMISSION NEEDED", AMBER, 0xFFFFF4E2, AMBER);
       status.setText("File access required");
@@ -532,6 +726,7 @@ public class Main extends Activity implements Server.Listener {
   void start() {
     int gen = ++generation;
     toggle.setEnabled(false);
+    setLinkChips(false, false);
     setBadge("STARTING", BLUE, 0xFFEAF2FF, BLUE);
     status.setText("Starting…");
     new Thread(
@@ -585,19 +780,6 @@ public class Main extends Activity implements Server.Listener {
                       }
                       marker = f;
                       server = s;
-                      try {
-                        WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
-                        if (wm != null) {
-                          if (wifiLock == null) {
-                            wifiLock =
-                                wm.createWifiLock(
-                                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Twinport:Transfer");
-                            wifiLock.setReferenceCounted(false);
-                          }
-                          if (!wifiLock.isHeld()) wifiLock.acquire();
-                        }
-                      } catch (Exception ignored) {
-                      }
                       linkCard.setVisibility(View.VISIBLE);
                       ipChip.setVisibility(View.VISIBLE);
                       ipChip.setText("Wi-Fi  ·  " + ip.getHostAddress());
@@ -606,12 +788,12 @@ public class Main extends Activity implements Server.Listener {
                       stylePrimaryButton(true);
                       toggle.setText("Stop sharing");
                       setBadge("READY", GREEN, 0xFFE8F7EF, GREEN);
-                      status.setText("Ready to pair");
+                      status.setText("Ready to receive");
                       details.setText(
-                          "USB pairs automatically in File transfer mode. For Wi-Fi only, enter the address below on your Mac and compare the 4 digits.");
+                          "Trusted Macs connect automatically. New devices must match the 4-digit code before sending anything.");
                       links.setText("Waiting for Mac");
                       usbStat.setText("USB  —");
-                      wifiStat.setText("Wi-Fi  ready");
+                      wifiStat.setText("Wi-Fi  idle");
                       updateSplitBar(0, 1);
                     });
                 s.serve();
@@ -632,16 +814,21 @@ public class Main extends Activity implements Server.Listener {
     runOnUiThread(
         () -> {
           if (server != null) {
-            setBadge("USB + WI-FI", BLUE, 0xFFEAF2FF, BLUE);
+            setLinkChips(true, true);
             status.setText("Paired over USB");
           }
         });
   }
 
   public boolean approve(String token) throws Exception {
+    return approveHost(token, "Mac");
+  }
+
+  public boolean approveHost(String token, String hostName) throws Exception {
     CountDownLatch wait = new CountDownLatch(1);
     boolean[] ok = {false};
     String check = Server.approvalCode(fingerprint, token);
+    String displayHost = Server.sanitizeHost(hostName);
     int gen = generation;
     runOnUiThread(
         () -> {
@@ -651,18 +838,28 @@ public class Main extends Activity implements Server.Listener {
           }
           AlertDialog dialog =
               new AlertDialog.Builder(this)
-                  .setTitle("Allow this Mac?")
+                  .setTitle("Allow " + displayHost + "?")
                   .setMessage(
-                      "Only allow if Twinport on your Mac shows "
+                      "Verify that "
+                          + displayHost
+                          + " shows code "
                           + check
-                          + ". This grants access to shared files.")
+                          + ".\n\nTrusted Macs can connect and transfer files without asking again.")
                   .setNegativeButton("Deny", null)
-                  .setPositiveButton(
-                      "Allow",
+                  .setNeutralButton(
+                      "Allow once",
                       (d, i) -> {
                         ok[0] = true;
-                        setBadge("CONNECTED", GREEN, 0xFFE8F7EF, GREEN);
-                        status.setText("Sharing with your Mac");
+                        setLinkChips(false, true);
+                        status.setText("Connected to " + displayHost);
+                      })
+                  .setPositiveButton(
+                      "Trust this Mac",
+                      (d, i) -> {
+                        trustToken(token, displayHost);
+                        ok[0] = true;
+                        setLinkChips(false, true);
+                        status.setText("Connected to " + displayHost);
                       })
                   .create();
           dialog.setOnDismissListener(d -> wait.countDown());
@@ -675,10 +872,11 @@ public class Main extends Activity implements Server.Listener {
   private final Runnable stale =
       () -> {
         if (server != null) {
+          setLinkChips(false, false);
           setBadge("READY", GREEN, 0xFFE8F7EF, GREEN);
           links.setText("Waiting for Mac");
           usbStat.setText("USB  —");
-          wifiStat.setText("Wi-Fi  ready");
+          wifiStat.setText("Wi-Fi  idle");
           updateSplitBar(0, 1);
         }
       };
@@ -707,18 +905,15 @@ public class Main extends Activity implements Server.Listener {
           links.removeCallbacks(stale);
           links.postDelayed(stale, phase.equals("verify") ? 180000 : 20000);
           boolean both = usb > 0 && wifi > 0;
+          boolean hasUSB = available == 2 || usb > 0;
+          setLinkChips(hasUSB, true);
           String mode = both ? "USB + Wi-Fi" : usb > 0 ? "USB" : "Wi-Fi";
-          if (available == 2 || both) {
-            setBadge("USB + WI-FI  ·  2 LINKS", BLUE, 0xFFEAF2FF, BLUE);
-          } else {
-            setBadge("WI-FI  ·  CONNECTED", GREEN, 0xFFE8F7EF, GREEN);
-          }
           if (phase.equals("ready")) {
-            links.setText(available == 2 ? "USB + Wi-Fi  ·  2 connected" : "Wi-Fi  ·  Connected");
+            links.setText(hasUSB ? "USB + Wi-Fi connected" : "Wi-Fi connected");
             if (usb + wifi == 0) {
-              usbStat.setText(available == 2 ? "USB  ready" : "USB  —");
+              usbStat.setText(hasUSB ? "USB  ready" : "USB  —");
               wifiStat.setText("Wi-Fi  ready");
-              updateSplitBar(available == 2 ? 1 : 0, 1);
+              updateSplitBar(hasUSB ? 1 : 0, 1);
             }
           } else {
             String action =
@@ -727,8 +922,7 @@ public class Main extends Activity implements Server.Listener {
                     : phase.equals("done")
                         ? "Verified"
                         : phase.equals("send") ? "Receiving" : "Sending";
-            String chunkSuffix = chunksTotal > 1 ? "  ·  " + chunksDone + "/" + chunksTotal + " chunks" : "";
-            links.setText(action + "  ·  " + (usb + wifi == 0 ? "Starting" : mode) + chunkSuffix);
+            links.setText(action + "  ·  " + (usb + wifi == 0 ? "Starting" : mode));
           }
           if (usb + wifi > 0) {
             usbStat.setText("USB  " + amount(usb));
@@ -745,6 +939,7 @@ public class Main extends Activity implements Server.Listener {
   void stop() {
     generation++;
     links.removeCallbacks(stale);
+    links.removeCallbacks(releaseWifiLock);
     Server old = server;
     server = null;
     if (old != null) new Thread(old::close).start();

@@ -56,14 +56,7 @@ struct Home: View {
           .resizable().interpolation(.high).frame(width: 32, height: 32)
         Text("Twinport").font(.system(size: 20, weight: .bold, design: .rounded))
         Divider().frame(height: 18).padding(.horizontal, 2)
-        HStack(spacing: 7) {
-          Circle().fill(model.online ? Color.green : Color.secondary).frame(width: 7, height: 7)
-          Text(
-            model.online
-              ? (model.connection == "USB + Wi-Fi" ? "USB + Wi-Fi · 2 connected" : model.connection)
-              : "Offline"
-          ).font(.system(size: 12, weight: .medium))
-        }.foregroundStyle(.secondary)
+        ConnectionBadge(online: model.online, connection: model.connection)
         Spacer()
         HStack(spacing: 7) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -343,40 +336,131 @@ struct Arrow: View {
 
   }
 }
+struct ConnectionBadge: View {
+  let online: Bool
+  let connection: String
+  private let usbColor = Color(red: 0.043, green: 0.357, blue: 0.941)
+  private let wifiColor = Color(red: 0.055, green: 0.682, blue: 0.882)
+  var body: some View {
+    if !online {
+      HStack(spacing: 6) {
+        Circle().fill(Color.secondary.opacity(0.65)).frame(width: 6.5, height: 6.5)
+        Text("Offline").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+      }
+      .padding(.horizontal, 10).frame(height: 25)
+      .background(Color.primary.opacity(0.05), in: Capsule())
+    } else {
+      let hasUSB = connection.contains("USB")
+      let hasWiFi = connection.contains("Wi-Fi")
+      HStack(spacing: 5) {
+        if hasUSB {
+          chip("cable.connector", "USB", usbColor)
+        }
+        if hasUSB && hasWiFi {
+          Image(systemName: "plus").font(.system(size: 8.5, weight: .bold))
+            .foregroundStyle(.secondary.opacity(0.75))
+        }
+        if hasWiFi {
+          chip("wifi", "Wi-Fi", wifiColor)
+        }
+      }
+      .padding(.horizontal, 6).padding(.vertical, 3)
+      .background(
+        (hasUSB && hasWiFi ? usbColor : (hasWiFi ? wifiColor : usbColor)).opacity(0.07),
+        in: Capsule()
+      )
+      .overlay(
+        Capsule().strokeBorder(
+          (hasUSB && hasWiFi ? usbColor : (hasWiFi ? wifiColor : usbColor)).opacity(0.18),
+          lineWidth: 0.75)
+      )
+    }
+  }
+  private func chip(_ symbol: String, _ label: String, _ tint: Color) -> some View {
+    HStack(spacing: 4) {
+      Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+      Text(label).font(.system(size: 11, weight: .semibold))
+    }
+    .foregroundStyle(tint)
+    .padding(.horizontal, 7).frame(height: 19)
+    .background(tint.opacity(0.13), in: Capsule())
+  }
+}
+
+struct SegmentGrid: View {
+  let segments: [UInt8]
+  let paused: Bool
+  private let usbColor = Color(red: 0.043, green: 0.357, blue: 0.941)
+  private let wifiColor = Color(red: 0.078, green: 0.718, blue: 0.910)
+  var body: some View {
+    HStack(spacing: 2.5) {
+      ForEach(0..<segments.count, id: \.self) { index in
+        let state = segments[index]
+        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+          .fill(color(for: state))
+          .frame(maxWidth: .infinity)
+          .frame(height: 10)
+      }
+    }
+    .accessibilityLabel("Transfer segments")
+  }
+  private func color(for state: UInt8) -> Color {
+    switch state {
+    case SegmentState.usb.rawValue:
+      return paused ? Color.orange.opacity(0.85) : usbColor
+    case SegmentState.wifi.rawValue:
+      return paused ? Color.orange.opacity(0.55) : wifiColor
+    case SegmentState.active.rawValue:
+      return paused ? Color.orange.opacity(0.35) : usbColor.opacity(0.38)
+    default:
+      return Color.primary.opacity(0.085)
+    }
+  }
+}
+
 struct TransferBar: View {
   @Environment(\.accessibilityReduceMotion) var reduced
   @ObservedObject var display: TransferDisplay
   @ObservedObject var model: Browser
+  private let usbColor = Color(red: 0.043, green: 0.357, blue: 0.941)
+  private let wifiColor = Color(red: 0.078, green: 0.718, blue: 0.910)
   var body: some View {
     let p = display.progress
     HStack(spacing: 16) {
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: 7) {
         HStack(spacing: 10) {
           Text(
             model.stopping
               ? "Stopping…" : model.paused ? "Paused" : p.name.isEmpty ? "Preparing…" : p.name
           )
-          .fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+          .fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
           Spacer()
-          if p.copied > 0 { Text("\(p.copied) copied") }
-          if p.skipped > 0 { Text("\(p.skipped) skipped") }
-          if p.rate > 0 && !model.paused && !p.verifying { Text(String(format: "%.1f MB/s", p.rate)) }
+          if p.copied > 0 { Text("\(p.copied) done").foregroundStyle(.secondary) }
+          if p.skipped > 0 { Text("\(p.skipped) skipped").foregroundStyle(.secondary) }
+          if p.rate > 0 && !model.paused && !p.verifying {
+            Text(String(format: "%.1f MB/s", p.rate)).fontWeight(.semibold)
+          }
+          if !p.etaText.isEmpty && !model.paused {
+            Text(p.etaText).foregroundStyle(p.verifying ? usbColor : .secondary)
+          }
           if !p.name.isEmpty {
-            Text(p.fraction, format: .percent.precision(.fractionLength(0))).fontWeight(.medium)
+            Text(p.fraction, format: .percent.precision(.fractionLength(0)))
+              .fontWeight(.semibold).foregroundStyle(model.paused ? .orange : .primary)
+              .frame(minWidth: 34, alignment: .trailing)
           }
         }.font(.callout).monospacedDigit()
-        ProgressView(value: p.fraction).progressViewStyle(.linear).controlSize(.small)
-          .tint(model.paused ? .orange : .blue).accessibilityLabel("Current file").animation(
-            reduced ? nil : .linear(duration: 0.13), value: p.fraction)
-        HStack(spacing: 10) {
-          if !p.pathSummary.isEmpty {
-            Text(p.pathSummary)
-              .foregroundStyle(
-                p.usbBytes > 0 && p.wifiBytes > 0 ? Color.accentColor : Color.secondary)
+        SegmentGrid(segments: p.segments, paused: model.paused)
+          .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.segments)
+        HStack(spacing: 12) {
+          if p.usbBytes > 0 {
+            legend(usbColor, "USB", formatBytes(p.usbBytes))
+          }
+          if p.wifiBytes > 0 {
+            legend(wifiColor, "Wi-Fi", formatBytes(p.wifiBytes))
           }
           Spacer()
-          if !p.timingSummary.isEmpty {
-            Text(p.timingSummary).foregroundStyle(.secondary)
+          if !p.sizeSummary.isEmpty {
+            Text(p.sizeSummary).foregroundStyle(.secondary)
           }
         }.font(.system(size: 11, weight: .medium)).monospacedDigit()
       }
@@ -406,9 +490,16 @@ struct TransferBar: View {
           }.buttonBorderShape(.circle).accessibilityLabel("Stop transfer").help("Stop (⌘.)")
         }.buttonStyle(FerryButton(glass: false)).disabled(model.stopping)
       }.fixedSize()
-    }.foregroundStyle(Color(nsColor: .labelColor)).padding(.horizontal, 14).padding(.vertical, 9)
+    }.foregroundStyle(Color(nsColor: .labelColor)).padding(.horizontal, 14).padding(.vertical, 10)
       .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
       .glassEffect(in: .rect(cornerRadius: 16))
       .animation(reduced ? nil : .snappy(duration: 0.22), value: model.paused)
+  }
+  private func legend(_ dot: Color, _ label: String, _ amount: String) -> some View {
+    HStack(spacing: 5) {
+      RoundedRectangle(cornerRadius: 2, style: .continuous).fill(dot).frame(width: 8, height: 8)
+      Text(label).foregroundStyle(.secondary)
+      Text(amount).foregroundStyle(.primary)
+    }
   }
 }

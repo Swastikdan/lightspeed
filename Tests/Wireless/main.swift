@@ -106,12 +106,20 @@ func run() throws {
     try wire.call("list", "../")
     fatalError("Traversal accepted")
   } catch {}
+  do {
+    try wire.call("create", "Download/Ferry-Link-fake.txt")
+    fatalError("Protected session marker accepted")
+  } catch {}
+  do {
+    try wire.call("mkdir", "Android/data/test")
+    fatalError("Protected Android/data path accepted")
+  } catch {}
   let mismatch = Wire("127.0.0.1", String(repeating: "0", count: 64), token)
   do {
     _ = try mismatch.start()
     fatalError("Bad pin accepted")
   } catch {}
-  print("PASS path traversal and wrong certificate rejection")
+  print("PASS path traversal, protected control paths, and wrong certificate rejection")
 }
 do { try run() } catch {
   print(error)
