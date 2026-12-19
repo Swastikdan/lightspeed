@@ -17,7 +17,7 @@ if [ -n "${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-}}" ] || [ -n "${LIGHTSPEED_BU
   [ -n "$vname" ] && version_args+=(--version-name "$vname")
   [ -n "$vcode" ] && version_args+=(--version-code "$vcode")
 fi
-aapt2 link "$tmp/res.zip" -I "$jar" --manifest AndroidManifest.xml "${version_args[@]}" --java "$tmp/gen" -o "$tmp/app.apk"
+aapt2 link "$tmp/res.zip" -I "$jar" --manifest AndroidManifest.xml ${version_args[@]+"${version_args[@]}"} --java "$tmp/gen" -o "$tmp/app.apk"
 javac -source 11 -target 11 -classpath "$jar" -d "$tmp/classes" src/local/ferry/*.java "$tmp"/gen/local/ferry/*.java
 d8 --min-api 30 --lib "$jar" --output "$tmp" "$tmp"/classes/local/ferry/*.class
 (cd "$tmp"; zip -q app.apk classes.dex)
