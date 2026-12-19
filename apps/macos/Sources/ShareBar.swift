@@ -81,24 +81,30 @@ final class StatusDropTarget: NSView {
 
 final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   weak var model: Browser?
+  var openMainWindow: (() -> Void)?
   private var statusItem: NSStatusItem?
   private var notch: NotchDropController?
+  private var backgroundActivity: NSObjectProtocol?
   private var menu = NSMenu()
   private var pendingURLs = [URL]()
   private var cancellables = Set<AnyCancellable>()
 
   func attach(_ browser: Browser) {
+    let isNewModel = self.model !== browser
     self.model = browser
+    browser.onOpenWindow = { [weak self] in self?.openApp() }
     notch?.model = browser
-    cancellables.removeAll()
-    // Live transfer percentage right beside the Lightspeed icon in the menu bar.
-    browser.$copying
-      .combineLatest(browser.display.$progress, browser.$paused)
-      .receive(on: DispatchQueue.main)
-      .sink { [weak self] copying, progress, paused in
-        self?.updateStatusBadge(copying: copying, progress: progress, paused: paused)
-      }
-      .store(in: &cancellables)
+    if isNewModel {
+      cancellables.removeAll()
+      // Live transfer percentage right beside the Lightspeed icon in the menu bar.
+      browser.$copying
+        .combineLatest(browser.display.$progress, browser.$paused)
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] copying, progress, paused in
+          self?.updateStatusBadge(copying: copying, progress: progress, paused: paused)
+        }
+        .store(in: &cancellables)
+    }
     if !pendingURLs.isEmpty {
       let queued = pendingURLs
       pendingURLs.removeAll()
@@ -129,11 +135,33 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.servicesProvider = self
     NSUpdateDynamicServices()
+    backgroundActivity = ProcessInfo.processInfo.beginActivity(
+      options: .userInitiatedAllowingIdleSystemSleep,
+      reason: "Keep notch drop target and background sharing responsive")
     setupStatusItem()
     let controller = NotchDropController()
     controller.model = model
     controller.start()
     notch = controller
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    if let activity = backgroundActivity {
+      ProcessInfo.processInfo.endActivity(activity)
+      backgroundActivity = nil
+    }
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    false
+  }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    if !flag {
+      openApp()
+    }
+    return true
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
@@ -278,9 +306,28 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  @objc private func openApp() {
+  @objc func openApp() {
     NSApp.activate(ignoringOtherApps: true)
-    for window in NSApp.windows where window.canBecomeMain {
+    if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+      if window.isMiniaturized { window.deminiaturize(nil) }
+      if window.isVisible {
+        window.makeKeyAndOrderFront(nil)
+        return
+      }
+    }
+    if let openMainWindow {
+      openMainWindow()
+      DispatchQueue.main.async {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+          if window.isMiniaturized { window.deminiaturize(nil) }
+          window.makeKeyAndOrderFront(nil)
+        }
+      }
+      return
+    }
+    for window in NSApp.windows where window.canBecomeMain && !(window is NSPanel) {
+      if window.isMiniaturized { window.deminiaturize(nil) }
       window.makeKeyAndOrderFront(nil)
     }
   }

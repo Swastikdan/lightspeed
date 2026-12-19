@@ -85,6 +85,7 @@ final class Browser: ObservableObject {
       self.error = error.localizedDescription
     }
   }
+  var onOpenWindow: (() -> Void)?
   private var pendingSharePin: String?
   @Published var pendingShareURLs = [URL]()
   @Published var showDevicePicker = false
@@ -148,7 +149,11 @@ final class Browser: ObservableObject {
     pendingSharePin = nil
     let valid = urls.filter { $0.isFileURL }
     guard !valid.isEmpty else { return }
-    NSApp.activate(ignoringOtherApps: true)
+    if let onOpenWindow {
+      onOpenWindow()
+    } else {
+      NSApp.activate(ignoringOtherApps: true)
+    }
     var targets = [TargetDevice]()
     var currentPin: String? = nil
     let activeName = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -170,9 +175,9 @@ final class Browser: ObservableObject {
     }
     targets = Self.dedupeDevices(targets)
     if targets.isEmpty {
-      pendingShareURLs.removeAll()
-      message =
-        "Connect your phone and retry to send \(valid.count) \(valid.count == 1 ? "item" : "items")."
+      pendingShareURLs = valid
+      let label = valid.count == 1 ? "item" : "items"
+      message = "Waiting for your phone to connect to send \(valid.count) \(label)…"
       return
     }
     if targets.count == 1 {
@@ -182,6 +187,20 @@ final class Browser: ObservableObject {
     pendingShareURLs = valid
     availableTargets = targets
     showDevicePicker = true
+  }
+  private func flushPendingShareIfReady(connectedPin: String?, clearMismatch: Bool = false) {
+    guard !pendingShareURLs.isEmpty, !showDevicePicker else { return }
+    guard pendingSharePin == nil || pendingSharePin == connectedPin else {
+      if clearMismatch {
+        pendingShareURLs.removeAll()
+        pendingSharePin = nil
+      }
+      return
+    }
+    let queued = pendingShareURLs
+    pendingShareURLs.removeAll()
+    pendingSharePin = nil
+    sendToDownloads(queued)
   }
   func confirmShare(to device: TargetDevice, urls override: [URL]? = nil) {
     let urls = override ?? pendingShareURLs
@@ -269,7 +288,7 @@ final class Browser: ObservableObject {
         self.checkingUpdate = false
         switch result {
         case .success(let update?):
-          if !self.busy && !self.copying && self.editing == nil {
+          if !self.busy && !self.copying && self.editing == nil && self.pendingShareURLs.isEmpty {
             self.downloadUpdate(update)
           } else {
             self.updateStatus = .available(update)
@@ -377,9 +396,17 @@ final class Browser: ObservableObject {
     }
     return bytes.map { String(format: "%02x", $0) }.joined()
   }
-  private func approvePairing(_ link: Wireless) throws {
+  static func requiresInteractiveApproval(trusted: Bool, savedMatches: Bool) -> Bool {
+    !(trusted && savedMatches)
+  }
+  private func approvePairing(_ link: Wireless, interactive: Bool) throws {
     let wire = link.wire
-    if link.trusted && Self.savedToken(wire.pin) == wire.token { return }
+    if !Self.requiresInteractiveApproval(
+      trusted: link.trusted, savedMatches: Self.savedToken(wire.pin) == wire.token)
+    {
+      return
+    }
+    guard interactive else { throw Failure("Trust required.") }
     let accepted = DispatchQueue.main.sync {
       let alert = NSAlert()
       alert.messageText = "Connect to this phone?"
@@ -411,7 +438,7 @@ final class Browser: ObservableObject {
     cableSuppressed = false
     UserDefaults.standard.set(false, forKey: "cablePaused")
     nextCable = .distantPast
-    tryCable()
+    tryCable(interactive: true)
   }
   private var nextCable = Date.distantPast
   @Published var confirmation = ""
@@ -463,7 +490,7 @@ final class Browser: ObservableObject {
         }
         let link = Wireless(Wire(ip, pin, auth))
         let name = try link.connect()
-        try attach(link, name: name, cable: false)
+        try attach(link, name: name, cable: false, interactive: true)
       } catch {
         DispatchQueue.main.async {
           self.connecting = false
@@ -471,12 +498,13 @@ final class Browser: ObservableObject {
           self.pendingShareURLs.removeAll()
           self.pendingSharePin = nil
           self.setupMessage = error.localizedDescription
+          if !self.showWiFi { self.message = error.localizedDescription }
         }
       }
     }
   }
-  private func attach(_ link: Wireless, name: String, cable: Bool) throws {
-    try approvePairing(link)
+  private func attach(_ link: Wireless, name: String, cable: Bool, interactive: Bool) throws {
+    try approvePairing(link, interactive: interactive)
     let files = try sorted(link.list(.max))
     phone.openWireless(link, name: name, keepUSB: cable)
     link.checkCable()
@@ -512,19 +540,14 @@ final class Browser: ObservableObject {
       if link.trusted {
         self.rememberDevice(name: name, ip: link.wire.ip, pin: link.wire.pin, mode: label)
       }
-      if !self.pendingShareURLs.isEmpty {
-        let queued = self.pendingShareURLs
-        self.pendingShareURLs.removeAll()
-        if self.pendingSharePin == link.wire.pin { self.sendToDownloads(queued) }
-        self.pendingSharePin = nil
-      }
+      self.flushPendingShareIfReady(connectedPin: link.wire.pin, clearMismatch: true)
       if self.testOnConnect {
         self.testOnConnect = false
         self.runLinkTest(log: true)
       }
     }
   }
-  private func tryCable() {
+  private func tryCable(interactive: Bool = false) {
     guard !polling, !connecting, !busy, !probing, online, !wireless, !cableSuppressed,
       !UserDefaults.standard.bool(forKey: "cablePaused"), Date() >= nextCable
     else { return }
@@ -544,26 +567,31 @@ final class Browser: ObservableObject {
         case .success(nil): self.cableStatus = ""; return
         case .success(let offer?): current = offer
         }
-        self.connecting = true
         guard let auth = try? Self.pairingToken(current.fingerprint) else {
-          self.connecting = false
           self.cableSuppressed = true
           self.cableStatus = "Could not create pairing credential."
           return
         }
         if Self.savedToken(current.fingerprint) == nil {
+          guard interactive else {
+            self.cableSuppressed = true
+            self.cableStatus = "Wi-Fi pairing available — open Connection to pair."
+            return
+          }
+          self.connecting = true
           self.showWiFi = true
           self.cableStatus =
             "Approve on Android only if this code matches: "
             + Wire.code(current.fingerprint, auth)
         } else {
+          self.connecting = true
           self.cableStatus =
             "Connecting over USB + Wi-Fi… Code " + Wire.code(current.fingerprint, auth)
         }
         self.queue.async {
           do {
             let (link, name) = try self.phone.pairCable(current, token: auth)
-            try self.attach(link, name: name, cable: true)
+            try self.attach(link, name: name, cable: true, interactive: interactive)
           } catch {
             DispatchQueue.main.async {
               self.connecting = false
@@ -701,8 +729,15 @@ final class Browser: ObservableObject {
           else { return }
           self.connecting = true
           self.queue.async {
-            do { try self.attach(link, name: name, cable: false) } catch {
-              DispatchQueue.main.async { self.connecting = false }
+            do {
+              try self.attach(link, name: name, cable: false, interactive: false)
+            } catch {
+              DispatchQueue.main.async {
+                self.connecting = false
+                if !link.trusted || Self.savedToken(link.wire.pin) != link.wire.token {
+                  defaults.set(false, forKey: "ferryAuto")
+                }
+              }
             }
           }
         }
@@ -879,6 +914,7 @@ final class Browser: ObservableObject {
           self.path = []
           if !keepMessage { self.message = "" }
           self.nextCable = .distantPast
+          self.flushPendingShareIfReady(connectedPin: nil)
           self.tryCable()
         }
       } catch {

@@ -5,8 +5,7 @@ import SwiftUI
   @StateObject private var model = Browser()
   var body: some Scene {
     Window("Lightspeed", id: "main") {
-      Home(model: model).frame(minWidth: 800, minHeight: 520)
-        .onAppear { delegate.attach(model) }
+      Home(model: model, delegate: delegate).frame(minWidth: 800, minHeight: 520)
     }.defaultSize(width: 1050, height: 680).windowStyle(.hiddenTitleBar)
       .commands {
         CommandGroup(after: .appInfo) {
@@ -47,9 +46,11 @@ import SwiftUI
 }
 struct Home: View {
   @ObservedObject var model: Browser
+  var delegate: MacAppDelegate
   @State var search = ""
   @Environment(\.accessibilityReduceMotion) var reduced
   @Environment(\.colorScheme) var scheme
+  @Environment(\.openWindow) private var openWindow
   let blue = Color(red: 0.012, green: 0.537, blue: 1)
   var body: some View {
     VStack(spacing: 0) {
@@ -236,6 +237,10 @@ struct Home: View {
         Button("OK") { model.error = nil }
       } message: {
         Text(model.error ?? "")
+      }
+      .onAppear {
+        delegate.openMainWindow = { openWindow(id: "main") }
+        delegate.attach(model)
       }
   }
   func pane(_ remote: Bool) -> some View {
