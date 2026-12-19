@@ -13,7 +13,8 @@
   <a href="https://github.com/Swastikdan/lightspeed/releases/latest"><strong>Download Latest Release</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-lightspeed">Why Lightspeed</a> ·
-  <a href="#cicd--releases">CI/CD &amp; Releases</a>
+  <a href="#cicd--releases">CI/CD &amp; Releases</a> ·
+  <a href="#contributing">Contributing</a>
 </p>
 
 ---
@@ -153,3 +154,12 @@ The static landing page lives in [`site/`](site/) and builds into `site/dist/` v
 - **Cloudflare Git integration:** Import `Swastikdan/lightspeed` → Build command `node site/build.mjs` → Assets directory `site/dist`.
 - **Manual Wrangler deploy:** `node site/build.mjs && npx wrangler deploy`.
 - GitHub Pages is currently **not enabled** on this repository; CI builds and uploads `lightspeed-site` as an artifact on every run.
+
+## Contributing
+
+Lightspeed is built for community contributions — everyone is welcome to help improve it!
+
+- **Found a bug or have an idea?** Open a [GitHub Issue](https://github.com/Swastikdan/lightspeed/issues) with steps to reproduce or details on what you'd like to see.
+- **Have a fix or feature?** Open a [Pull Request](https://github.com/Swastikdan/lightspeed/pulls) with your changes. Every PR runs the CI build & test suite automatically.
+- **Review & merge timing:** PRs will be reviewed and merged, though it may take some time.
+- **Need your changes right away?** Don't wait on a merge or release — just follow the [Build locally with CreateKit](#build-locally-with-createkit) instructions above (`./createkit/build.sh`) to build and run your own copy of Lightspeed immediately.
