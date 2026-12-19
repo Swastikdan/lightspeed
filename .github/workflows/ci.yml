@@ -14,6 +14,8 @@ on:
         type: string
         default: ""
     secrets:
+      TURBO_TOKEN:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
       ANDROID_KEYSTORE_PASS:
@@ -106,6 +108,10 @@ jobs:
           fresh: ${{ inputs.version != '' }}
 
       - name: Check formatting and lint (android)
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/android
 
       - name: Configure Android signing keystore
@@ -125,13 +131,21 @@ jobs:
             [ -n "$KEY_PASS" ] && echo "LIGHTSPEED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
             echo "Using repository signing keystore secret."
           else
-            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; using an ephemeral keystore for this build. Add signing secrets so published APKs stay update-compatible."
+            echo "::error::A release must use the configured Android signing key."
+            exit 1
           fi
 
       - name: Build and verify Android APK
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
           pnpm run build:android
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs apps/android/dist/Lightspeed.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs apps/android/dist/Lightspeed.apk | tee "$RUNNER_TEMP/signer.txt"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 50b3657930e4a16902d70270c943b68b2b24ddc96e1544da05d652867eea5a12' "$RUNNER_TEMP/signer.txt"
+          fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apps/android/dist/Lightspeed.apk | head -n 3
           ls -lh apps/android/dist/Lightspeed.apk
 
@@ -159,6 +173,10 @@ jobs:
         run: pnpm run check --filter=@lightspeed/web
 
       - name: Build landing page
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
           pnpm run build:web
           for f in _headers index.html icon.svg icon-dark.svg mark.svg mark-dark.svg range.svg screenshots/macos-home.png screenshots/android-home.png screenshots/android-access-gate.png; do
@@ -244,6 +262,10 @@ jobs:
         run: pnpm run check --filter=@lightspeed/macos
 
       - name: Build macOS app & Share Extension
+        env:
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
           pnpm exec turbo run bundle --filter=@lightspeed/macos
           cmp apps/android/dist/Lightspeed.apk apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk

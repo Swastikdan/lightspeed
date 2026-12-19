@@ -164,7 +164,7 @@ The existing `./createkit/build.sh` entry point accepts `android`, `mac`, `site`
 
 Biome checks Astro markup, scripts, CSS and JSON. Android uses Google Java Format and Android Lint. The formatter downloads from Maven Central on first use and its SHA-256 is verified. Swift uses the Xcode formatter and strict lint checks. CI rejects formatting changes and lint errors before signing or deployment. Android Lint warnings remain visible.
 
-Turbo caches web output and unsigned native compilation. Packaging, signing, tests and source checks run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip restoring shared Turbo outputs.
+Turbo caches web output and unsigned native compilation. Packaging, signing, tests and source checks run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip the GitHub Actions compilation cache. With the `TURBO_TEAM` repository variable and `TURBO_TOKEN` secret configured, builds on main read and write the Vercel Remote Cache. PRs request read-only access. Jobs without credentials use the local cache.
 
 ## CI/CD & Releases
 
@@ -177,7 +177,7 @@ Write user-facing changes under `## Release notes` in the PR description. The re
 ### Optional repository setup
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
-- **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. (Ordinary CI builds and releases without a configured key use an ephemeral key. Those APKs cannot update an installation signed with another key.)
+- **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. PR validation uses a temporary key. Releases require the signing certificate used by v0.0.1.
 
 ## Landing page
 
