@@ -149,7 +149,24 @@ func run() throws {
   }
   precondition(used.count == 2 && output == data && chunks.completed == data.count)
   precondition(chunks.usbBytes == test.size && chunks.wifiBytes == 0)
+  precondition(chunks.allWiFiDead)
   print("PASS out-of-order reassembly and failed-range retry")
+  let wifiDrop = Chunks()
+  let dropLock = NSLock()
+  var wifiAttempts = [Int: Int]()
+  var usbOnly = Data(count: data.count)
+  try wifiDrop.run(test, lanes: 3, activeLanes: [0, 1, 2], control: nil) { lane, part in
+    if lane != 1 {
+      dropLock.withLock { wifiAttempts[lane, default: 0] += 1 }
+      throw WireError("Simulated Wi-Fi drop")
+    }
+    let range = Int(part.lowerBound)..<Int(part.upperBound)
+    dropLock.withLock { usbOnly.replaceSubrange(range, with: data[range]) }
+  }
+  precondition(
+    wifiDrop.allWiFiDead && wifiAttempts[0] == 1 && wifiAttempts[2] == 1
+      && wifiDrop.usbBytes == test.size && wifiDrop.wifiBytes == 0 && usbOnly == data)
+  print("PASS fast Wi-Fi drop failover to USB without retrying dead Wi-Fi lanes")
   do {
     try wire.call("list", "../")
     fatalError("Traversal accepted")
@@ -212,6 +229,23 @@ func run() throws {
   precondition(oobCode == 416)
   print(
     "PASS localhost HTTP-Range streaming (206 partial, 200 full, 403 bad token, 416 out-of-range)")
+
+  // Verify Android explicitly stopping Wi-Fi sharing notifies the connected idle Mac client.
+  let idleWire = Wire("127.0.0.1", CommandLine.arguments[1], token)
+  let idleLink = Wireless(idleWire)
+  _ = try idleWire.call("hello")
+  let stopSignal = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(
+    "stopByUser")
+  try Data().write(to: stopSignal)
+  Thread.sleep(forTimeInterval: 0.15)
+  var sawStopped = false
+  do {
+    _ = try idleWire.call("hello")
+  } catch let error as WireError where error.stopped {
+    sawStopped = true
+  }
+  precondition(sawStopped && idleLink.stoppedByHost)
+  print("PASS Android stop-sharing notice conveyed to macOS client")
 }
 do { try run() } catch {
   print(error)

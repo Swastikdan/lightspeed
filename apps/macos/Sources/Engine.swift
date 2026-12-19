@@ -218,7 +218,7 @@ final class Phone: Storage {
     } else {
       model = "Android"
     }
-    _ = LIBMTP_Get_Storage(h, 0)
+    let storageStatus = LIBMTP_Get_Storage(h, 0)
     var storage = h.pointee.storage
     while let s = storage {
       volumes.append(
@@ -227,7 +227,7 @@ final class Phone: Storage {
           name: s.pointee.StorageDescription.map { String(cString: $0) } ?? "Storage"))
       storage = s.pointee.next
     }
-    guard let first = volumes.first else {
+    guard storageStatus == 0 || !volumes.isEmpty, let first = volumes.first else {
       close()
       throw Failure("Unlock your phone and allow file access.")
     }

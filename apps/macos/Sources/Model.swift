@@ -598,7 +598,7 @@ final class Browser: ObservableObject {
       DispatchQueue.main.async { self.testResult = report }
     }
   }
-  func useUSB(manual: Bool = true) {
+  func useUSB(manual: Bool = true, notice: String? = nil) {
     guard !busy, !connecting else { return }
     if manual {
       discovery.stop()
@@ -609,8 +609,9 @@ final class Browser: ObservableObject {
     lostPhone()
     wirelessAddress = nil
     connection = "USB"
-    message = ""
-    check(force: true)
+    message = notice ?? ""
+    if let notice { hint = notice }
+    check(force: true, keepMessage: notice != nil)
   }
   func pollWireless() {
     guard !connecting, !busy, !polling, Date() >= nextCheck else { return }
@@ -620,10 +621,20 @@ final class Browser: ObservableObject {
     queue.async { [self] in
       let link = phone.wifi
       link?.checkCable()
-      let active =
-        link?.alive == true
-        && (try? link?.wire.call("hello", to: link?.readyInfo ?? "", timeout: 10)) != nil
-      let label = link?.usb.connected == true ? "USB + Wi-Fi" : "Wi-Fi"
+      var active = false
+      if let link, link.alive {
+        do {
+          try link.wire.call("hello", to: link.readyInfo, timeout: 10)
+          active = true
+        } catch let error as WireError where error.stopped {
+          link.alive = false
+        } catch {
+          active = false
+        }
+      }
+      let stoppedByHost = link?.stoppedByHost == true
+      let hasUSB = link?.usb.connected == true
+      let label = hasUSB ? "USB + Wi-Fi" : "Wi-Fi"
       let incoming: [String]
       if active, let data = try? link?.wire.call("inbox", timeout: 4), !data.isEmpty {
         incoming = String(decoding: data, as: UTF8.self)
@@ -641,6 +652,19 @@ final class Browser: ObservableObject {
           self.pollMisses = 0
           if self.connection != label { self.connection = label }
           if !incoming.isEmpty { self.pullSharedFromPhone(incoming) }
+        } else if stoppedByHost || link?.alive == false {
+          self.pollMisses = 0
+          let note =
+            stoppedByHost
+            ? (hasUSB
+              ? "Android stopped sharing over Wi-Fi. Using USB."
+              : "Android stopped sharing over Wi-Fi.")
+            : nil
+          if stoppedByHost {
+            // Pause auto-reconnect briefly after an explicit stop on Android.
+            self.nextCheck = Date().addingTimeInterval(15)
+          }
+          self.useUSB(manual: false, notice: note)
         } else {
           self.pollMisses += 1
           if self.pollMisses >= 2 {
@@ -764,6 +788,8 @@ final class Browser: ObservableObject {
   private let phone = Phone()
   private let queue = DispatchQueue(label: "usb.mtp", qos: .userInitiated)
   private var probing = false
+  private var nextUSB = Date.distantPast
+  private var usbFailures = 0
   private var timer: Timer?
   var online: Bool { session != nil }
   init(autoConnect: Bool = true) {
@@ -788,7 +814,7 @@ final class Browser: ObservableObject {
       if !wasResuming && self.resuming { return }
       if self.busy, self.presentDevice?() == false {
         self.disconnectedDuringWork()
-      } else {
+      } else if !self.resuming {
         self.check()
       }
     }
@@ -809,7 +835,7 @@ final class Browser: ObservableObject {
         ? a.directory : a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
   }
-  func check(force: Bool = false) {
+  func check(force: Bool = false, keepMessage: Bool = false) {
     guard !probing, !busy, !connecting, !polling else { return }
     if let address = wirelessAddress {
       if force {
@@ -820,6 +846,12 @@ final class Browser: ObservableObject {
           useWiFi(address, code: UserDefaults.standard.string(forKey: "ferryPin") ?? "")
         }
       }
+      return
+    }
+    if force {
+      nextUSB = .distantPast
+      usbFailures = 0
+    } else if !online && Date() < nextUSB {
       return
     }
     probing = true
@@ -834,31 +866,42 @@ final class Browser: ObservableObject {
         let probe = phone.presenceCheck
         let (key, name, stores, id) = (phone.session, phone.model, phone.volumes, phone.volume)
         DispatchQueue.main.async {
+          self.usbFailures = 0
+          self.nextUSB = .distantPast
           self.presentDevice = probe
           self.session = key
+          self.connection = "USB"
           self.title = name
           self.volumes = stores
           self.volume = id
           self.android = items
           self.phoneHistory = History()
           self.path = []
-          self.message = ""
+          if !keepMessage { self.message = "" }
           self.nextCable = .distantPast
           self.tryCable()
         }
       } catch {
         phone.close()
+        let waiting = error.localizedDescription == "Waiting for Android"
         DispatchQueue.main.async {
           if previous != nil {
             self.cableSuppressed = false
             self.lostPhone()
+          }
+          if waiting {
+            self.usbFailures = 0
+            self.nextUSB = Date().addingTimeInterval(1.5)
+          } else {
+            self.usbFailures += 1
+            self.nextUSB = Date().addingTimeInterval(min(12, Double(self.usbFailures * 2)))
           }
           self.session = nil
           self.activeRemote = false
           self.android = []
           self.volumes = []
           self.title = "Android"
-          self.hint = error.localizedDescription
+          if !keepMessage { self.hint = error.localizedDescription }
           self.phoneHistory = History()
           self.path = []
         }

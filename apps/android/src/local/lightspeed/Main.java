@@ -1275,7 +1275,7 @@ public class Main extends Activity implements Server.Listener {
       return;
     }
     if (ip != null && ip.getHostAddress().equals(activeIP)) return;
-    if (server != null) closeListener(appContext);
+    if (server != null) closeListener(appContext, false);
     if (ip != null) bindServer(ip);
     else {
       ShareService.update(appContext, "Waiting for Wi-Fi");
@@ -1549,6 +1549,10 @@ public class Main extends Activity implements Server.Listener {
   }
 
   static void closeListener(Context ctx) {
+    closeListener(ctx, false);
+  }
+
+  static void closeListener(Context ctx, boolean notifyStopped) {
     generation++;
     starting = false;
     if (registration != null) {
@@ -1561,7 +1565,7 @@ public class Main extends Activity implements Server.Listener {
     Server old = server;
     server = null;
     activeIP = null;
-    if (old != null) new Thread(old::close).start();
+    if (old != null) new Thread(notifyStopped ? old::closeByUser : old::close).start();
     File oldMarker = marker;
     marker = null;
     if (oldMarker != null) {
@@ -1580,7 +1584,7 @@ public class Main extends Activity implements Server.Listener {
   static void endSharing(Context ctx) {
     sharing = false;
     sessionOwner = null;
-    closeListener(ctx);
+    closeListener(ctx, true);
     ShareService.stop(ctx);
     mainHandler.post(
         () -> {

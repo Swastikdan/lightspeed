@@ -94,7 +94,8 @@ struct Home: View {
           model.showWiFi = true
         } label: {
           Label(
-            model.online || model.wireless ? "Connection" : "Connect Wi-Fi", systemImage: "wifi"
+            model.online || model.wireless ? "Connection" : "Connect Wi-Fi",
+            systemImage: model.online && !model.wireless ? "cable.connector" : "wifi"
           )
           .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 14).frame(height: 32)
           .foregroundStyle(Color(nsColor: .labelColor))

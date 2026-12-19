@@ -53,6 +53,25 @@ class Fixture {
     System.out.println(pin);
     System.out.println(Server.approvalCode(pin, "a".repeat(64)));
     System.out.flush();
+    File stopSignal = new File(args[1], "stopByUser");
+    Thread stopper =
+        new Thread(
+            () -> {
+              while (!s.closed) {
+                if (stopSignal.exists()) {
+                  stopSignal.delete();
+                  s.closeByUser();
+                  return;
+                }
+                try {
+                  Thread.sleep(20);
+                } catch (InterruptedException ignored) {
+                  return;
+                }
+              }
+            });
+    stopper.setDaemon(true);
+    stopper.start();
     s.serve();
   }
 }
