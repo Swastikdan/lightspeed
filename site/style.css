@@ -550,6 +550,80 @@ figure {
 
 .compare td.yes { color: #0f6b3a; }
 
+/* Highlighted Install Guide */
+.install {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 64px 24px 12px;
+}
+
+.install-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.install-card {
+  display: flex;
+  flex-direction: column;
+  padding: 26px 26px 22px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(244, 248, 255, 0.92));
+  border: 1.5px solid rgba(11, 91, 240, 0.18);
+  box-shadow: 0 14px 36px rgba(11, 91, 240, 0.08);
+}
+
+.install-kicker {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--blue);
+  background: rgba(11, 91, 240, 0.10);
+}
+
+.install-kicker.android-kicker {
+  color: #0f6b3a;
+  background: rgba(25, 160, 91, 0.12);
+}
+
+.install-card h3 {
+  margin: 14px 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.install-card ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14.5px;
+  line-height: 1.58;
+  color: var(--muted);
+}
+
+.install-card ol b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.install-note {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(15, 33, 59, 0.08);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  font-weight: 500;
+}
+
 /* Setup section */
 #setup {
   max-width: 780px;
@@ -630,5 +704,6 @@ footer a:hover { color: var(--ink); }
   .hero { padding-top: 28px; }
   .transfer .pill { display: none; }
   .phones { grid-template-columns: 1fr; }
+  .install-grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

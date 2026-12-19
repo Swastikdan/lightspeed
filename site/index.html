@@ -30,7 +30,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18a11 11 0 0 1 22 0ZM7 9 4 4m13 5 3-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g fill="white"><circle cx="7" cy="14" r="1.1"/><circle cx="17" cy="14" r="1.1"/></g></svg>
       Get Android APK</a><small>Android 11+ · 53 KB</small></div>
   </div>
-  <a class="notice" href="#install">v0.0.1 · Ad hoc signed · Not notarized <span>ⓘ</span></a>
+  <a class="notice" href="#install">One-time install · Ad hoc signed &amp; Play Protect guide <span>ⓘ</span></a>
   <figure aria-label="Illustration of Lightspeed copying Alpine trail.mp4 from a Pixel phone to a Mac over USB and Wi-Fi">
     <div class="window" aria-hidden="true">
       <div class="bar"><i class="lights"></i><img src="icon.svg" alt=""><b>Lightspeed</b><span class="status">USB + Wi-Fi · 2 connected</span><span class="filter">⚲　Filter files</span> ↻ <span class="pill">Connection</span></div>
@@ -112,36 +112,53 @@
   </div>
 </section>
 
+<section id="install" class="install">
+  <div class="section-head">
+    <h2>Install once — updates run in place</h2>
+    <p>Lightspeed is open source and built without paid app store fees. Both apps handle future updates inside a private temporary folder, verify signatures, install in place, and delete the temp file automatically — nothing clutters <b>Downloads</b>.</p>
+  </div>
+  <div class="install-grid">
+    <div class="install-card">
+      <div class="install-kicker">macOS · Apple Silicon</div>
+      <h3>Installing Lightspeed.app</h3>
+      <ol>
+        <li>Unzip <b>Lightspeed-macOS.zip</b> and move <b>Lightspeed.app</b> to <b>Applications</b>.</li>
+        <li>Builds are ad hoc signed (not notarized by Apple). On first launch, open <b>System Settings → Privacy &amp; Security → Open Anyway</b> if prompted.</li>
+        <li>Enable <b>Share → Edit Extensions… → Lightspeed</b> once for right-click sharing from Finder.</li>
+      </ol>
+      <p class="install-note">Future updates download temporarily, verify signatures, update in place, delete the temp file, and relaunch.</p>
+    </div>
+    <div class="install-card">
+      <div class="install-kicker android-kicker">Android 11+ · 53 KB APK</div>
+      <h3>Installing Lightspeed.apk</h3>
+      <ol>
+        <li>Download <b>Lightspeed.apk</b> and tap it from your notification bar or <b>Files</b> app.</li>
+        <li>If prompted about unknown apps, tap <b>Settings → Allow from this source</b> once, then return and tap <b>Install</b>.</li>
+        <li>If <b>Google Play Protect</b> prompts, tap <b>Scan app</b> to verify — or tap <b>More details → Install anyway</b> to install without waiting.</li>
+        <li>Open Lightspeed, grant <b>All files access</b>, and allow unrestricted battery use so background Wi-Fi sharing stays on.</li>
+      </ol>
+      <p class="install-note">Future updates download into app cache, verify package &amp; signature, launch Android’s <b>Update</b> sheet, and delete the temp APK automatically.</p>
+    </div>
+  </div>
+</section>
+
 <section id="setup">
   <h2>How it works</h2>
   <p>Open Lightspeed on your Mac and pick a connection. Drag files between panes, drop them on the MacBook notch or menu bar icon (with live %), or right-click any file in Finder and choose <b>Share → Lightspeed</b>.</p>
   <details open>
+    <summary>Wi-Fi only (AirDrop-style)</summary>
+    <p>Tap <b>Start sharing</b> in Lightspeed on Android. Join the same trusted Wi-Fi network on both devices, enter the address on your Mac, and approve the 4-digit code once to trust your Mac.</p>
+  </details>
+  <details>
     <summary>USB only</summary>
     <p>Unlock your phone, plug in a USB data cable and select <b>File transfer</b> in the Android USB notification. Leave USB debugging off. No phone app required.</p>
   </details>
   <details>
-    <summary>Wi-Fi only</summary>
-    <p>Install <b>Lightspeed.apk</b> on Android and grant <b>All files access</b>. Join the same trusted Wi-Fi network on both devices, tap <b>Start sharing</b>, enter the address on your Mac, and approve the 4-digit code once to trust your Mac.</p>
-  </details>
-  <details>
-    <summary>USB + Wi-Fi</summary>
-    <p>Start sharing in the Android app on the same trusted network, then plug in the cable and choose <b>File transfer</b>. Lightspeed pairs over USB automatically and splits files of 2 MiB or larger across both connections simultaneously.</p>
-  </details>
-  <details id="install">
-    <summary>Installing on macOS &amp; Android</summary>
-    <p>Unzip <b>Lightspeed-macOS.zip</b> and move <b>Lightspeed.app</b> to Applications. Builds are ad hoc signed (not notarized by Apple). On first launch, open <b>System Settings → Privacy &amp; Security → Open Anyway</b> if prompted. Enable <b>Share → Edit Extensions… → Lightspeed</b> once for right-click sharing.</p>
-    <p>Future updates download to a private temporary folder, verify signatures, update in place, and delete the temporary file automatically — nothing clutters <b>Downloads</b>.</p>
+    <summary>USB + Wi-Fi speed boost</summary>
+    <p>Start sharing in the Android app on the same trusted network, then plug in the cable and choose <b>File transfer</b>. Lightspeed pairs over USB automatically and splits files of 2 MiB or larger across both connections simultaneously whenever Wi-Fi is a bottleneck.</p>
   </details>
 </section>
 </main>
 <footer><span class="brand"><img src="icon.svg" alt="">Lightspeed</span><a href="https://github.com/Swastikdan/lightspeed/releases">Release notes ↗</a></footer>
-<script>
-function showInstall() {
-  if (location.hash === '#install') document.getElementById('install').open = true
-}
-window.addEventListener('hashchange', showInstall)
-document.querySelector('.notice').addEventListener('click', () => document.getElementById('install').open = true)
-showInstall()
-</script>
 </body>
 </html>
