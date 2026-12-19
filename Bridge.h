@@ -1,0 +1,12 @@
+#include <libmtp.h>
+#include <libusb-1.0/libusb.h>
+static inline int present(LIBMTP_raw_device_t raw) {
+    libusb_device **list;
+    ssize_t n = libusb_get_device_list(NULL, &list);
+    if (n < 0) return 1;
+    int found = 0;
+    for (ssize_t i=0;i<n;i++)
+        if (libusb_get_bus_number(list[i])==raw.bus_location && libusb_get_device_address(list[i])==raw.devnum) found=1;
+    libusb_free_device_list(list,1);
+    return found;
+}

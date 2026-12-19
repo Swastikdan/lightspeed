@@ -1,0 +1,98 @@
+import SwiftUI
+
+struct FerryButton: ButtonStyle {
+  var glass = false
+  func makeBody(configuration: Configuration) -> some View {
+    Face(configuration: configuration, glass: glass)
+  }
+  struct Face: View {
+    let configuration: ButtonStyle.Configuration
+    let glass: Bool
+    @Environment(\.isEnabled) var enabled
+    @Environment(\.accessibilityReduceMotion) var reduced
+    @State var hovering = false
+    var body: some View {
+      Group {
+        if glass {
+          configuration.label
+            .background(Color.primary.opacity(hovering && enabled ? 0.105 : 0.035), in: Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+          configuration.label.background(
+            Color(nsColor: .labelColor).opacity(hovering && enabled ? 0.07 : 0),
+            in: RoundedRectangle(cornerRadius: 7))
+        }
+      }
+      .contentShape(Rectangle())
+      .pointerStyle(enabled ? .link : .default)
+      .onHover { hovering = $0 }
+      .scaleEffect(reduced || !enabled ? 1 : configuration.isPressed ? 0.94 : hovering ? 1.035 : 1)
+      .animation(reduced ? nil : .snappy(duration: 0.19), value: hovering)
+      .animation(reduced ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+    }
+  }
+}
+
+struct WiFiSetup: View {
+  @ObservedObject var model: Browser
+  @State var address = UserDefaults.standard.string(forKey: "ferryIP") ?? ""
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      if model.online && !model.wireless {
+        Label("USB connected", systemImage: "cable.connector").font(.title2.bold())
+        Text(
+          "You can transfer files now. To also use Wi-Fi, keep both devices on the same network and tap Start sharing in Twinport on Android. Pairing is automatic."
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        if !model.cableStatus.isEmpty { Text(model.cableStatus).fontWeight(.medium) }
+        HStack {
+          Button("Send installer") { model.installer() }.disabled(!model.canInstall)
+          Button("Pair over USB") { model.retryCable() }.disabled(!model.canInstall)
+          Spacer()
+          Button("Done") { model.showWiFi = false }.keyboardShortcut(.defaultAction)
+        }.pointerStyle(.link)
+      } else if model.online && model.wireless {
+        Label(model.connection, systemImage: "wifi").font(.title2.bold())
+        Text(model.title)
+        HStack {
+          Button("Test links") {
+            model.showWiFi = false
+            model.runLinkTest()
+          }
+          Spacer()
+          Button("Done") { model.showWiFi = false }.keyboardShortcut(.defaultAction)
+        }.pointerStyle(.link)
+      } else {
+        Label("Connect your Android", systemImage: "wifi").font(.title2.bold())
+        Text(
+          "Tap Start sharing in Twinport on Android. With USB File transfer on, pairing is automatic. For Wi-Fi alone, enter the phone’s address."
+        ).fixedSize(horizontal: false, vertical: true)
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+          GridRow {
+            Text("Wi-Fi address")
+            TextField("192.168.1.8", text: $address)
+          }
+        }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(model.connecting)
+        Label(
+          "Keep USB in File transfer mode to use both links for large files.",
+          systemImage: "cable.connector"
+        ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if !model.confirmation.isEmpty {
+          Text(model.confirmation).font(.system(size: 36, weight: .semibold, design: .rounded))
+            .monospacedDigit().tracking(7).frame(maxWidth: .infinity)
+        }
+        if !model.setupMessage.isEmpty {
+          Text(model.setupMessage).fontWeight(.medium).textSelection(.enabled).fixedSize(
+            horizontal: false, vertical: true)
+        }
+        HStack {
+          if model.connecting { ProgressView().controlSize(.small) }
+          Spacer()
+          Button("Cancel") { model.showWiFi = false }.keyboardShortcut(.cancelAction)
+          Button("Connect") { model.useWiFi(address) }.keyboardShortcut(.defaultAction)
+        }.disabled(model.connecting).pointerStyle(.link)
+      }
+    }.padding(26).frame(width: 430).interactiveDismissDisabled(model.connecting)
+  }
+}
