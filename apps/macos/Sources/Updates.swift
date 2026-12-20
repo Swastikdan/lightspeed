@@ -170,14 +170,14 @@ struct AppUpdate: Equatable {
   /// Parses the itch.io-hosted `update.json` manifest published alongside each release.
   static func parseManifest(_ data: Data, installed: String = currentVersion) throws -> AppUpdate? {
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let rawVersion = json["version"] as? String,
+      let macos = json["macos"] as? [String: Any],
+      let rawVersion = (macos["version"] ?? json["version"]) as? String,
       let version = versionFromTag(rawVersion)
     else {
       throw Failure("Unexpected update manifest payload.")
     }
     guard try isNewer(version, than: installed) else { return nil }
-    guard let macos = json["macos"] as? [String: Any],
-      let rawURL = macos["url"] as? String,
+    guard let rawURL = macos["url"] as? String,
       let downloadURL = URL(string: rawURL),
       downloadURL.scheme?.lowercased() == "https",
       downloadURL.user == nil,
@@ -192,7 +192,7 @@ struct AppUpdate: Equatable {
       throw Failure("Update manifest is missing a valid SHA-256 checksum.")
     }
     let name = (macos["asset"] as? String) ?? assetName
-    let notes = (json["notes"] as? String) ?? ""
+    let notes = (macos["notes"] as? String) ?? (json["notes"] as? String) ?? ""
     return AppUpdate(
       version: version,
       url: downloadURL,

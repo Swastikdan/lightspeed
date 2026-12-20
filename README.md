@@ -196,9 +196,9 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 ## CI/CD & Releases
 
-[PR validation](.github/workflows/ci.yml) runs formatting checks, lint, builds and tests for changes targeting `main`. It uses a temporary Android signing key and does not deploy or publish.
+[PR validation](.github/workflows/ci.yml) selects Android, macOS and web from the diff against the PR base. The jobs run in parallel. Android server and fixture changes also run the Mac TLS tests. Successful workspace checks are cached by input tree within the PR, even when another job fails. A failed check runs again on the next push. PR APKs use a temporary signing key. Mac PR bundles use the latest published APK.
 
-[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, publishes a GitHub Release with the ZIP, APK and checksums, and uploads the verified builds and `update.json` manifest to **itch.io** (`swastik-git-dev/lightspeed`) when `ITCH_API_KEY` is configured. In-app updates and landing-page downloads are served from itch.io through the reusable owner-locked Cloudflare Worker at `flux.swastik.workers.dev/games/lightspeed/...`. Vercel automatically builds and deploys the landing page on push to `main`.
+[Release](.github/workflows/release.yml) handles merged PRs on `main`. It compares native inputs with the last published release and builds only changed native apps. A Mac release embeds the new signed APK when both apps changed, or the verified previous APK for Mac-only changes. GitHub and itch.io receive the changed binaries and checksums. The shared release tag follows the existing version scheme. Each platform keeps its own last shipped version, notes, URL and checksum in the itch.io update manifest. Web-only merges deploy through Vercel and skip native publication.
 
 Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 

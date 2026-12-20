@@ -8,6 +8,10 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: lightspeed-release
+  cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -51,6 +55,7 @@ jobs:
 
   publish:
     needs: [prepare, build]
+    if: needs.build.outputs.android == 'true' || needs.build.outputs.macos == 'true'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -62,11 +67,20 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: lightspeed-release-assets
+          name: ${{ needs.build.outputs.macos == 'true' && 'lightspeed-release-assets' || 'lightspeed-android' }}
           path: dist
-      - name: Verify checksums
+      - name: Verify and select release assets
         working-directory: dist
-        run: sha256sum -c SHA256SUMS.txt
+        env:
+          ANDROID: ${{ needs.build.outputs.android }}
+          MACOS: ${{ needs.build.outputs.macos }}
+        run: |
+          if [[ "$MACOS" == true ]]; then
+            sha256sum -c SHA256SUMS.txt
+            unzip -p Lightspeed-macOS.zip Lightspeed.app/Contents/Resources/Lightspeed.apk | cmp - Lightspeed.apk
+          fi
+          if [[ "$ANDROID" != true ]]; then rm Lightspeed.apk; fi
+          sha256sum Lightspeed* > SHA256SUMS.txt
       - name: Publish the merged PR's release notes and verified builds
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +88,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | node createkit/release-notes.mjs > notes.md
-          gh release create "v$VERSION" dist/Lightspeed-macOS.zip dist/Lightspeed.apk dist/SHA256SUMS.txt \
+          gh release create "v$VERSION" dist/Lightspeed* dist/SHA256SUMS.txt \
             --title "Lightspeed v$VERSION" --target "$GITHUB_SHA" --notes-file notes.md
       - name: Upload verified builds and update manifest to itch.io
         env:

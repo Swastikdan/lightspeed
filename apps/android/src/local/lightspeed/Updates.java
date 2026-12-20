@@ -101,15 +101,15 @@ final class Updates {
 
   static Updates parseManifest(String body, String installed) throws Exception {
     JSONObject json = new JSONObject(body);
-    String rawVersion = json.optString("version", null);
+    JSONObject android = json.optJSONObject("android");
+    if (android == null) throw new IOException("Update manifest is missing Android metadata.");
+    String rawVersion = android.optString("version", json.optString("version", null));
     String version = versionFromTag(rawVersion);
     if (version == null) throw new IOException("Unexpected update manifest version.");
     int[] current =
         parseVersion(installed.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}") ? installed : "0.0.0");
     if (compareVersions(parseVersion(version), current) <= 0) return null;
 
-    JSONObject android = json.optJSONObject("android");
-    if (android == null) throw new IOException("Update manifest is missing Android metadata.");
     String link = android.optString("url", "");
     if (!isAllowedDownloadUrl(link)) {
       throw new IOException("Update download URL is not trusted.");

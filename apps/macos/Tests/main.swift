@@ -219,6 +219,13 @@ let parsed = try! AppUpdate.parseManifest(goodManifest, installed: "1.0.0")
 precondition(parsed?.version == "9.9.9" && parsed?.expectedSHA256 == fakeSum)
 precondition(parsed?.notes == "- itch.io updates")
 precondition(try! AppUpdate.parseManifest(goodManifest, installed: "9.9.9") == nil)
+let splitManifest = Data(
+  """
+  {"version":"9.9.9","macos":{"version":"2.0.0","notes":"Mac only","sha256":"\(fakeSum)","url":"https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/v2.0.0-build.2"}}
+  """.utf8)
+precondition(try! AppUpdate.parseManifest(splitManifest, installed: "2.0.0") == nil)
+let splitUpdate = try! AppUpdate.parseManifest(splitManifest, installed: "1.0.0")
+precondition(splitUpdate?.version == "2.0.0" && splitUpdate?.notes == "Mac only")
 let badHostManifest = Data(
   """
   {"version":"9.9.9","macos":{"asset":"Lightspeed-macOS.zip","sha256":"\(fakeSum)","url":"https://evil.example/Lightspeed-macOS.zip"}}
