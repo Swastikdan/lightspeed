@@ -3,6 +3,7 @@ package local.lightspeed;
 import android.animation.LayoutTransition;
 import android.app.*;
 import android.content.*;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.*;
@@ -19,6 +20,7 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
+import java.nio.file.Files;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
 import java.util.*;
@@ -79,12 +81,21 @@ public class Main extends Activity implements Server.Listener {
   View statusDot, liveCard, batteryRow, usbBar, wifiBar;
   TextView liveTitle, liveMeta, usbStat, wifiStat;
   LinearLayout records, trustedList;
-  Button toggle, clear, more, revokeAll, updateButton;
-  boolean autoUpdateChecked;
+  Button toggle, clear, more, revokeAll;
+  final AppUpdates updates = new AppUpdates(this);
+  CancellationSignal shareImport;
+  Dialog importSheet;
+  static final int MAX_SHARE_ITEMS = 100;
+  static final long MAX_SHARE_BYTES = 8L * 1024 * 1024 * 1024;
+  static final long STORAGE_RESERVE = 128L * 1024 * 1024;
+
+  public boolean readOnly() {
+    return getSharedPreferences("Main", 0).getBoolean("readOnly", false);
+  }
+
   String version;
   JSONArray entries;
   boolean expanded;
-  boolean pendingInstall;
 
   int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
@@ -287,7 +298,9 @@ public class Main extends Activity implements Server.Listener {
           });
     }
 
-    dialog.setContentView(sheet);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(sheet);
+    dialog.setContentView(scroll);
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -313,7 +326,6 @@ public class Main extends Activity implements Server.Listener {
     activeUI = this;
     watchWifi();
     ShareService.onStopRequested = () -> stopSession(appContext);
-    Updates.cleanupCache(this, version);
 
     FrameLayout host = new FrameLayout(this);
     host.setBackgroundColor(BG);
@@ -330,18 +342,7 @@ public class Main extends Activity implements Server.Listener {
     host.addView(gateView, new FrameLayout.LayoutParams(-1, -1));
     host.addView(mainView, new FrameLayout.LayoutParams(-1, -1));
     setContentView(host);
-    mainHandler.postDelayed(
-        () -> {
-          if (ready
-              && !autoUpdateChecked
-              && !isDestroyed()
-              && !isFinishing()
-              && updateButton != null) {
-            autoUpdateChecked = true;
-            checkUpdates(updateButton, true);
-          }
-        },
-        1500);
+    updates.start();
 
     Window window = getWindow();
     window.setStatusBarColor(BG);
@@ -401,7 +402,7 @@ public class Main extends Activity implements Server.Listener {
     gate.setPadding(dp(18), dp(24), dp(18), dp(24));
     scroll.addView(gate);
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.twinport);
+    logo.setImageResource(R.mipmap.lightspeed);
     gate.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
     text(gate, "Set up Lightspeed", 26, INK, true).setPadding(0, dp(16), 0, dp(6));
     text(
@@ -485,7 +486,7 @@ public class Main extends Activity implements Server.Listener {
     root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.twinport);
+    logo.setImageResource(R.mipmap.lightspeed);
     logo.setClipToOutline(true);
     logo.setOutlineProvider(
         new ViewOutlineProvider() {
@@ -555,6 +556,20 @@ public class Main extends Activity implements Server.Listener {
           if (sharing) stop();
           else start();
         });
+
+    CheckBox readOnlyMode = new CheckBox(this);
+    readOnlyMode.setText("Read-only over Wi-Fi");
+    readOnlyMode.setTextColor(INK);
+    readOnlyMode.setChecked(readOnly());
+    readOnlyMode.setOnCheckedChangeListener(
+        (button, checked) -> {
+          getSharedPreferences("Main", 0).edit().putBoolean("readOnly", checked).apply();
+          if (sharing) {
+            stop();
+            notice("Sharing stopped. Start again to use the new access setting.");
+          }
+        });
+    panel.addView(readOnlyMode, new LinearLayout.LayoutParams(-1, -2));
 
     // Subtle background battery exemption row (only shown when battery optimization is still on)
     LinearLayout bat = card(root, 12);
@@ -708,9 +723,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
     fLp.topMargin = dp(20);
     root.addView(footer, fLp);
-    updateButton = ghostButton(footer, "Check for updates", SECONDARY);
-    updateButton.setOnClickListener(v -> checkUpdates(updateButton, false));
-    TextView ver = text(footer, "·  " + version, 12, MUTED, false);
+    TextView ver = text(footer, updates.footer(footer), 12, MUTED, false);
     ver.setFontFeatureSettings("tnum");
     ver.setPadding(dp(4), 0, 0, 0);
 
@@ -792,6 +805,14 @@ public class Main extends Activity implements Server.Listener {
       ArrayList<?> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
       if (list != null) for (Object item : list) if (item instanceof Uri) uris.add((Uri) item);
     }
+    if (shareImport != null) {
+      notice("Another share is being imported.");
+      return;
+    }
+    if (uris.size() > MAX_SHARE_ITEMS) {
+      notice("Share up to 100 items at a time.");
+      return;
+    }
     if (uris.isEmpty()) {
       notice("Only files can be shared right now.");
       return;
@@ -800,62 +821,120 @@ public class Main extends Activity implements Server.Listener {
       notice("Allow file access first, then share again.");
       return;
     }
-    new Thread(
-            () -> {
-              File outDir =
-                  new File(
-                      Environment.getExternalStoragePublicDirectory(
-                          Environment.DIRECTORY_DOWNLOADS),
-                      "Lightspeed");
-              if (!outDir.exists()) outDir.mkdirs();
-              int queued = 0;
-              for (Uri uri : uris) {
-                try {
-                  if (!"content".equals(uri.getScheme())
-                      || ApkProvider.AUTHORITY.equals(uri.getAuthority())) continue;
-                  String name = queryDisplayName(uri);
-                  if (name == null || name.isEmpty()) name = "shared-" + System.currentTimeMillis();
-                  name = name.replaceAll("[/\\\\\0]", "_");
-                  File target = uniqueFile(outDir, name);
-                  try (InputStream in = getContentResolver().openInputStream(uri);
-                      OutputStream out = new FileOutputStream(target)) {
-                    if (in == null) continue;
-                    byte[] buf = new byte[131072];
-                    int n;
-                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                  }
-                  changed(target);
-                  Server.enqueueShare("Download/Lightspeed/" + target.getName());
-                  completed(target.getName(), true, target.length());
-                  queued++;
-                } catch (Exception ignored) {
-                }
-              }
-              final int sentCount = queued;
-              mainHandler.post(
-                  () -> {
-                    if (sentCount == 0) {
-                      notice("Couldn’t read the shared file.");
-                    } else if (server != null) {
-                      notice(
-                          "Queued "
-                              + sentCount
-                              + (sentCount == 1 ? " item" : " items")
-                              + " — sending to your Mac.");
-                    } else {
-                      notice(
-                          "Saved "
-                              + sentCount
-                              + (sentCount == 1 ? " item" : " items")
-                              + " in Downloads/Lightspeed. Start sharing or connect USB.");
-                    }
-                  });
-            })
-        .start();
+    CancellationSignal cancel = new CancellationSignal();
+    shareImport = cancel;
+    importSheet =
+        showSheet(
+            "Importing shared files",
+            "Up to 8 GiB per share. Completed files stay in Downloads/Lightspeed.",
+            null,
+            null,
+            null,
+            null,
+            "Cancel import",
+            cancel::cancel,
+            false);
+    importSheet.setOnCancelListener(dialog -> cancel.cancel());
+    new Thread(() -> importFiles(uris, cancel)).start();
   }
 
-  String queryDisplayName(Uri uri) {
-    try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+  void importFiles(List<Uri> uris, CancellationSignal cancel) {
+    File dir =
+        new File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "Lightspeed");
+    int queued = 0;
+    long remaining = MAX_SHARE_BYTES;
+    String failure = null;
+    byte[] buffer = new byte[131072];
+    try {
+      if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+      for (Uri uri : uris) {
+        cancel.throwIfCanceled();
+        if (!"content".equals(uri.getScheme())
+            || (getPackageName() + ".updates").equals(uri.getAuthority())) continue;
+        String name = queryDisplayName(uri, cancel);
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals(".."))
+          name = "shared-" + System.currentTimeMillis();
+        name = name.replace('/', '_').replace('\\', '_').replace('\0', '_');
+        File partial = File.createTempFile(".import-", ".part", dir);
+        try {
+          try (AssetFileDescriptor descriptor =
+              getContentResolver().openAssetFileDescriptor(uri, "r", cancel)) {
+            if (descriptor == null) throw new IOException();
+            if (descriptor.getLength() > remaining) throw new EOFException();
+            try (InputStream in = descriptor.createInputStream();
+                OutputStream out = new FileOutputStream(partial)) {
+              cancel.setOnCancelListener(
+                  () -> {
+                    try {
+                      in.close();
+                    } catch (IOException ignored) {
+                    }
+                  });
+              long untilStorageCheck = 0;
+              for (; ; ) {
+                cancel.throwIfCanceled();
+                int n = in.read(buffer);
+                if (n < 0) break;
+                if (n > remaining) throw new EOFException();
+                if (untilStorageCheck < n) {
+                  untilStorageCheck =
+                      Math.min(
+                          8L * 1024 * 1024,
+                          new StatFs(dir.getPath()).getAvailableBytes() - STORAGE_RESERVE);
+                }
+                if (untilStorageCheck < n) throw new IOException();
+                out.write(buffer, 0, n);
+                remaining -= n;
+                untilStorageCheck -= n;
+              }
+            } finally {
+              cancel.setOnCancelListener(null);
+            }
+          }
+          cancel.throwIfCanceled();
+          File target = uniqueFile(dir, name);
+          Files.move(partial.toPath(), target.toPath());
+          changed(target);
+          Server.enqueueShare("Download/Lightspeed/" + target.getName());
+          completed(target.getName(), true, target.length());
+          queued++;
+        } finally {
+          partial.delete();
+        }
+      }
+    } catch (EOFException e) {
+      failure = "Share exceeds the 8 GiB limit.";
+    } catch (Exception e) {
+      failure = "Import stopped. Check file access and available space.";
+    } finally {
+      int count = queued;
+      String reason = cancel.isCanceled() ? "Import cancelled." : failure;
+      mainHandler.post(
+          () -> {
+            if (shareImport != cancel) return;
+            shareImport = null;
+            importSheet.dismiss();
+            importSheet = null;
+            if (isDestroyed() || isFinishing()) return;
+            String summary = count + (count == 1 ? " item" : " items") + " queued.";
+            if (reason != null) notice(reason + " " + summary);
+            else if (count == 0) notice("Couldn’t read the shared files.");
+            else
+              notice(
+                  summary
+                      + (server == null
+                          ? " Start sharing or connect USB."
+                          : " Sending to your Mac."));
+          });
+    }
+  }
+
+  String queryDisplayName(Uri uri, CancellationSignal cancel) {
+    try (Cursor c =
+        getContentResolver()
+            .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null, cancel)) {
       if (c != null && c.moveToFirst()) {
         int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
         if (idx >= 0) return c.getString(idx);
@@ -982,131 +1061,6 @@ public class Main extends Activity implements Server.Listener {
     // ShareService holds the wake & Wi-Fi locks continuously while sharing is enabled.
   }
 
-  void checkUpdates(Button button) {
-    checkUpdates(button, false);
-  }
-
-  void checkUpdates(Button button, boolean silent) {
-    if (!silent) {
-      button.setEnabled(false);
-      button.setText("Checking…");
-    }
-    new Thread(
-            () -> {
-              try {
-                Updates update = Updates.latest(version);
-                runOnUiThread(
-                    () -> {
-                      if (!silent) {
-                        button.setEnabled(true);
-                        button.setText("Check for updates");
-                      }
-                      if (isDestroyed() || isFinishing()) return;
-                      if (update == null) {
-                        if (!silent) notice("Lightspeed is up to date.");
-                        return;
-                      }
-                      if (silent && liveCard != null && liveCard.getVisibility() == View.VISIBLE) {
-                        return;
-                      }
-                      showSheet(
-                          "Update to " + update.version,
-                          "Downloads temporarily, verifies the checksum and signature, updates"
-                              + " Lightspeed in place, and deletes the temporary file.",
-                          "Update now",
-                          () -> downloadAndInstall(update, button),
-                          null,
-                          null,
-                          "Later",
-                          null,
-                          false);
-                    });
-              } catch (Exception e) {
-                runOnUiThread(
-                    () -> {
-                      if (!silent) {
-                        button.setEnabled(true);
-                        button.setText("Check for updates");
-                        notice("Couldn’t check for updates. " + e.getMessage());
-                      }
-                    });
-              }
-            })
-        .start();
-  }
-
-  void downloadAndInstall(Updates update, Button button) {
-    button.setEnabled(false);
-    button.setText("Downloading…");
-    new Thread(
-            () -> {
-              try {
-                update.downloadToCache(
-                    this,
-                    version,
-                    pct ->
-                        runOnUiThread(
-                            () -> {
-                              if (!isDestroyed() && !isFinishing()) {
-                                button.setText("Downloading " + pct + "%");
-                              }
-                            }));
-                runOnUiThread(
-                    () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      if (!isDestroyed() && !isFinishing()) installDownloadedUpdate();
-                    });
-              } catch (Exception e) {
-                runOnUiThread(
-                    () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      notice("Update failed. " + e.getMessage());
-                    });
-              }
-            })
-        .start();
-  }
-
-  void installDownloadedUpdate() {
-    File apk = ApkProvider.updateFile(this);
-    if (!apk.isFile()) {
-      notice("Update file missing. Check again.");
-      return;
-    }
-    if (!getPackageManager().canRequestPackageInstalls()) {
-      pendingInstall = true;
-      showSheet(
-          "Allow app updates",
-          "Enable “Allow from this source” once so Lightspeed can update itself automatically.",
-          "Open Settings",
-          () ->
-              startActivity(
-                  new Intent(
-                      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                      Uri.parse("package:" + getPackageName()))),
-          null,
-          null,
-          "Cancel",
-          () -> {
-            pendingInstall = false;
-            apk.delete();
-          },
-          false);
-      return;
-    }
-    pendingInstall = false;
-    try {
-      Intent intent = new Intent(Intent.ACTION_VIEW);
-      intent.setDataAndType(ApkProvider.contentUri(), "application/vnd.android.package-archive");
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-      startActivity(intent);
-    } catch (Exception e) {
-      notice("Couldn’t open installer. " + e.getMessage());
-    }
-  }
-
   void notice(String text) {
     if (!isDestroyed() && !isFinishing()) Toast.makeText(this, text, Toast.LENGTH_LONG).show();
   }
@@ -1200,9 +1154,7 @@ public class Main extends Activity implements Server.Listener {
     resumed = true;
     activeUI = this;
     syncAccessGate();
-    if (pendingInstall && getPackageManager().canRequestPackageInstalls()) {
-      installDownloadedUpdate();
-    }
+    updates.resume();
   }
 
   void showRunningState() {
@@ -1371,11 +1323,12 @@ public class Main extends Activity implements Server.Listener {
               try {
                 KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
                 ks.load(null);
-                if (!ks.containsAlias("ferry")) {
+                if (!ks.containsAlias("lightspeed")) {
                   KeyPairGenerator g = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
                   g.initialize(
                       new KeyGenParameterSpec.Builder(
-                              "ferry", KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                              "lightspeed",
+                              KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
                           .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
                           .setDigests(
                               KeyProperties.DIGEST_NONE,
@@ -1388,7 +1341,7 @@ public class Main extends Activity implements Server.Listener {
                 String pin =
                     Server.hex(
                             MessageDigest.getInstance("SHA-256")
-                                .digest(ks.getCertificate("ferry").getEncoded()))
+                                .digest(ks.getCertificate("lightspeed").getEncoded()))
                         .toUpperCase(Locale.US);
                 fingerprint = pin;
                 KeyManagerFactory km =
@@ -1397,12 +1350,13 @@ public class Main extends Activity implements Server.Listener {
                 SSLContext tls = SSLContext.getInstance("TLS");
                 tls.init(km.getKeyManagers(), null, null);
                 File rootDir = Environment.getExternalStorageDirectory();
-                File f = new File(rootDir, "Download/Ferry-Link-" + UUID.randomUUID() + ".txt");
+                File f =
+                    new File(rootDir, "Download/Lightspeed-Link-" + UUID.randomUUID() + ".txt");
                 Server s = new Server(tls, ip, rootDir, Build.MODEL, f.getName(), this);
                 try (FileOutputStream stream = new FileOutputStream(f)) {
                   stream.write(
                       Server.utf(
-                          "FERRY2\n" + ip.getHostAddress() + "\n" + pin + "\n" + f.getName()));
+                          "LIGHTSPEED2\n" + ip.getHostAddress() + "\n" + pin + "\n" + f.getName()));
                 } catch (Exception e) {
                   s.close();
                   throw e;
@@ -1501,8 +1455,12 @@ public class Main extends Activity implements Server.Listener {
                   "Allow " + displayHost + "?",
                   "Match code "
                       + check
-                      + " on your Mac before allowing access. Trusted Macs connect silently next"
-                      + " time.",
+                      + " on your Mac. "
+                      + (ui.readOnly()
+                          ? "Wi-Fi access can read all shared storage."
+                          : "Wi-Fi access can read, change and delete files throughout shared"
+                              + " storage.")
+                      + " Trusted Macs reconnect silently with the current access setting.",
                   "Trust this Mac",
                   () -> {
                     if (gen != generation || !ui.resumed || ui != activeUI || server == null)
@@ -1659,6 +1617,12 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void onDestroy() {
+    if (shareImport != null) {
+      shareImport.cancel();
+      importSheet.dismiss();
+      shareImport = null;
+      importSheet = null;
+    }
     if (activeUI == this) activeUI = null;
     super.onDestroy();
   }

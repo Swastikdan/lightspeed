@@ -131,9 +131,11 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 ## Security model
 
 - **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
-- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores an independent random 256-bit credential per phone certificate in `~/Library/Application Support/Twinport/` with mode `0600`. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Read-only over Wi-Fi** lets a connected Mac browse and download shared storage. Changing the setting stops the sharing session. USB access is controlled separately by Android.
+- **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Cancelling discards the unfinished file and retains completed files.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.
-- **Protected paths** block remote writes/creates/moves/deletes targeting `Ferry-Link-*`, `Ferry-USB-*`, `Android/data`, and `Android/obb`.
+- **Protected paths** block remote writes/creates/moves/deletes targeting `Lightspeed-Link-*`, `Lightspeed-USB-*`, `Android/data`, and `Android/obb`.
 
 ## Downloads & installing
 
@@ -174,7 +176,7 @@ The Mac workspace depends on Android. Turbo compiles the native apps in parallel
 ### Prerequisites
 
 - **macOS** needs Xcode with `swift format` and Homebrew packages `libmtp` and `libusb`.
-- **Android** needs JDK 17, Android SDK 36, build tools 36.0.0 and the command-line tools including Android Lint. Set `JAVA_HOME` and `ANDROID_HOME` to their installation paths. Set `LIGHTSPEED_KEYSTORE` to keep the same signing key across updates. It defaults to `~/.android/ferry-local.p12`.
+- **Android** needs JDK 17, Android SDK 36, build tools 36.0.0 and the command-line tools including Android Lint. Set `JAVA_HOME` and `ANDROID_HOME` to their installation paths. Set `LIGHTSPEED_KEYSTORE` to keep the same signing key across updates. It defaults to `~/.android/lightspeed-local.p12`.
 - **Web** needs only the root install. Run `pnpm run dev:web` for development.
 
 ### Build locally with CreateKit
@@ -196,9 +198,9 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 ## CI/CD & Releases
 
-[PR validation](.github/workflows/ci.yml) runs formatting checks, lint, builds and tests for changes targeting `main`. It uses a temporary Android signing key and does not deploy or publish.
+[PR validation](.github/workflows/ci.yml) selects Android, macOS and web from the diff against the PR base. The jobs run in parallel. Android server and fixture changes also run the Mac TLS tests. Successful workspace checks are cached by input tree within the PR, even when another job fails. A failed check runs again on the next push. PR APKs use a temporary signing key. Mac PR bundles use the latest published APK.
 
-[Release](.github/workflows/release.yml) checks each push to `main` for a merged PR matching the commit. Direct pushes skip publication. A merge rebuilds the apps, verifies the artifacts, publishes a GitHub Release with the ZIP, APK and checksums, and uploads the verified builds and `update.json` manifest to **itch.io** (`swastik-git-dev/lightspeed`) when `ITCH_API_KEY` is configured. In-app updates and landing-page downloads are served from itch.io through the reusable owner-locked Cloudflare Worker at `flux.swastik.workers.dev/games/lightspeed/...`. Vercel automatically builds and deploys the landing page on push to `main`.
+[Release](.github/workflows/release.yml) handles merged PRs on `main`. It compares native inputs with the last published release and builds only changed native apps. A Mac release embeds the new signed APK when both apps changed, or the verified previous APK for Mac-only changes. GitHub and itch.io receive the changed binaries and checksums. The shared release tag follows the existing version scheme. Each platform keeps its own last shipped version, notes, URL and checksum in the itch.io update manifest. Web-only merges deploy through Vercel and skip native publication.
 
 Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
@@ -208,12 +210,15 @@ With `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG` and `CIRCLECI_PIPELINE_DEFINITION
 
 CircleCI retrieves the public Android artifact through nightly.link and verifies its SHA-256 against the Android job before packaging. The Android signing key stays on GitHub. GitHub compares the embedded APK to the original before publishing.
 
-The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the application ID `local.ferry` and update provider authority stable for existing installations.
+The Mac bundle ID is `local.lightspeed.app` and the Finder extension is `local.lightspeed.app.share`. From 0.0.9 or earlier, quit the app, manually replace it in Applications and enable the new extension. Previous settings and pairings do not transfer.
+
+The Android Java sources live in `apps/android/src/local/lightspeed`. The Android application ID is `local.lightspeed`. When upgrading from 0.0.9 or earlier, stop sharing on the old phone app, install the new APK manually, grant permissions, and pair again with the updated Mac app. The two Android installs can coexist. Remove the old one once the new connection works.
 
 ### Optional repository setup
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
 - **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. PR validation uses a temporary key. Releases require the signing certificate used by v0.0.1.
+- **Mac update signatures** use an Ed25519 PKCS#8 PEM stored as `LIGHTSPEED_MAC_UPDATE_SIGNING_KEY` in the GitHub `release` environment. The app checks the signature over its version, SHA-256, URL and notes. To rotate keys, ship both public keys in `AppUpdate.publisherKeys` with the current signer before switching the publishing key.
 - **itch.io publishing & in-app updates:** Add the `ITCH_API_KEY` repository secret (from the `swastik-git-dev` itch.io account) so releases upload builds and `update.json` to `swastik-git-dev/lightspeed`.
 
 ## Landing page
@@ -230,3 +235,13 @@ Lightspeed is built for community contributions — everyone is welcome to help 
 - **Have a fix or feature?** Open a [Pull Request](https://github.com/Swastikdan/lightspeed/pulls) with your changes. Every PR runs the CI build & test suite automatically.
 - **Review & merge timing:** PRs will be reviewed and merged, though it may take some time.
 - **Need your changes right away?** Don't wait on a merge or release — just follow the [Build locally with CreateKit](#build-locally-with-createkit) instructions above (`./createkit/build.sh`) to build and run your own copy of Lightspeed immediately.
+
+### F-Droid
+
+The [F-Droid submission](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/63286) is awaiting review. It uses the same Android package ID, `local.lightspeed`. Run
+`LIGHTSPEED_VERSION=0.0.10 LIGHTSPEED_BUILD=10 bash apps/android/check-fdroid.sh`
+to build and check the unsigned APK in `apps/android/dist/Lightspeed-unsigned.apk`.
+This variant omits the installer permission, APK provider and self-update client.
+F-Droid signs the APK and handles updates after acceptance. Switching between
+F-Droid and direct downloads requires uninstalling the differently signed build
+and pairing again. The submission recipe lives in `docs/fdroid/local.lightspeed.yml`.

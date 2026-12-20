@@ -24,62 +24,23 @@ mac_zip="$dist_dir/Lightspeed-macOS.zip"
 apk_file="$dist_dir/Lightspeed.apk"
 sums_file="$dist_dir/SHA256SUMS.txt"
 
-for file in "$mac_zip" "$apk_file" "$sums_file"; do
-  [[ -s "$file" ]] || { echo "Missing release asset: $file" >&2; exit 1; }
-done
+[[ -s "$sums_file" && ( -s "$mac_zip" || -s "$apk_file" ) ]] || exit 1
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
 manifest="$work/update-manifest/update.json"
 mkdir -p "$work/update-manifest"
-LIGHTSPEED_MANIFEST_OUT="$manifest" \
-  LIGHTSPEED_VERSION="$version" \
-  LIGHTSPEED_TAG="$release_tag" \
-  LIGHTSPEED_ORIGIN="$origin" \
-  LIGHTSPEED_SUMS="$sums_file" \
-  LIGHTSPEED_NOTES="$notes_file" \
-  node -e '
-const fs = require("node:fs");
-const sums = fs.readFileSync(process.env.LIGHTSPEED_SUMS, "utf8");
-const hashFor = (name) => {
-  for (const line of sums.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const [hash, rawName] = trimmed.split(/\s+/, 2);
-    const clean = (rawName || "").replace(/^\*/, "").replace(/^\.\//, "");
-    if (/^[a-f0-9]{64}$/i.test(hash) && clean === name) return hash.toLowerCase();
-  }
-  throw new Error(`Missing SHA-256 entry for ${name}`);
-};
-const notesPath = process.env.LIGHTSPEED_NOTES;
-const notes = notesPath && fs.existsSync(notesPath)
-  ? fs.readFileSync(notesPath, "utf8").trim()
-  : "";
-const origin = process.env.LIGHTSPEED_ORIGIN;
-const tag = process.env.LIGHTSPEED_TAG;
-const manifest = {
-  version: process.env.LIGHTSPEED_VERSION,
-  tag,
-  notes,
-  macos: {
-    channel: "macos-arm64",
-    asset: "Lightspeed-macOS.zip",
-    sha256: hashFor("Lightspeed-macOS.zip"),
-    url: `${origin}/games/lightspeed/macos-arm64/${tag}`,
-  },
-  android: {
-    channel: "android",
-    asset: "Lightspeed.apk",
-    sha256: hashFor("Lightspeed.apk"),
-    url: `${origin}/games/lightspeed/android/${tag}`,
-  },
-};
-fs.writeFileSync(process.env.LIGHTSPEED_MANIFEST_OUT, JSON.stringify(manifest, null, 2) + "\n");
-'
+if [[ ! -s "$mac_zip" || ! -s "$apk_file" ]]; then
+  curl -fsSL --retry 3 --max-time 60 "$origin/games/lightspeed/update-manifest/latest" -o "$work/previous.json"
+fi
+node createkit/update-manifest.mjs "$dist_dir" "$notes_file" "$work/previous.json" \
+  "$origin" "$version" "$release_tag" > "$manifest"
 
+unset LIGHTSPEED_MAC_UPDATE_SIGNING_KEY
 curl --fail --silent --show-error --location --retry 2 --max-time 60 \
   'https://broth.itch.zone/butler/linux-amd64/15.24.0/archive/default' --output "$work/butler.zip"
+echo "bee1d708b5ed3dc7efcda3b5416ad5ca87a04d7e5fb6ebada510f3ba0cba3b69  $work/butler.zip" | sha256sum -c -
 unzip -q "$work/butler.zip" -d "$work"
 chmod +x "$work/butler"
 
@@ -91,7 +52,7 @@ push_single() {
   "$work/butler" push "$work/$channel" "$target:$channel" --userversion "$release_tag"
 }
 
-push_single macos-arm64 "$mac_zip"
-push_single android "$apk_file"
+if [[ -s "$mac_zip" ]]; then push_single macos-arm64 "$mac_zip"; fi
+if [[ -s "$apk_file" ]]; then push_single android "$apk_file"; fi
 push_single checksums "$sums_file"
 "$work/butler" push "$work/update-manifest" "$target:update-manifest" --userversion "$release_tag"

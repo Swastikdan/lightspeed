@@ -31,7 +31,6 @@ struct AppUpdate: Equatable {
     "flux-itch-downloads.swastik.workers.dev",
   ]
   static let assetName = "Lightspeed-macOS.zip"
-  static let fallbackAsset = "Galileo-macOS.zip"
   static let checksumAsset = "SHA256SUMS.txt"
 
   let version: String
@@ -100,23 +99,32 @@ struct AppUpdate: Equatable {
     return scoped.isEmpty ? body.trimmingCharacters(in: .whitespacesAndNewlines) : scoped
   }
 
-  /// Compact summary suitable for alerts and status notices (mirrors Flux).
-  static func notesSummary(_ notes: String, maxLength: Int = 240) -> String {
-    let summary =
-      notes
-      .split(separator: "\n")
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .filter { !$0.isEmpty && $0.lowercased() != "what's new" }
-      .prefix(3)
-      .map { line -> String in
-        if line.hasPrefix("- ") || line.hasPrefix("* ") {
-          return String(line.dropFirst(2))
-        }
-        return line
+  // Display plain text only after verifying the original, unmodified notes.
+  static func notesSummary(_ notes: String) -> String {
+    var items = [String]()
+    for raw in notes.split(whereSeparator: { $0.isNewline }) {
+      let line = raw.trimmingCharacters(in: .whitespaces)
+      if line.hasPrefix("#") || line.hasPrefix("[Pull request #") { continue }
+      let plain =
+        line
+        .replacingOccurrences(of: #"^[-*+]\s+"#, with: "", options: .regularExpression)
+        .replacingOccurrences(
+          of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression
+        )
+        .replacingOccurrences(of: "**", with: "")
+        .replacingOccurrences(of: "__", with: "")
+        .replacingOccurrences(of: "`", with: "")
+      guard !plain.isEmpty, !["what's new", "what’s new"].contains(plain.lowercased()) else {
+        continue
       }
-      .joined(separator: " · ")
-    guard summary.count > maxLength else { return summary }
-    return String(summary.prefix(maxLength - 1)) + "…"
+      let sentence = plain.components(separatedBy: ". ").first ?? plain
+      let item = sentence == plain ? plain : sentence + "."
+      if item.count > 220 { continue }
+      if (items.joined().count + item.count) > 220 { break }
+      items.append(item)
+      if items.count == 3 { break }
+    }
+    return items.map { "• " + $0 }.joined(separator: "\n")
   }
 
   /// Parses standard `sha256sum` output (`<hash>  <name>` or `<hash> *<name>`).
@@ -168,16 +176,21 @@ struct AppUpdate: Equatable {
   }
 
   /// Parses the itch.io-hosted `update.json` manifest published alongside each release.
-  static func parseManifest(_ data: Data, installed: String = currentVersion) throws -> AppUpdate? {
+  static let publisherKeys = [Data(base64Encoded: "zSGRsiAvgGuf3/7Z8v+og03/jXwhCaw4BZ6rVG87SWM=")!]
+
+  static func parseManifest(
+    _ data: Data, installed: String = currentVersion,
+    keys: [Data] = publisherKeys
+  ) throws -> AppUpdate? {
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let rawVersion = json["version"] as? String,
+      let macos = json["macos"] as? [String: Any],
+      let rawVersion = (macos["version"] ?? json["version"]) as? String,
       let version = versionFromTag(rawVersion)
     else {
       throw Failure("Unexpected update manifest payload.")
     }
     guard try isNewer(version, than: installed) else { return nil }
-    guard let macos = json["macos"] as? [String: Any],
-      let rawURL = macos["url"] as? String,
+    guard let rawURL = macos["url"] as? String,
       let downloadURL = URL(string: rawURL),
       downloadURL.scheme?.lowercased() == "https",
       downloadURL.user == nil,
@@ -192,11 +205,22 @@ struct AppUpdate: Equatable {
       throw Failure("Update manifest is missing a valid SHA-256 checksum.")
     }
     let name = (macos["asset"] as? String) ?? assetName
-    let notes = (json["notes"] as? String) ?? ""
+    let notes = (macos["notes"] as? String) ?? (json["notes"] as? String) ?? ""
+    let payload = ["Lightspeed macOS v1", version, rawHash, rawURL, notes].joined(separator: "\n")
+    guard name == assetName, let encoded = macos["signature"] as? String,
+      let signature = Data(base64Encoded: encoded),
+      keys.contains(where: { bytes in
+        guard let key = try? Curve25519.Signing.PublicKey(rawRepresentation: bytes) else {
+          return false
+        }
+        return key.isValidSignature(signature, for: Data(payload.utf8))
+      })
+    else { throw Failure("Update publisher signature is missing or invalid.") }
     return AppUpdate(
       version: version,
       url: downloadURL,
-      releaseURL: downloadURL,
+      releaseURL: URL(string: "https://github.com/Swastikdan/lightspeed/releases/tag/")!
+        .appendingPathComponent("v" + version),
       assetName: name,
       expectedSHA256: rawHash,
       checksumURL: nil,
@@ -205,12 +229,14 @@ struct AppUpdate: Equatable {
   }
 
   static func latest(installed: String = currentVersion) throws -> AppUpdate? {
-    if let feed = ProcessInfo.processInfo.environment["LIGHTSPEED_UPDATE_FEED"]?
-      .trimmingCharacters(in: .whitespacesAndNewlines), !feed.isEmpty
-    {
-      return try feedUpdate(feed, installed: installed)
-    }
+    #if DEBUG
+      if let feed = ProcessInfo.processInfo.environment["LIGHTSPEED_UPDATE_FEED"]?
+        .trimmingCharacters(in: .whitespacesAndNewlines), !feed.isEmpty
+      {
+        return try feedUpdate(feed, installed: installed)
+      }
 
+    #endif
     var request = URLRequest(url: manifestURL)
     request.timeoutInterval = 15
     request.setValue("Lightspeed-macOS/\(installed)", forHTTPHeaderField: "User-Agent")
@@ -339,6 +365,20 @@ struct AppUpdate: Equatable {
       return staged
     }
 
+    let inspect = Process()
+    inspect.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+    inspect.arguments = ["-Z", "-t", archive.path]
+    let summary = Pipe()
+    inspect.standardOutput = summary
+    inspect.environment = ["LC_ALL": "C"]
+    try inspect.run()
+    let totals = String(decoding: summary.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      .split(separator: " ")
+    inspect.waitUntilExit()
+    guard inspect.terminationStatus == 0, totals.count >= 4,
+      let entries = Int(totals[0]), (1...4096).contains(entries),
+      let size = Int(totals[2]), (1...128 * 1024 * 1024).contains(size)
+    else { throw Failure("Invalid or oversized update archive.") }
     let extractDir = workDir.appendingPathComponent("app")
     try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
     let unzip = Process()
@@ -386,12 +426,12 @@ struct AppUpdate: Equatable {
         request.timeoutInterval = 120
         request.setValue(
           "Lightspeed-macOS/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
-        let (temp, response) = try Self.downloadSync(request, onProgress: onProgress)
+        let (archive, response) = try Self.performSync(
+          request, limit: 32 * 1024 * 1024, progress: onProgress)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-          try? fm.removeItem(at: temp)
           throw Failure("Couldn’t download the update.")
         }
-        try fm.moveItem(at: temp, to: archiveURL)
+        try archive.write(to: archiveURL, options: .withoutOverwriting)
       }
 
       onProgress?(.installing)
@@ -460,62 +500,17 @@ struct AppUpdate: Equatable {
     }
   }
 
-  private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(
-      _ session: URLSession,
-      task: URLSessionTask,
-      willPerformHTTPRedirection response: HTTPURLResponse,
-      newRequest request: URLRequest,
-      completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-      guard let url = request.url,
-        url.scheme?.lowercased() == "https",
-        url.user == nil,
-        !(url.query?.lowercased().contains("api_key=") ?? false)
-      else {
-        completionHandler(nil)
-        return
-      }
-      completionHandler(request)
-    }
-  }
-
-  private static func performSync(_ request: URLRequest) throws -> (Data, URLResponse) {
+  private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     let sem = DispatchSemaphore(value: 0)
-    final class Box: @unchecked Sendable {
-      var data: Data?
-      var response: URLResponse?
-      var error: Error?
-    }
-    let box = Box()
-    let session = URLSession(
-      configuration: .ephemeral, delegate: RedirectGuard(), delegateQueue: nil)
-    defer { session.finishTasksAndInvalidate() }
-    session.dataTask(with: request) { d, r, e in
-      box.data = d
-      box.response = r
-      box.error = e
-      sem.signal()
-    }.resume()
-    guard sem.wait(timeout: .now() + 20) == .success else {
-      throw Failure("Timed out contacting the update server.")
-    }
-    if let error = box.error { throw error }
-    guard let data = box.data, let response = box.response else {
-      throw Failure("No response from the update server.")
-    }
-    return (data, response)
-  }
-
-  private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    let sem = DispatchSemaphore(value: 0)
-    let onProgress: ((UpdateProgress) -> Void)?
-    var location: URL?
+    let limit: Int
+    let progress: ((UpdateProgress) -> Void)?
+    var data = Data()
     var response: URLResponse?
     var error: Error?
 
-    init(onProgress: ((UpdateProgress) -> Void)?) {
-      self.onProgress = onProgress
+    init(limit: Int, progress: ((UpdateProgress) -> Void)?) {
+      self.limit = limit
+      self.progress = progress
     }
 
     func urlSession(
@@ -536,61 +531,41 @@ struct AppUpdate: Equatable {
       completionHandler(request)
     }
 
-    func urlSession(
-      _ session: URLSession,
-      downloadTask: URLSessionDownloadTask,
-      didWriteData bytesWritten: Int64,
-      totalBytesWritten: Int64,
-      totalBytesExpectedToWrite: Int64
-    ) {
-      let total: Int64? = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
-      onProgress?(.downloading(downloaded: totalBytesWritten, total: total))
-    }
-
-    func urlSession(
-      _ session: URLSession,
-      downloadTask: URLSessionDownloadTask,
-      didFinishDownloadingTo location: URL
-    ) {
-      let kept = fm.temporaryDirectory.appendingPathComponent("Lightspeed-\(UUID()).download")
-      do {
-        try fm.moveItem(at: location, to: kept)
-        self.location = kept
-      } catch {
-        self.error = error
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+      guard error == nil, chunk.count <= limit - data.count,
+        dataTask.countOfBytesExpectedToReceive <= Int64(limit)
+      else {
+        error = Failure("Update exceeds the download limit.")
+        dataTask.cancel()
+        return
       }
-      self.response = downloadTask.response
+      data.append(chunk)
+      let size = dataTask.countOfBytesExpectedToReceive
+      progress?(.downloading(downloaded: Int64(data.count), total: size > 0 ? size : nil))
     }
 
     func urlSession(
-      _ session: URLSession,
-      task: URLSessionTask,
-      didCompleteWithError error: Error?
+      _ session: URLSession, task: URLSessionTask, didCompleteWithError failure: Error?
     ) {
-      if let error { self.error = error }
-      if self.response == nil { self.response = task.response }
+      error = error ?? failure
+      response = task.response
       sem.signal()
     }
   }
 
-  private static func downloadSync(
-    _ request: URLRequest,
-    onProgress: ((UpdateProgress) -> Void)?
-  ) throws -> (URL, URLResponse) {
-    let delegate = DownloadDelegate(onProgress: onProgress)
-    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-    defer { session.finishTasksAndInvalidate() }
-    session.downloadTask(with: request).resume()
-    guard delegate.sem.wait(timeout: .now() + 180) == .success else {
-      throw Failure("Download timed out.")
+  private static func performSync(
+    _ request: URLRequest, limit: Int = 256 * 1024,
+    progress: ((UpdateProgress) -> Void)? = nil
+  ) throws -> (Data, URLResponse) {
+    let transfer = Transfer(limit: limit, progress: progress)
+    let session = URLSession(configuration: .ephemeral, delegate: transfer, delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    session.dataTask(with: request).resume()
+    guard transfer.sem.wait(timeout: .now() + request.timeoutInterval + 5) == .success else {
+      throw Failure("Timed out contacting the update server.")
     }
-    if let error = delegate.error {
-      if let location = delegate.location { try? fm.removeItem(at: location) }
-      throw error
-    }
-    guard let location = delegate.location, let response = delegate.response else {
-      throw Failure("Download failed.")
-    }
-    return (location, response)
+    if let error = transfer.error { throw error }
+    guard let response = transfer.response else { throw Failure("No response from update server.") }
+    return (transfer.data, response)
   }
 }

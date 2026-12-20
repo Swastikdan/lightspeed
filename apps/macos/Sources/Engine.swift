@@ -668,7 +668,7 @@ extension Phone {
     }
     try fm.removeItem(at: check)
     let temp =
-      "Ferry-\(UUID())." + (edit.url.pathExtension.isEmpty ? "tmp" : edit.url.pathExtension)
+      "Lightspeed-\(UUID())." + (edit.url.pathExtension.isEmpty ? "tmp" : edit.url.pathExtension)
     var replacement = try local(edit.url)
     replacement.name = temp
     try send(replacement, parent)
@@ -683,7 +683,7 @@ extension Phone {
       throw Failure("Original changed while saving. Both copies are on the phone.")
     }
     let backup =
-      "Ferry-original-\(UUID())."
+      "Lightspeed-original-\(UUID())."
       + (edit.url.pathExtension.isEmpty ? "bak" : edit.url.pathExtension)
     try control?.checkpoint()
     // Complete the rename sequence without pausing between operations.

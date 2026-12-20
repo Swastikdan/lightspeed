@@ -20,7 +20,7 @@ final class Wire {
   private var activeGate: DispatchSemaphore?
   private var stoppedByHost = false
   var isStoppedByHost: Bool { lock.withLock { stoppedByHost } }
-  private let queue = DispatchQueue(label: "ferry.tls")
+  private let queue = DispatchQueue(label: "lightspeed.tls")
   init(_ ip: String, _ pin: String, _ token: String) {
     self.ip = ip
     self.pin = pin
@@ -200,7 +200,7 @@ final class Wireless {
         timeout: resume ? 5 : 36), as: UTF8.self
     ).components(
       separatedBy: "\n")
-    guard fields.count == 3, fields[1].hasPrefix("Ferry-Link-"),
+    guard fields.count == 3, fields[1].hasPrefix("Lightspeed-Link-"),
       ["trusted", "once"].contains(fields[2]), !resume || fields[2] == "trusted"
     else {
       throw Failure("Invalid phone response.")
@@ -318,7 +318,7 @@ final class Wireless {
     }
     let fd = try openSource(item)
     defer { Darwin.close(fd) }
-    let temp = "Ferry-\(UUID()).part"
+    let temp = "Lightspeed-\(UUID()).part"
     let staging = try child(parent, temp)
     let dest = try child(parent, item.name)
     var object: UInt32?
@@ -422,7 +422,7 @@ extension Wire {
   // are sent on this connection. The next connection pins the entire certificate.
   static func fingerprint(_ ip: String, timeout: Double = 5) throws -> String {
     let tls = NWProtocolTLS.Options()
-    let q = DispatchQueue(label: "ferry.certificate")
+    let q = DispatchQueue(label: "lightspeed.certificate")
     let gate = DispatchSemaphore(value: 0)
     let result = Received()
     sec_protocol_options_set_verify_block(

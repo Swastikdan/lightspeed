@@ -4,7 +4,7 @@ func run() throws {
   let p = Phone()
   try p.connect()
   defer { p.close() }
-  let name = "Ferry-tests-\(UUID())"
+  let name = "Lightspeed-tests-\(UUID())"
   let dir = fm.temporaryDirectory.appendingPathComponent(name)
   try fm.createDirectory(at: dir, withIntermediateDirectories: false)
   defer { try? fm.removeItem(at: dir) }
@@ -15,7 +15,7 @@ func run() throws {
   defer {
     p.control = nil
     if let files = try? p.list(parent),
-      files.allSatisfy({ $0.name.hasPrefix("Ferry-") && !$0.directory })
+      files.allSatisfy({ $0.name.hasPrefix("Lightspeed-") && !$0.directory })
     {
       do {
         try p.remove(files, parent: parent)
@@ -24,7 +24,7 @@ func run() throws {
       } catch { print("Cleanup failed", error) }
     }
   }
-  let file = dir.appendingPathComponent("Ferry-data.bin")
+  let file = dir.appendingPathComponent("Lightspeed-data.bin")
   try Data(repeating: 71, count: 32 * 1024 * 1024 + 231).write(to: file)
   let entry = try local(file)
   let gate = CopyControl()
@@ -55,12 +55,12 @@ func run() throws {
   p.control = nil
   p.report = { _ in }
   print("After stop", try p.list(parent).map { $0.size })
-  let url = dir.appendingPathComponent("Ferry-a.txt")
+  let url = dir.appendingPathComponent("Lightspeed-a.txt")
   try Data("original".utf8).write(to: url)
   try p.send(local(url), parent)
-  let item = try p.list(parent).first { $0.name == "Ferry-a.txt" }!
-  try p.rename(item, to: "Ferry-b.txt", parent: parent)
-  let renamed = try p.list(parent).first { $0.name == "Ferry-b.txt" }!
+  let item = try p.list(parent).first { $0.name == "Lightspeed-a.txt" }!
+  try p.rename(item, to: "Lightspeed-b.txt", parent: parent)
+  let renamed = try p.list(parent).first { $0.name == "Lightspeed-b.txt" }!
   let original = dir.appendingPathComponent("original")
   try fm.copyItem(at: url, to: original)
   try Data("edited".utf8).write(to: url)
@@ -68,14 +68,14 @@ func run() throws {
     EditSession(
       item: renamed, parent: parent, volume: p.volume, session: p.session, url: url,
       original: original))
-  let edited = try p.list(parent).first { $0.name == "Ferry-b.txt" }!
+  let edited = try p.list(parent).first { $0.name == "Lightspeed-b.txt" }!
   let readback = dir.appendingPathComponent("edited")
   try download(edited, to: readback, on: p)
   guard fm.contentsEqual(atPath: url.path, andPath: readback.path) else {
     throw Failure("Incorrect edit")
   }
   print("PASS rename, delete and verified edit")
-  let folder = dir.appendingPathComponent("Ferry-folder")
+  let folder = dir.appendingPathComponent("Lightspeed-folder")
   let nested = folder.appendingPathComponent("nested")
   try fm.createDirectory(
     at: nested.appendingPathComponent("empty"), withIntermediateDirectories: true)

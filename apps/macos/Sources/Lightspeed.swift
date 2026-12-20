@@ -204,21 +204,9 @@ struct Home: View {
         }
         Button("Later", role: .cancel) { model.availableUpdate = nil }
       } message: {
-        if let update = model.availableUpdate {
-          let summary = AppUpdate.notesSummary(update.notes)
-          if summary.isEmpty {
-            Text(
-              "Downloads temporarily, verifies the checksum and signature, updates Lightspeed in place, removes the update file, and relaunches."
-            )
-          } else {
-            Text(
-              "What’s new: \(summary)\n\nDownloads temporarily, verifies the checksum and signature, updates Lightspeed in place, and relaunches."
-            )
-          }
-        } else {
-          Text(
-            "Downloads temporarily, verifies the checksum and signature, updates Lightspeed in place, removes the update file, and relaunches."
-          )
+        let summary = AppUpdate.notesSummary(model.availableUpdate?.notes ?? "")
+        if !summary.isEmpty {
+          Text(verbatim: "What’s new\n\n" + summary)
         }
       }
       .alert(

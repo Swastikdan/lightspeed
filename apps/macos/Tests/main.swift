@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 final class Memory: Storage {
   var tree = [UInt32: [Entry]](), data = [UInt32: Data]()
@@ -194,7 +195,12 @@ let sampleBody =
   "### Android\n\n- Android change\n\n### macOS\n\n- `Lightspeed-macOS.zip`\n\nWhat's new\n\n- Faster bonding\n- Auto-update\n"
 let macNotes = AppUpdate.appNotes(from: sampleBody)
 precondition(macNotes == "What's new\n\n- Faster bonding\n- Auto-update")
-precondition(AppUpdate.notesSummary(macNotes) == "Faster bonding · Auto-update")
+precondition(AppUpdate.notesSummary(macNotes) == "• Faster bonding\n• Auto-update")
+let alertNotes =
+  "**Update both apps.**\n- Copy files. More detail.\n- Use **Auto-reconnect**.\n[Pull request #10](url)"
+precondition(
+  AppUpdate.notesSummary(alertNotes) == "• Update both apps.\n• Copy files.\n• Use Auto-reconnect.")
+precondition(AppUpdate.notesSummary("[Pull request #10](url)").isEmpty)
 let fakeSum = String(repeating: "a", count: 64)
 let sumsText =
   "\(fakeSum)  Lightspeed-macOS.zip\n\(String(repeating: "b", count: 64)) *Lightspeed.apk\n"
@@ -215,10 +221,38 @@ let goodManifest = Data(
   """
   {"version":"9.9.9","tag":"v9.9.9-build.9","notes":"- itch.io updates","macos":{"asset":"Lightspeed-macOS.zip","sha256":"\(fakeSum)","url":"https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/v9.9.9-build.9"}}
   """.utf8)
-let parsed = try! AppUpdate.parseManifest(goodManifest, installed: "1.0.0")
+let publisher = Curve25519.Signing.PrivateKey()
+let signingKeys = [publisher.publicKey.rawRepresentation]
+func signedFixture(_ input: Data) throws -> Data {
+  var json = try JSONSerialization.jsonObject(with: input) as! [String: Any]
+  var mac = json["macos"] as! [String: String]
+  let version = mac["version"] ?? (json["version"] as! String)
+  let notes = mac["notes"] ?? (json["notes"] as? String ?? "")
+  let payload = ["Lightspeed macOS v1", version, mac["sha256"]!, mac["url"]!, notes].joined(
+    separator: "\n")
+  mac["signature"] = try publisher.signature(for: Data(payload.utf8)).base64EncodedString()
+  json["macos"] = mac
+  return try JSONSerialization.data(withJSONObject: json)
+}
+let signedManifest = try! signedFixture(goodManifest)
+rejects { _ = try AppUpdate.parseManifest(goodManifest, installed: "1.0.0") }
+rejects { _ = try AppUpdate.parseManifest(signedManifest, installed: "1.0.0") }
+let parsed = try! AppUpdate.parseManifest(
+  signedManifest, installed: "1.0.0", keys: AppUpdate.publisherKeys + signingKeys)
 precondition(parsed?.version == "9.9.9" && parsed?.expectedSHA256 == fakeSum)
+precondition(
+  parsed?.releaseURL.absoluteString
+    == "https://github.com/Swastikdan/lightspeed/releases/tag/v9.9.9")
 precondition(parsed?.notes == "- itch.io updates")
 precondition(try! AppUpdate.parseManifest(goodManifest, installed: "9.9.9") == nil)
+let splitManifest = Data(
+  """
+  {"version":"9.9.9","macos":{"version":"2.0.0","notes":"Mac only","sha256":"\(fakeSum)","url":"https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/v2.0.0-build.2"}}
+  """.utf8)
+precondition(try! AppUpdate.parseManifest(splitManifest, installed: "2.0.0") == nil)
+let splitUpdate = try! AppUpdate.parseManifest(
+  signedFixture(splitManifest), installed: "1.0.0", keys: signingKeys)
+precondition(splitUpdate?.version == "2.0.0" && splitUpdate?.notes == "Mac only")
 let badHostManifest = Data(
   """
   {"version":"9.9.9","macos":{"asset":"Lightspeed-macOS.zip","sha256":"\(fakeSum)","url":"https://evil.example/Lightspeed-macOS.zip"}}

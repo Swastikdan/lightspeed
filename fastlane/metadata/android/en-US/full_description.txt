@@ -1,0 +1,8 @@
+Browse your phone’s shared storage from a Mac, transfer folders in either direction, or send files from the Android share sheet. Lightspeed connects directly over your local network without an account or cloud storage.
+
+• Approve each new Mac on your phone and choose whether to remember it.
+• Use read-only Wi-Fi sharing to prevent changes from the Mac.
+• Combine USB and Wi-Fi for large transfers.
+• Stop sharing from the app or its notification.
+
+The free Lightspeed companion for macOS is required. All files access lets you browse and transfer files across shared storage. The F-Droid build receives updates through F-Droid.

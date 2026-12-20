@@ -82,5 +82,12 @@ async function runGitHub() {
 
 if (!(await runGitHub())) {
   console.log('GitHub macOS runner unavailable. Starting CircleCI.')
+  if (env.SOURCE_RUN) {
+    const { stdout } = await exec('bash', ['createkit/companion.sh'])
+    for (const line of stdout.trim().split('\n')) {
+      const [key, value] = line.split('=')
+      if (key === 'APK_ARTIFACT' || key === 'APK_DIGEST') env[key] = value
+    }
+  }
   await runCircle(release)
 }

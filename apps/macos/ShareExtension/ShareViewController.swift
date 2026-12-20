@@ -38,10 +38,11 @@ final class ShareViewController: NSViewController {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
         .deletingLastPathComponent()
-      if !urls.isEmpty {
+      let files = urls.filter { $0.isFileURL && ($0.host ?? "").isEmpty }
+      if !files.isEmpty {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.open(urls, withApplicationAt: hostURL, configuration: config) { _, _ in
+        NSWorkspace.shared.open(files, withApplicationAt: hostURL, configuration: config) { _, _ in
           ctx.completeRequest(returningItems: nil, completionHandler: nil)
         }
       } else {

@@ -1,4 +1,5 @@
 import Network
+import Security
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -111,21 +112,21 @@ final class Browser: ObservableObject {
     }
   }
   private static func loadSavedDevices() -> [TargetDevice] {
-    guard let data = UserDefaults.standard.data(forKey: "twinportDevices"),
+    guard let data = UserDefaults.standard.data(forKey: "lightspeedDevices"),
       let list = try? JSONDecoder().decode([TargetDevice].self, from: data)
     else { return [] }
     let cleaned = migrateDevices(
-      list.filter { $0.pin.flatMap(savedToken) != nil },
-      lastPin: UserDefaults.standard.string(forKey: "ferryPin"),
-      enabled: UserDefaults.standard.bool(forKey: "ferryAuto"))
+      list.filter { $0.pin != nil },
+      lastPin: UserDefaults.standard.string(forKey: "lightspeedPin"),
+      enabled: UserDefaults.standard.bool(forKey: "lightspeedAuto"))
     if cleaned != list, let encoded = try? JSONEncoder().encode(cleaned) {
-      UserDefaults.standard.set(encoded, forKey: "twinportDevices")
+      UserDefaults.standard.set(encoded, forKey: "lightspeedDevices")
     }
     return cleaned
   }
   private func saveDevices() {
     if let data = try? JSONEncoder().encode(savedDevices) {
-      UserDefaults.standard.set(data, forKey: "twinportDevices")
+      UserDefaults.standard.set(data, forKey: "lightspeedDevices")
     }
   }
   private func rememberDevice(name: String, ip: String, pin: String, mode: String) {
@@ -157,11 +158,16 @@ final class Browser: ObservableObject {
   }
   func forgetDevice(_ device: TargetDevice) {
     let defaults = UserDefaults.standard
-    if let pin = device.pin { try? fm.removeItem(at: Self.credentialFile(pin)) }
-    if let pin = device.pin, pin == defaults.string(forKey: "ferryPin") {
-      defaults.set(false, forKey: "ferryAuto")
-      defaults.removeObject(forKey: "ferryIP")
-      defaults.removeObject(forKey: "ferryPin")
+    if let pin = device.pin {
+      do { try Self.removeCredential(pin) } catch {
+        message = error.localizedDescription
+        return
+      }
+    }
+    if let pin = device.pin, pin == defaults.string(forKey: "lightspeedPin") {
+      defaults.set(false, forKey: "lightspeedAuto")
+      defaults.removeObject(forKey: "lightspeedIP")
+      defaults.removeObject(forKey: "lightspeedPin")
       discovery.stop()
     }
     savedDevices.removeAll { $0.id == device.id }
@@ -175,7 +181,9 @@ final class Browser: ObservableObject {
   }
   func shareFiles(_ urls: [URL]) {
     pendingSharePin = nil
-    let valid = urls.filter { $0.isFileURL }
+    let valid = urls.filter {
+      $0.isFileURL && ($0.host ?? "").isEmpty && (try? local($0)) != nil
+    }
     guard !valid.isEmpty else { return }
     if let onOpenWindow {
       onOpenWindow()
@@ -401,17 +409,40 @@ final class Browser: ObservableObject {
   private var polling = false
   private var pollMisses = 0
   // Persist a separate random credential only after both devices approve trust.
-  private static func credentialFile(_ pin: String) -> URL {
-    fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Twinport", isDirectory: true)
-      .appendingPathComponent(digest(Data(pin.utf8)) + ".token")
+  private static func credentialQuery(_ pin: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "Lightspeed device pairing",
+      kSecAttrAccount as String: digest(Data(pin.utf8)),
+    ]
   }
+
+  private static func removeCredential(_ pin: String) throws {
+    let status = SecItemDelete(credentialQuery(pin) as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      throw Failure("Could not remove pairing from Keychain.")
+    }
+  }
+
+  private static func saveCredential(_ token: String, for pin: String) throws {
+    let query = credentialQuery(pin)
+    let value = [kSecValueData as String: Data(token.utf8)]
+    var status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
+    if status == errSecDuplicateItem {
+      status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+    }
+    guard status == errSecSuccess else { throw Failure("Could not save pairing in Keychain.") }
+  }
+
   private static func savedToken(_ pin: String) -> String? {
-    guard let raw = try? String(contentsOf: credentialFile(pin), encoding: .utf8),
-      raw.utf8.count == 64, raw.allSatisfy({ $0.isHexDigit })
-    else { return nil }
-    return raw
+    var query = credentialQuery(pin)
+    query[kSecReturnData as String] = true
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    guard status == errSecSuccess, let data = result as? Data, data.count == 64 else { return nil }
+    return String(data: data, encoding: .ascii)
   }
+
   private static func pairingToken(_ pin: String) throws -> String {
     if let saved = savedToken(pin) { return saved }
     var bytes = [UInt8](repeating: 0, count: 32)
@@ -442,18 +473,10 @@ final class Browser: ObservableObject {
       return alert.runModal() == .alertSecondButtonReturn
     }
     guard accepted else { throw Failure("Pairing cancelled.") }
-    let file = Self.credentialFile(wire.pin)
     if link.trusted {
-      try fm.createDirectory(
-        at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
-        attributes: [.posixPermissions: 0o700])
-      guard
-        fm.createFile(
-          atPath: file.path, contents: Data(wire.token.utf8),
-          attributes: [.posixPermissions: 0o600])
-      else { throw Failure("Could not save pairing.") }
+      try Self.saveCredential(wire.token, for: wire.pin)
     } else {
-      try? fm.removeItem(at: file)
+      try Self.removeCredential(wire.pin)
     }
   }
   private var cableSuppressed = false
@@ -587,9 +610,9 @@ final class Browser: ObservableObject {
       self.setupMessage = ""
       self.resumeReconnection()
       self.cableStatus = ""
-      UserDefaults.standard.set(link.wire.ip, forKey: "ferryIP")
-      UserDefaults.standard.set(link.wire.pin, forKey: "ferryPin")
-      UserDefaults.standard.set(link.trusted, forKey: "ferryAuto")
+      UserDefaults.standard.set(link.wire.ip, forKey: "lightspeedIP")
+      UserDefaults.standard.set(link.wire.pin, forKey: "lightspeedPin")
+      UserDefaults.standard.set(link.trusted, forKey: "lightspeedAuto")
       if link.trusted {
         self.rememberDevice(name: name, ip: link.wire.ip, pin: link.wire.pin, mode: label)
         self.title = self.savedDevices.first?.displayName ?? name
@@ -674,7 +697,7 @@ final class Browser: ObservableObject {
       { error in
         if let error, log {
           try? error.localizedDescription.write(
-            to: fm.temporaryDirectory.appendingPathComponent("Ferry-connection-result.txt"),
+            to: fm.temporaryDirectory.appendingPathComponent("Lightspeed-connection-result.txt"),
             atomically: true, encoding: .utf8)
         }
       }
@@ -683,7 +706,7 @@ final class Browser: ObservableObject {
       let report = try link.testLinks(device.control)
       if log {
         try? report.write(
-          to: fm.temporaryDirectory.appendingPathComponent("Ferry-connection-result.txt"),
+          to: fm.temporaryDirectory.appendingPathComponent("Lightspeed-connection-result.txt"),
           atomically: true, encoding: .utf8)
       }
       DispatchQueue.main.async { self.testResult = report }
@@ -696,7 +719,7 @@ final class Browser: ObservableObject {
       cableSuppressed = true
       reconnectPaused = true
       UserDefaults.standard.set(true, forKey: "cablePaused")
-      UserDefaults.standard.set(false, forKey: "ferryAuto")
+      UserDefaults.standard.set(false, forKey: "lightspeedAuto")
     }
     lostPhone()
     wirelessAddress = nil
@@ -994,7 +1017,7 @@ final class Browser: ObservableObject {
           open(path)
         } else {
           showWiFi = true
-          useWiFi(address, code: UserDefaults.standard.string(forKey: "ferryPin") ?? "")
+          useWiFi(address, code: UserDefaults.standard.string(forKey: "lightspeedPin") ?? "")
         }
       }
       return
@@ -1064,8 +1087,8 @@ final class Browser: ObservableObject {
   var staleTempFiles: [Entry] {
     guard online, !busy else { return [] }
     return android.filter {
-      !$0.directory && $0.name.hasPrefix("Ferry-") && $0.name.hasSuffix(".part")
-        && UUID(uuidString: String($0.name.dropFirst(6).dropLast(5))) != nil
+      !$0.directory && $0.name.hasPrefix("Lightspeed-") && $0.name.hasSuffix(".part")
+        && UUID(uuidString: String($0.name.dropFirst("Lightspeed-".count).dropLast(5))) != nil
     }
   }
   func cleanTempFiles() {
@@ -1230,7 +1253,7 @@ extension Browser {
     do {
       try validate(item.name)
       let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Twinport/Edits/\(UUID())")
+        .appendingPathComponent("Lightspeed/Edits/\(UUID())")
       try fm.createDirectory(at: dir, withIntermediateDirectories: true)
       let edit = EditSession(
         item: item, parent: path.last?.id ?? .max, volume: volume, session: key,

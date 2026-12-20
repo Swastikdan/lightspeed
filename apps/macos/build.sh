@@ -7,8 +7,8 @@ if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
   fi
 fi
 default_version=$(tr -d '[:space:]' < ../../VERSION 2>/dev/null || echo 0.0.2)
-version=${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-$default_version}}
-build_num=${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-2}}
+version=${LIGHTSPEED_VERSION:-$default_version}
+build_num=${LIGHTSPEED_BUILD:-2}
 prefix=$(brew --prefix)
 target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 compiled="$PWD/.native-build"
@@ -27,7 +27,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleName</key><string>Lightspeed</string>
 <key>CFBundleDisplayName</key><string>Lightspeed</string>
 <key>CFBundleExecutable</key><string>Lightspeed</string>
-<key>CFBundleIdentifier</key><string>local.twinport.app</string>
+<key>CFBundleIdentifier</key><string>local.lightspeed.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$build_num</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
@@ -73,7 +73,7 @@ cat > "$ext/Info.plist" <<EXTPLIST
 <key>CFBundleName</key><string>Lightspeed</string>
 <key>CFBundleDisplayName</key><string>Lightspeed</string>
 <key>CFBundleExecutable</key><string>LightspeedShare</string>
-<key>CFBundleIdentifier</key><string>local.twinport.app.share</string>
+<key>CFBundleIdentifier</key><string>local.lightspeed.app.share</string>
 <key>CFBundlePackageType</key><string>XPC!</string>
 <key>CFBundleVersion</key><string>$build_num</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
