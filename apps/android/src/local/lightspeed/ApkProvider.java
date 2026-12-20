@@ -11,8 +11,8 @@ import java.io.*;
 // Minimal read-only provider exposing strictly the cached update APK to Android's package
 // installer.
 public final class ApkProvider extends ContentProvider {
-  static final String AUTHORITY = "local.ferry.updates";
-  static final String FILE_NAME = "Twinport.apk";
+  static final String AUTHORITY = "local.lightspeed.updates";
+  static final String FILE_NAME = "Lightspeed.apk";
 
   static File updateFile(Context context) {
     File dir = new File(context.getCacheDir(), "updates");

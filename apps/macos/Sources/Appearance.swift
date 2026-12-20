@@ -42,7 +42,7 @@ struct LightspeedButton: ButtonStyle {
 
 struct WiFiSetup: View {
   @ObservedObject var model: Browser
-  @State var address = UserDefaults.standard.string(forKey: "ferryIP") ?? ""
+  @State var address = UserDefaults.standard.string(forKey: "lightspeedIP") ?? ""
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {

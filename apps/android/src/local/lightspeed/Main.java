@@ -299,7 +299,9 @@ public class Main extends Activity implements Server.Listener {
           });
     }
 
-    dialog.setContentView(sheet);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(sheet);
+    dialog.setContentView(scroll);
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -413,7 +415,7 @@ public class Main extends Activity implements Server.Listener {
     gate.setPadding(dp(18), dp(24), dp(18), dp(24));
     scroll.addView(gate);
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.twinport);
+    logo.setImageResource(R.mipmap.lightspeed);
     gate.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
     text(gate, "Set up Lightspeed", 26, INK, true).setPadding(0, dp(16), 0, dp(6));
     text(
@@ -497,7 +499,7 @@ public class Main extends Activity implements Server.Listener {
     root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.twinport);
+    logo.setImageResource(R.mipmap.lightspeed);
     logo.setClipToOutline(true);
     logo.setOutlineProvider(
         new ViewOutlineProvider() {
@@ -1103,12 +1105,17 @@ public class Main extends Activity implements Server.Listener {
                       }
                       showSheet(
                           "Update to " + update.version,
-                          "Downloads temporarily, verifies the checksum and signature, updates"
-                              + " Lightspeed in place, and deletes the temporary file.",
+                          update.summary.isEmpty() ? "" : "What’s new\n\n" + update.summary,
                           "Update now",
                           () -> downloadAndInstall(update, button),
-                          null,
-                          null,
+                          "Release notes",
+                          () -> {
+                            try {
+                              startActivity(new Intent(Intent.ACTION_VIEW, update.releaseUrl));
+                            } catch (ActivityNotFoundException e) {
+                              notice("No browser available to open release notes.");
+                            }
+                          },
                           "Later",
                           null,
                           false);
@@ -1463,11 +1470,12 @@ public class Main extends Activity implements Server.Listener {
               try {
                 KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
                 ks.load(null);
-                if (!ks.containsAlias("ferry")) {
+                if (!ks.containsAlias("lightspeed")) {
                   KeyPairGenerator g = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
                   g.initialize(
                       new KeyGenParameterSpec.Builder(
-                              "ferry", KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                              "lightspeed",
+                              KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
                           .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
                           .setDigests(
                               KeyProperties.DIGEST_NONE,
@@ -1480,7 +1488,7 @@ public class Main extends Activity implements Server.Listener {
                 String pin =
                     Server.hex(
                             MessageDigest.getInstance("SHA-256")
-                                .digest(ks.getCertificate("ferry").getEncoded()))
+                                .digest(ks.getCertificate("lightspeed").getEncoded()))
                         .toUpperCase(Locale.US);
                 fingerprint = pin;
                 KeyManagerFactory km =
@@ -1489,12 +1497,13 @@ public class Main extends Activity implements Server.Listener {
                 SSLContext tls = SSLContext.getInstance("TLS");
                 tls.init(km.getKeyManagers(), null, null);
                 File rootDir = Environment.getExternalStorageDirectory();
-                File f = new File(rootDir, "Download/Ferry-Link-" + UUID.randomUUID() + ".txt");
+                File f =
+                    new File(rootDir, "Download/Lightspeed-Link-" + UUID.randomUUID() + ".txt");
                 Server s = new Server(tls, ip, rootDir, Build.MODEL, f.getName(), this);
                 try (FileOutputStream stream = new FileOutputStream(f)) {
                   stream.write(
                       Server.utf(
-                          "FERRY2\n" + ip.getHostAddress() + "\n" + pin + "\n" + f.getName()));
+                          "LIGHTSPEED2\n" + ip.getHostAddress() + "\n" + pin + "\n" + f.getName()));
                 } catch (Exception e) {
                   s.close();
                   throw e;

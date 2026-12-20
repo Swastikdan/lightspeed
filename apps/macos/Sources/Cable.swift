@@ -14,11 +14,11 @@ struct CableOffer {
   }
   init?(_ bytes: Data, name: String) {
     let fields = String(decoding: bytes, as: UTF8.self).components(separatedBy: "\n")
-    guard fields.count == 4, fields[0] == "FERRY2", Self.validIP(fields[1]),
+    guard fields.count == 4, fields[0] == "LIGHTSPEED2", Self.validIP(fields[1]),
       fields[2].utf8.count == 64,
       fields[2].allSatisfy({ $0.isHexDigit }), fields[3] == name,
-      name.hasPrefix("Ferry-Link-"), name.hasSuffix(".txt"),
-      UUID(uuidString: String(name.dropFirst(11).dropLast(4))) != nil
+      name.hasPrefix("Lightspeed-Link-"), name.hasSuffix(".txt"),
+      UUID(uuidString: String(name.dropFirst("Lightspeed-Link-".count).dropLast(4))) != nil
     else { return nil }
     address = fields[1]
     fingerprint = fields[2]
@@ -31,7 +31,8 @@ extension Phone {
     let folder = try folderID("Download")
     let files = try list(folder)
     let markers = files.filter {
-      $0.name.hasPrefix("Ferry-Link-") && $0.name.hasSuffix(".txt") && (120...256).contains($0.size)
+      $0.name.hasPrefix("Lightspeed-Link-") && $0.name.hasSuffix(".txt")
+        && (120...256).contains($0.size)
         && !$0.directory
     }.sorted { $0.id > $1.id }
     for file in markers.prefix(4) {
@@ -39,12 +40,6 @@ extension Phone {
       defer { try? fm.removeItem(at: url) }
       try receive(file, url)
       if let offer = CableOffer(try Data(contentsOf: url), name: file.name) { return offer }
-    }
-    if files.contains(where: {
-      $0.name.hasPrefix("Ferry-Link-") && $0.name.hasSuffix(".txt") && $0.size == 51
-        && UUID(uuidString: String($0.name.dropFirst(11).dropLast(4))) != nil
-    }) {
-      throw Failure("Update Lightspeed on Android, then tap Start sharing.")
     }
     return nil
   }
@@ -55,7 +50,7 @@ extension Phone {
     let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: dir, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: dir) }
-    let file = dir.appendingPathComponent("Ferry-USB-" + proof + ".txt")
+    let file = dir.appendingPathComponent("Lightspeed-USB-" + proof + ".txt")
     try Data(proof.utf8).write(to: file)
     let folder = try folderID("Download")
     try send(local(file), folder)

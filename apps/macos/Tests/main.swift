@@ -195,7 +195,12 @@ let sampleBody =
   "### Android\n\n- Android change\n\n### macOS\n\n- `Lightspeed-macOS.zip`\n\nWhat's new\n\n- Faster bonding\n- Auto-update\n"
 let macNotes = AppUpdate.appNotes(from: sampleBody)
 precondition(macNotes == "What's new\n\n- Faster bonding\n- Auto-update")
-precondition(AppUpdate.notesSummary(macNotes) == "Faster bonding · Auto-update")
+precondition(AppUpdate.notesSummary(macNotes) == "• Faster bonding\n• Auto-update")
+let alertNotes =
+  "**Update both apps.**\n- Copy files. More detail.\n- Use **Auto-reconnect**.\n[Pull request #10](url)"
+precondition(
+  AppUpdate.notesSummary(alertNotes) == "• Update both apps.\n• Copy files.\n• Use Auto-reconnect.")
+precondition(AppUpdate.notesSummary("[Pull request #10](url)").isEmpty)
 let fakeSum = String(repeating: "a", count: 64)
 let sumsText =
   "\(fakeSum)  Lightspeed-macOS.zip\n\(String(repeating: "b", count: 64)) *Lightspeed.apk\n"
@@ -235,6 +240,9 @@ rejects { _ = try AppUpdate.parseManifest(signedManifest, installed: "1.0.0") }
 let parsed = try! AppUpdate.parseManifest(
   signedManifest, installed: "1.0.0", keys: AppUpdate.publisherKeys + signingKeys)
 precondition(parsed?.version == "9.9.9" && parsed?.expectedSHA256 == fakeSum)
+precondition(
+  parsed?.releaseURL.absoluteString
+    == "https://github.com/Swastikdan/lightspeed/releases/tag/v9.9.9")
 precondition(parsed?.notes == "- itch.io updates")
 precondition(try! AppUpdate.parseManifest(goodManifest, installed: "9.9.9") == nil)
 let splitManifest = Data(

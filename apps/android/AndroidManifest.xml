@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.ferry" android:versionCode="2" android:versionName="0.0.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.lightspeed" android:versionCode="2" android:versionName="0.0.2">
 <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -10,7 +10,7 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-<application android:icon="@mipmap/twinport" android:roundIcon="@mipmap/twinport" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="Lightspeed" android:theme="@style/Lightspeed">
+<application android:icon="@mipmap/lightspeed" android:roundIcon="@mipmap/lightspeed" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="Lightspeed" android:theme="@style/Lightspeed">
 <activity android:name="local.lightspeed.Main" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
 <intent-filter>
   <action android:name="android.intent.action.MAIN"/>
@@ -38,5 +38,5 @@
 </intent-filter>
 </activity>
 <service android:name="local.lightspeed.ShareService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
-<provider android:name="local.lightspeed.ApkProvider" android:authorities="local.ferry.updates" android:exported="false" android:grantUriPermissions="true"/>
+<provider android:name="local.lightspeed.ApkProvider" android:authorities="local.lightspeed.updates" android:exported="false" android:grantUriPermissions="true"/>
 </application></manifest>

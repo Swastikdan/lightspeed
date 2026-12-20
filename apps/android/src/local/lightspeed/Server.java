@@ -315,7 +315,7 @@ public final class Server implements Closeable {
     // A cable receipt binds the two transports. It never grants permission by itself.
     if (cable) {
       String proof = hex(MessageDigest.getInstance("SHA-256").digest(utf(marker + token)));
-      File receipt = new File(root, "Download/Ferry-USB-" + proof + ".txt");
+      File receipt = new File(root, "Download/Lightspeed-USB-" + proof + ".txt");
       if (!Files.isRegularFile(receipt.toPath(), LinkOption.NOFOLLOW_LINKS)
           || receipt.length() != 64
           || !MessageDigest.isEqual(Files.readAllBytes(receipt.toPath()), utf(proof))
@@ -370,7 +370,7 @@ public final class Server implements Closeable {
             ? target.getPath().substring(root.getPath().length() + 1)
             : "";
     String name = target.getName();
-    if (name.startsWith("Ferry-Link-") || name.startsWith("Ferry-USB-")) return true;
+    if (name.startsWith("Lightspeed-Link-") || name.startsWith("Lightspeed-USB-")) return true;
     String lower = rel.toLowerCase(Locale.US);
     return lower.equals("android/data")
         || lower.startsWith("android/data/")
@@ -429,7 +429,7 @@ public final class Server implements Closeable {
         if (size < 0 || size > 256 * 1024 || size > in.available())
           throw new IOException("Invalid file size.");
         if (dest.exists()) throw new IOException("Destination already exists.");
-        File temp = File.createTempFile("Ferry-", ".part", dest.getParentFile());
+        File temp = File.createTempFile("Lightspeed-", ".part", dest.getParentFile());
         try {
           in.readFully(state.buffer, 0, size);
           try (OutputStream file = new FileOutputStream(temp)) {
@@ -638,7 +638,7 @@ public final class Server implements Closeable {
         }
       case "write":
         {
-          if (!f.isFile() || !f.getName().matches("Ferry-[A-Fa-f0-9-]+[.]part"))
+          if (!f.isFile() || !f.getName().matches("Lightspeed-[A-Fa-f0-9-]+[.]part"))
             throw new IOException("Missing temporary file.");
           RandomAccessFile file = state.file(f, "rw");
           file.seek(pos);

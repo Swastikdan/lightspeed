@@ -22,6 +22,8 @@ final class Updates {
   static final long MAX_APK_BYTES = 20L * 1024L * 1024L;
   static final int MAX_MANIFEST_BYTES = 256 * 1024;
   final String version;
+  final String summary;
+  final Uri releaseUrl;
   final Uri url;
   final String expectedSha256;
 
@@ -29,7 +31,10 @@ final class Updates {
     void onPercent(int percent);
   }
 
-  private Updates(String version, Uri url, String expectedSha256) {
+  private Updates(String version, Uri url, String expectedSha256, String notes) {
+    this.summary = ReleaseNotes.summary(notes);
+    this.releaseUrl =
+        Uri.parse("https://github.com/Swastikdan/lightspeed/releases/tag/v" + version);
     this.version = version;
     this.url = url;
     this.expectedSha256 = expectedSha256;
@@ -118,7 +123,9 @@ final class Updates {
     if (sha256 == null) {
       throw new IOException("Update manifest is missing a valid SHA-256 checksum.");
     }
-    return new Updates(version, Uri.parse(link), sha256);
+    Object notes = android.has("notes") ? android.opt("notes") : json.opt("notes");
+    return new Updates(
+        version, Uri.parse(link), sha256, notes instanceof String ? (String) notes : "");
   }
 
   static Updates latest(String installed) throws Exception {

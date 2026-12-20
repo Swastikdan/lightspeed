@@ -19,7 +19,7 @@ class Fixture {
             InetAddress.getByName("127.0.0.1"),
             new File(args[1]),
             "Android fixture",
-            "Ferry-Link-12345678-1234-1234-1234-123456789abc.txt",
+            "Lightspeed-Link-12345678-1234-1234-1234-123456789abc.txt",
             new Server.Listener() {
               public boolean approve(String token) {
                 System.out.println("APPROVAL");

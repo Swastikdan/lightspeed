@@ -31,7 +31,6 @@ struct AppUpdate: Equatable {
     "flux-itch-downloads.swastik.workers.dev",
   ]
   static let assetName = "Lightspeed-macOS.zip"
-  static let fallbackAsset = "Galileo-macOS.zip"
   static let checksumAsset = "SHA256SUMS.txt"
 
   let version: String
@@ -100,23 +99,32 @@ struct AppUpdate: Equatable {
     return scoped.isEmpty ? body.trimmingCharacters(in: .whitespacesAndNewlines) : scoped
   }
 
-  /// Compact summary suitable for alerts and status notices (mirrors Flux).
-  static func notesSummary(_ notes: String, maxLength: Int = 240) -> String {
-    let summary =
-      notes
-      .split(separator: "\n")
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .filter { !$0.isEmpty && $0.lowercased() != "what's new" }
-      .prefix(3)
-      .map { line -> String in
-        if line.hasPrefix("- ") || line.hasPrefix("* ") {
-          return String(line.dropFirst(2))
-        }
-        return line
+  // Display plain text only after verifying the original, unmodified notes.
+  static func notesSummary(_ notes: String) -> String {
+    var items = [String]()
+    for raw in notes.split(whereSeparator: { $0.isNewline }) {
+      let line = raw.trimmingCharacters(in: .whitespaces)
+      if line.hasPrefix("#") || line.hasPrefix("[Pull request #") { continue }
+      let plain =
+        line
+        .replacingOccurrences(of: #"^[-*+]\s+"#, with: "", options: .regularExpression)
+        .replacingOccurrences(
+          of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression
+        )
+        .replacingOccurrences(of: "**", with: "")
+        .replacingOccurrences(of: "__", with: "")
+        .replacingOccurrences(of: "`", with: "")
+      guard !plain.isEmpty, !["what's new", "what’s new"].contains(plain.lowercased()) else {
+        continue
       }
-      .joined(separator: " · ")
-    guard summary.count > maxLength else { return summary }
-    return String(summary.prefix(maxLength - 1)) + "…"
+      let sentence = plain.components(separatedBy: ". ").first ?? plain
+      let item = sentence == plain ? plain : sentence + "."
+      if item.count > 220 { continue }
+      if (items.joined().count + item.count) > 220 { break }
+      items.append(item)
+      if items.count == 3 { break }
+    }
+    return items.map { "• " + $0 }.joined(separator: "\n")
   }
 
   /// Parses standard `sha256sum` output (`<hash>  <name>` or `<hash> *<name>`).
@@ -211,7 +219,8 @@ struct AppUpdate: Equatable {
     return AppUpdate(
       version: version,
       url: downloadURL,
-      releaseURL: downloadURL,
+      releaseURL: URL(string: "https://github.com/Swastikdan/lightspeed/releases/tag/")!
+        .appendingPathComponent("v" + version),
       assetName: name,
       expectedSHA256: rawHash,
       checksumURL: nil,

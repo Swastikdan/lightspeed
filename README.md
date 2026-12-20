@@ -131,11 +131,11 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 ## Security model
 
 - **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
-- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. Existing credentials migrate when first used. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. A USB receipt links the transports and requires the same approval as Wi-Fi.
 - **Read-only over Wi-Fi** lets a connected Mac browse and download shared storage. Changing the setting stops the sharing session. USB access is controlled separately by Android.
 - **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Cancelling discards the unfinished file and retains completed files.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.
-- **Protected paths** block remote writes/creates/moves/deletes targeting `Ferry-Link-*`, `Ferry-USB-*`, `Android/data`, and `Android/obb`.
+- **Protected paths** block remote writes/creates/moves/deletes targeting `Lightspeed-Link-*`, `Lightspeed-USB-*`, `Android/data`, and `Android/obb`.
 
 ## Downloads & installing
 
@@ -176,7 +176,7 @@ The Mac workspace depends on Android. Turbo compiles the native apps in parallel
 ### Prerequisites
 
 - **macOS** needs Xcode with `swift format` and Homebrew packages `libmtp` and `libusb`.
-- **Android** needs JDK 17, Android SDK 36, build tools 36.0.0 and the command-line tools including Android Lint. Set `JAVA_HOME` and `ANDROID_HOME` to their installation paths. Set `LIGHTSPEED_KEYSTORE` to keep the same signing key across updates. It defaults to `~/.android/ferry-local.p12`.
+- **Android** needs JDK 17, Android SDK 36, build tools 36.0.0 and the command-line tools including Android Lint. Set `JAVA_HOME` and `ANDROID_HOME` to their installation paths. Set `LIGHTSPEED_KEYSTORE` to keep the same signing key across updates. It defaults to `~/.android/lightspeed-local.p12`.
 - **Web** needs only the root install. Run `pnpm run dev:web` for development.
 
 ### Build locally with CreateKit
@@ -210,7 +210,9 @@ With `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG` and `CIRCLECI_PIPELINE_DEFINITION
 
 CircleCI retrieves the public Android artifact through nightly.link and verifies its SHA-256 against the Android job before packaging. The Android signing key stays on GitHub. GitHub compares the embedded APK to the original before publishing.
 
-The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the application ID `local.ferry` and update provider authority stable for existing installations.
+The Mac bundle ID is `local.lightspeed.app` and the Finder extension is `local.lightspeed.app.share`. From 0.0.9 or earlier, quit the app, manually replace it in Applications and enable the new extension. Previous settings and pairings do not transfer.
+
+The Android Java sources live in `apps/android/src/local/lightspeed`. The Android application ID is `local.lightspeed`. When upgrading from 0.0.9 or earlier, stop sharing on the old phone app, install the new APK manually, grant permissions, and pair again with the updated Mac app. The two Android installs can coexist. Remove the old one once the new connection works.
 
 ### Optional repository setup
 

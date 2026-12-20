@@ -26,13 +26,13 @@ func run() throws {
   let disabled = Wireless.resumeTrusted(at: "127.0.0.1", pins: savedPins) { _ in nil }
   precondition(disabled == nil)
   print("PASS trusted resume, multiple saved phones, disabled and untrusted rejection")
-  let name = "Ferry-Link-12345678-1234-1234-1234-123456789abc.txt"
-  let marker = Data("FERRY2\n192.168.0.4\n\(pin)\n\(name)".utf8)
+  let name = "Lightspeed-Link-12345678-1234-1234-1234-123456789abc.txt"
+  let marker = Data("LIGHTSPEED2\n192.168.0.4\n\(pin)\n\(name)".utf8)
   let offer = CableOffer(marker, name: name)!
   let proof = offer.proof(token)
   let folderURL = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Download")
   try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
-  let fileURL = folderURL.appendingPathComponent("Ferry-USB-" + proof + ".txt")
+  let fileURL = folderURL.appendingPathComponent("Lightspeed-USB-" + proof + ".txt")
   do {
     try wire.call("pairUSB", to: "host:Fixture")
     fatalError("Missing proof accepted")
@@ -44,7 +44,7 @@ func run() throws {
     fatalError("Unapproved file operation")
   } catch {}
   let deniedProof = offer.proof(other.token)
-  let deniedURL = folderURL.appendingPathComponent("Ferry-USB-" + deniedProof + ".txt")
+  let deniedURL = folderURL.appendingPathComponent("Lightspeed-USB-" + deniedProof + ".txt")
   try Data(deniedProof.utf8).write(to: deniedURL)
   do {
     _ = try Wireless(other).connect(cable: true)
@@ -59,7 +59,7 @@ func run() throws {
     fatalError("Temporary permission resumed automatically")
   } catch {}
   let trustedProof = offer.proof(trusted.wire.token)
-  let trustedURL = folderURL.appendingPathComponent("Ferry-USB-" + trustedProof + ".txt")
+  let trustedURL = folderURL.appendingPathComponent("Lightspeed-USB-" + trustedProof + ".txt")
   try Data(trustedProof.utf8).write(to: trustedURL)
   _ = try trusted.connect(cable: true)
   precondition(trusted.trusted && !fm.fileExists(atPath: trustedURL.path))
@@ -185,7 +185,7 @@ func run() throws {
   print(try w.testLinks(batch, detectCable: false))
   print("PASS pinned TLS, Java companion server, folders, empty files, checksums and rename/delete")
   let test = try local(file)
-  let stage = "Ferry-\(UUID()).part"
+  let stage = "Lightspeed-\(UUID()).part"
   try wire.call("create", stage)
   let shared = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(stage)
   let second = try FileHandle(forUpdating: shared)
@@ -257,7 +257,7 @@ func run() throws {
     fatalError("Traversal accepted")
   } catch {}
   do {
-    try wire.call("create", "Download/Ferry-Link-fake.txt")
+    try wire.call("create", "Download/Lightspeed-Link-fake.txt")
     fatalError("Protected session marker accepted")
   } catch {}
   do {
@@ -266,7 +266,7 @@ func run() throws {
   } catch {}
   let root = URL(fileURLWithPath: CommandLine.arguments[2])
   let before = Set(try fm.contentsOfDirectory(atPath: root.path))
-  for path in ["corrupt", "../outside", "Ferry-Link-fake.txt"] {
+  for path in ["corrupt", "../outside", "Lightspeed-Link-fake.txt"] {
     var frame = Data([0, UInt8(path.utf8.count)])
     frame.append(contentsOf: path.utf8)
     frame.append(Data(repeating: 0, count: 36))  // Empty file with an invalid checksum.
@@ -281,7 +281,7 @@ func run() throws {
       }
     }
   }
-  for path in ["../outside", "Ferry-Link-fake.txt", stage] {
+  for path in ["../outside", "Lightspeed-Link-fake.txt", stage] {
     var frame = Data([0, UInt8(path.utf8.count)])
     frame.append(contentsOf: path.utf8)
     frame.append(Data(repeating: 0, count: 4))
