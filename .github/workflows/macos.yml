@@ -96,7 +96,7 @@ jobs:
 
       - name: Package build artifacts
         if: inputs.package
-        run: bash createkit/build.sh package
+        run: bash createkit/build.sh stage
 
       - name: Upload packaged build artifacts
         if: inputs.package

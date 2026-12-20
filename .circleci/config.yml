@@ -44,7 +44,6 @@ jobs:
           name: Install native and workspace dependencies
           command: |
             brew install libmtp libusb openjdk@17
-            python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || brew install python@3.12
             echo 'export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"' >> "$BASH_ENV"
             echo 'export PATH="$JAVA_HOME/bin:$PATH"' >> "$BASH_ENV"
             corepack enable pnpm
@@ -55,13 +54,10 @@ jobs:
             pnpm run check --filter=@lightspeed/macos
             pnpm exec turbo run bundle --filter=@lightspeed/macos
             pnpm test
-            bash createkit/build.sh package
+            bash createkit/build.sh stage
       - store_artifacts:
           path: dist/Lightspeed-macOS.zip
           destination: macos/Lightspeed-macOS.zip
-      - store_artifacts:
-          path: dist/Lightspeed-macOS.dmg
-          destination: macos/Lightspeed-macOS.dmg
 
 workflows:
   macos-fallback:
