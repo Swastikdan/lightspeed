@@ -1,0 +1,124 @@
+---
+import Footer from '../components/Footer.astro'
+import Header from '../components/Header.astro'
+import Layout from '../layouts/Layout.astro'
+
+const releases = 'https://github.com/Swastikdan/lightspeed/releases'
+const files = [
+  {
+    title: 'macOS',
+    system: 'Apple Silicon · macOS 26+',
+    name: 'Lightspeed-macOS.dmg',
+    type: 'DMG',
+    href: `${releases}/latest/download/Lightspeed-macOS.dmg`,
+    instructions:
+      'Open the disk image and drag Lightspeed to Applications. Eject the image, then open Lightspeed from Applications.',
+    icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
+  },
+  {
+    title: 'Android',
+    system: 'Android 11+',
+    name: 'Lightspeed.apk',
+    type: 'APK',
+    href: 'https://flux.swastik.workers.dev/games/lightspeed/android/latest',
+    instructions:
+      'Open the APK on your phone and follow the installation prompts. Start sharing when you’re ready to pair.',
+    icon: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18h2',
+  },
+]
+---
+
+<Layout
+  title="Downloads — Lightspeed"
+  description="Download Lightspeed for Apple Silicon Macs and Android phones. Get the DMG, APK, ZIP or Homebrew command."
+>
+  <Header />
+  <main class="mx-auto max-w-4xl px-5 py-14 sm:py-20">
+    <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Downloads</h1>
+    <p class="mt-3 text-zinc-400">Install Lightspeed on your Mac and Android phone.</p>
+    <div class="mt-9 grid gap-4 sm:grid-cols-2">
+      {files.map((file) => (
+        <article class="flex flex-col rounded-2xl border border-white/10 bg-surface p-6">
+          <svg
+            aria-hidden="true"
+            class="mb-5 size-8"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.65"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+            fill="none"
+          >
+            <path d={file.icon} />
+          </svg>
+          <h2 class="text-2xl font-semibold tracking-tight">{file.title}</h2>
+          <p class="mt-1 text-sm text-zinc-400">{file.system}</p>
+          <a
+            href={file.href}
+            data-download={file.name}
+            class="mt-6 rounded-lg bg-white px-4 py-3 text-center text-sm font-semibold text-black hover:bg-zinc-200"
+          >
+            ↓ Download {file.type}
+          </a>
+          <div class="mt-3 flex flex-wrap justify-between gap-2 text-xs text-zinc-400">
+            <span>
+              {file.type}
+              <span data-asset={file.name}></span>
+            </span>
+            <a hidden data-sums={file.name} href={releases} class="underline underline-offset-4">
+              SHA-256
+            </a>
+          </div>
+          <p class="mt-6 border-t border-white/10 pt-5 text-sm leading-relaxed text-zinc-300">
+            {file.instructions}
+          </p>
+        </article>
+      ))}
+    </div>
+    <h2 class="mt-10 mb-3 text-xl font-semibold">More options</h2>
+    <div class="divide-y divide-white/10 text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 py-4">
+        <span
+          >Mac archive<span class="text-zinc-400" data-asset="Lightspeed-macOS.zip"></span></span
+        >
+        <div class="flex gap-4">
+          <a hidden data-sums="Lightspeed-macOS.zip" href={releases} class="text-zinc-400"
+            >SHA-256</a
+          ><a
+            data-download="Lightspeed-macOS.zip"
+            href="https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/latest"
+            class="hover:underline"
+            >Download ZIP ↓</a
+          >
+        </div>
+      </div>
+      <details class="py-4">
+        <summary class="cursor-pointer">Install with Homebrew</summary>
+        <pre
+          class="mt-4 overflow-auto rounded-lg bg-surface p-4 text-xs leading-6"
+        ><code>brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
+brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
+      </details>
+      <div class="flex justify-between gap-3 py-4">
+        <span>F-Droid</span
+        ><a
+          class="text-zinc-400 hover:underline"
+          href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/63286"
+          >Submission pending ↗</a
+        >
+      </div>
+      <div class="flex justify-between gap-3 py-4">
+        <span>Previous versions and source</span
+        ><a class="hover:underline" href={releases}>GitHub Releases ↗</a>
+      </div>
+    </div>
+    <p class="mt-6 text-sm leading-relaxed text-zinc-400">
+      Mac builds are ad hoc signed.
+      <a class="text-white underline underline-offset-4" href="/#install">Installation guide</a>
+    </p>
+  </main>
+  <Footer />
+</Layout>
+<script>
+import '../downloads'
+</script>
