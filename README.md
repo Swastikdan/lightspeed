@@ -131,7 +131,9 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 ## Security model
 
 - **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
-- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores an independent random 256-bit credential per phone certificate in `~/Library/Application Support/Twinport/` with mode `0600`. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. Existing credentials migrate when first used. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Read-only over Wi-Fi** lets a connected Mac browse and download shared storage. Changing the setting stops the sharing session. USB access is controlled separately by Android.
+- **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Cancelling discards the unfinished file and retains completed files.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.
 - **Protected paths** block remote writes/creates/moves/deletes targeting `Ferry-Link-*`, `Ferry-USB-*`, `Android/data`, and `Android/obb`.
 
@@ -214,6 +216,7 @@ The Android Java sources live in `apps/android/src/local/lightspeed`. Keep the a
 
 - **Manual approval gate before publishing:** Go to **Settings → Environments → `release`** and enable **Required reviewers**.
 - **Consistent Android signing key in CI:** Add these repository secrets so release APKs share your update key: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`. PR validation uses a temporary key. Releases require the signing certificate used by v0.0.1.
+- **Mac update signatures** use an Ed25519 PKCS#8 PEM stored as `LIGHTSPEED_MAC_UPDATE_SIGNING_KEY` in the GitHub `release` environment. The app checks the signature over its version, SHA-256, URL and notes. To rotate keys, ship both public keys in `AppUpdate.publisherKeys` with the current signer before switching the publishing key.
 - **itch.io publishing & in-app updates:** Add the `ITCH_API_KEY` repository secret (from the `swastik-git-dev` itch.io account) so releases upload builds and `update.json` to `swastik-git-dev/lightspeed`.
 
 ## Landing page

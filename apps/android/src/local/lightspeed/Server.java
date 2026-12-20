@@ -21,6 +21,10 @@ public final class Server implements Closeable {
       return false;
     }
 
+    default boolean readOnly() {
+      return false;
+    }
+
     default void onActivity() {}
 
     void changed(File f);
@@ -491,6 +495,22 @@ public final class Server implements Closeable {
 
   private void handle(String[] a, DataInputStream in, DataOutputStream out, WorkerState state)
       throws Exception {
+    if (listener.readOnly()
+        && !Arrays.asList(
+                "status",
+                "inbox",
+                "resume",
+                "pair",
+                "pairUSB",
+                "hello",
+                "fetch1",
+                "sentBatch",
+                "list",
+                "read",
+                "hash")
+            .contains(a[0])) {
+      throw new IOException("Read-only sharing is enabled on the phone.");
+    }
     File f = resolve(a[2]);
     long pos = Long.parseLong(a[4]);
     int count = Integer.parseInt(a[5]);

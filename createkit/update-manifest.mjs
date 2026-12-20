@@ -1,3 +1,4 @@
+import { sign } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -38,5 +39,14 @@ const manifest = {
   notes,
   macos: platform('macos', 'macos-arm64', 'Lightspeed-macOS.zip'),
   android: platform('android', 'android', 'Lightspeed.apk'),
+}
+if (existsSync(join(dist, manifest.macos.asset))) {
+  const mac = manifest.macos
+  const payload = ['Lightspeed macOS v1', mac.version, mac.sha256, mac.url, mac.notes].join('\n')
+  mac.signature = sign(
+    null,
+    Buffer.from(payload),
+    process.env.LIGHTSPEED_MAC_UPDATE_SIGNING_KEY,
+  ).toString('base64')
 }
 console.log(JSON.stringify(manifest, null, 2))

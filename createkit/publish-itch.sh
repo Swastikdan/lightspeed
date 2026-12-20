@@ -37,8 +37,10 @@ fi
 node createkit/update-manifest.mjs "$dist_dir" "$notes_file" "$work/previous.json" \
   "$origin" "$version" "$release_tag" > "$manifest"
 
+unset LIGHTSPEED_MAC_UPDATE_SIGNING_KEY
 curl --fail --silent --show-error --location --retry 2 --max-time 60 \
   'https://broth.itch.zone/butler/linux-amd64/15.24.0/archive/default' --output "$work/butler.zip"
+echo "bee1d708b5ed3dc7efcda3b5416ad5ca87a04d7e5fb6ebada510f3ba0cba3b69  $work/butler.zip" | sha256sum -c -
 unzip -q "$work/butler.zip" -d "$work"
 chmod +x "$work/butler"
 

@@ -63,6 +63,18 @@ func run() throws {
   try Data(trustedProof.utf8).write(to: trustedURL)
   _ = try trusted.connect(cable: true)
   precondition(trusted.trusted && !fm.fileExists(atPath: trustedURL.path))
+  let readOnly = folderURL.deletingLastPathComponent().appendingPathComponent("readOnly")
+  try Data().write(to: readOnly)
+  try trusted.wire.call("list")
+  do {
+    try trusted.wire.call("mkdir", "blocked")
+    fatalError("Read-only session created a directory")
+  } catch is Failure {}
+  precondition(
+    !fm.fileExists(
+      atPath: readOnly.deletingLastPathComponent().appendingPathComponent("blocked").path))
+  try fm.removeItem(at: readOnly)
+  print("PASS read-only sharing permits browsing and rejects writes")
   let revoked = folderURL.deletingLastPathComponent().appendingPathComponent("revoked")
   try Data().write(to: revoked)
   do {

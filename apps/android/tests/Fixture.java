@@ -35,6 +35,10 @@ class Fixture {
                 }
               }
 
+              public boolean readOnly() {
+                return new File(args[1], "readOnly").exists();
+              }
+
               public void changed(File f) {}
 
               public void completed(String name, boolean sent, long bytes) {

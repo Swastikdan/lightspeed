@@ -3,6 +3,7 @@ package local.lightspeed;
 import android.animation.LayoutTransition;
 import android.app.*;
 import android.content.*;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.*;
@@ -19,6 +20,7 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
+import java.nio.file.Files;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
 import java.util.*;
@@ -81,6 +83,16 @@ public class Main extends Activity implements Server.Listener {
   LinearLayout records, trustedList;
   Button toggle, clear, more, revokeAll, updateButton;
   boolean autoUpdateChecked;
+  CancellationSignal shareImport;
+  Dialog importSheet;
+  static final int MAX_SHARE_ITEMS = 100;
+  static final long MAX_SHARE_BYTES = 8L * 1024 * 1024 * 1024;
+  static final long STORAGE_RESERVE = 128L * 1024 * 1024;
+
+  public boolean readOnly() {
+    return getSharedPreferences("Main", 0).getBoolean("readOnly", false);
+  }
+
   String version;
   JSONArray entries;
   boolean expanded;
@@ -556,6 +568,20 @@ public class Main extends Activity implements Server.Listener {
           else start();
         });
 
+    CheckBox readOnlyMode = new CheckBox(this);
+    readOnlyMode.setText("Read-only over Wi-Fi");
+    readOnlyMode.setTextColor(INK);
+    readOnlyMode.setChecked(readOnly());
+    readOnlyMode.setOnCheckedChangeListener(
+        (button, checked) -> {
+          getSharedPreferences("Main", 0).edit().putBoolean("readOnly", checked).apply();
+          if (sharing) {
+            stop();
+            notice("Sharing stopped. Start again to use the new access setting.");
+          }
+        });
+    panel.addView(readOnlyMode, new LinearLayout.LayoutParams(-1, -2));
+
     // Subtle background battery exemption row (only shown when battery optimization is still on)
     LinearLayout bat = card(root, 12);
     LinearLayout batRow = new LinearLayout(this);
@@ -792,6 +818,14 @@ public class Main extends Activity implements Server.Listener {
       ArrayList<?> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
       if (list != null) for (Object item : list) if (item instanceof Uri) uris.add((Uri) item);
     }
+    if (shareImport != null) {
+      notice("Another share is being imported.");
+      return;
+    }
+    if (uris.size() > MAX_SHARE_ITEMS) {
+      notice("Share up to 100 items at a time.");
+      return;
+    }
     if (uris.isEmpty()) {
       notice("Only files can be shared right now.");
       return;
@@ -800,62 +834,120 @@ public class Main extends Activity implements Server.Listener {
       notice("Allow file access first, then share again.");
       return;
     }
-    new Thread(
-            () -> {
-              File outDir =
-                  new File(
-                      Environment.getExternalStoragePublicDirectory(
-                          Environment.DIRECTORY_DOWNLOADS),
-                      "Lightspeed");
-              if (!outDir.exists()) outDir.mkdirs();
-              int queued = 0;
-              for (Uri uri : uris) {
-                try {
-                  if (!"content".equals(uri.getScheme())
-                      || ApkProvider.AUTHORITY.equals(uri.getAuthority())) continue;
-                  String name = queryDisplayName(uri);
-                  if (name == null || name.isEmpty()) name = "shared-" + System.currentTimeMillis();
-                  name = name.replaceAll("[/\\\\\0]", "_");
-                  File target = uniqueFile(outDir, name);
-                  try (InputStream in = getContentResolver().openInputStream(uri);
-                      OutputStream out = new FileOutputStream(target)) {
-                    if (in == null) continue;
-                    byte[] buf = new byte[131072];
-                    int n;
-                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                  }
-                  changed(target);
-                  Server.enqueueShare("Download/Lightspeed/" + target.getName());
-                  completed(target.getName(), true, target.length());
-                  queued++;
-                } catch (Exception ignored) {
-                }
-              }
-              final int sentCount = queued;
-              mainHandler.post(
-                  () -> {
-                    if (sentCount == 0) {
-                      notice("Couldn’t read the shared file.");
-                    } else if (server != null) {
-                      notice(
-                          "Queued "
-                              + sentCount
-                              + (sentCount == 1 ? " item" : " items")
-                              + " — sending to your Mac.");
-                    } else {
-                      notice(
-                          "Saved "
-                              + sentCount
-                              + (sentCount == 1 ? " item" : " items")
-                              + " in Downloads/Lightspeed. Start sharing or connect USB.");
-                    }
-                  });
-            })
-        .start();
+    CancellationSignal cancel = new CancellationSignal();
+    shareImport = cancel;
+    importSheet =
+        showSheet(
+            "Importing shared files",
+            "Up to 8 GiB per share. Completed files stay in Downloads/Lightspeed.",
+            null,
+            null,
+            null,
+            null,
+            "Cancel import",
+            cancel::cancel,
+            false);
+    importSheet.setOnCancelListener(dialog -> cancel.cancel());
+    new Thread(() -> importFiles(uris, cancel)).start();
   }
 
-  String queryDisplayName(Uri uri) {
-    try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+  void importFiles(List<Uri> uris, CancellationSignal cancel) {
+    File dir =
+        new File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "Lightspeed");
+    int queued = 0;
+    long remaining = MAX_SHARE_BYTES;
+    String failure = null;
+    byte[] buffer = new byte[131072];
+    try {
+      if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+      for (Uri uri : uris) {
+        cancel.throwIfCanceled();
+        if (!"content".equals(uri.getScheme()) || ApkProvider.AUTHORITY.equals(uri.getAuthority()))
+          continue;
+        String name = queryDisplayName(uri, cancel);
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals(".."))
+          name = "shared-" + System.currentTimeMillis();
+        name = name.replace('/', '_').replace('\\', '_').replace('\0', '_');
+        File partial = File.createTempFile(".import-", ".part", dir);
+        try {
+          try (AssetFileDescriptor descriptor =
+              getContentResolver().openAssetFileDescriptor(uri, "r", cancel)) {
+            if (descriptor == null) throw new IOException();
+            if (descriptor.getLength() > remaining) throw new EOFException();
+            try (InputStream in = descriptor.createInputStream();
+                OutputStream out = new FileOutputStream(partial)) {
+              cancel.setOnCancelListener(
+                  () -> {
+                    try {
+                      in.close();
+                    } catch (IOException ignored) {
+                    }
+                  });
+              long untilStorageCheck = 0;
+              for (; ; ) {
+                cancel.throwIfCanceled();
+                int n = in.read(buffer);
+                if (n < 0) break;
+                if (n > remaining) throw new EOFException();
+                if (untilStorageCheck < n) {
+                  untilStorageCheck =
+                      Math.min(
+                          8L * 1024 * 1024,
+                          new StatFs(dir.getPath()).getAvailableBytes() - STORAGE_RESERVE);
+                }
+                if (untilStorageCheck < n) throw new IOException();
+                out.write(buffer, 0, n);
+                remaining -= n;
+                untilStorageCheck -= n;
+              }
+            } finally {
+              cancel.setOnCancelListener(null);
+            }
+          }
+          cancel.throwIfCanceled();
+          File target = uniqueFile(dir, name);
+          Files.move(partial.toPath(), target.toPath());
+          changed(target);
+          Server.enqueueShare("Download/Lightspeed/" + target.getName());
+          completed(target.getName(), true, target.length());
+          queued++;
+        } finally {
+          partial.delete();
+        }
+      }
+    } catch (EOFException e) {
+      failure = "Share exceeds the 8 GiB limit.";
+    } catch (Exception e) {
+      failure = "Import stopped. Check file access and available space.";
+    } finally {
+      int count = queued;
+      String reason = cancel.isCanceled() ? "Import cancelled." : failure;
+      mainHandler.post(
+          () -> {
+            if (shareImport != cancel) return;
+            shareImport = null;
+            importSheet.dismiss();
+            importSheet = null;
+            if (isDestroyed() || isFinishing()) return;
+            String summary = count + (count == 1 ? " item" : " items") + " queued.";
+            if (reason != null) notice(reason + " " + summary);
+            else if (count == 0) notice("Couldn’t read the shared files.");
+            else
+              notice(
+                  summary
+                      + (server == null
+                          ? " Start sharing or connect USB."
+                          : " Sending to your Mac."));
+          });
+    }
+  }
+
+  String queryDisplayName(Uri uri, CancellationSignal cancel) {
+    try (Cursor c =
+        getContentResolver()
+            .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null, cancel)) {
       if (c != null && c.moveToFirst()) {
         int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
         if (idx >= 0) return c.getString(idx);
@@ -1501,8 +1593,12 @@ public class Main extends Activity implements Server.Listener {
                   "Allow " + displayHost + "?",
                   "Match code "
                       + check
-                      + " on your Mac before allowing access. Trusted Macs connect silently next"
-                      + " time.",
+                      + " on your Mac. "
+                      + (ui.readOnly()
+                          ? "Wi-Fi access can read all shared storage."
+                          : "Wi-Fi access can read, change and delete files throughout shared"
+                              + " storage.")
+                      + " Trusted Macs reconnect silently with the current access setting.",
                   "Trust this Mac",
                   () -> {
                     if (gen != generation || !ui.resumed || ui != activeUI || server == null)
@@ -1659,6 +1755,12 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void onDestroy() {
+    if (shareImport != null) {
+      shareImport.cancel();
+      importSheet.dismiss();
+      shareImport = null;
+      importSheet = null;
+    }
     if (activeUI == this) activeUI = null;
     super.onDestroy();
   }
