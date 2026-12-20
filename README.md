@@ -254,7 +254,7 @@ Lightspeed is built for community contributions — everyone is welcome to help 
 
 ### F-Droid
 
-The F-Droid submission uses the same Android package ID, `local.lightspeed`. Run
+The [F-Droid submission](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/63286) is awaiting review. It uses the same Android package ID, `local.lightspeed`. Run
 `LIGHTSPEED_VERSION=0.0.10 LIGHTSPEED_BUILD=10 bash apps/android/check-fdroid.sh`
 to build and check the unsigned APK in `apps/android/dist/Lightspeed-unsigned.apk`.
 This variant omits the installer permission, APK provider and self-update client.
