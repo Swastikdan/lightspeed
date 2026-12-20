@@ -114,6 +114,78 @@ struct WiFiSetup: View {
           Button("Connect") { model.useWiFi(address) }.keyboardShortcut(.defaultAction)
         }.disabled(model.connecting).pointerStyle(.link)
       }
-    }.padding(26).frame(width: 450).interactiveDismissDisabled(model.connecting)
+      if !model.savedDevices.isEmpty {
+        Divider()
+        HStack {
+          Text("Trusted phones").font(.headline)
+          Spacer()
+          if model.reconnectPaused
+            && model.savedDevices.contains(where: { $0.autoReconnect == true })
+          {
+            Button("Resume auto-reconnect") {
+              model.resumeReconnection()
+              model.showWiFi = false
+            }
+            .disabled(model.connecting)
+          }
+        }
+        Text(
+          model.reconnectPaused
+            ? "Auto-reconnect is paused after disconnecting."
+            : "Lightspeed reconnects quietly while it’s in the menu bar and sharing is on. Nicknames stay on this Mac."
+        )
+        .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+          VStack(spacing: 10) {
+            ForEach(model.savedDevices) { device in
+              SavedPhoneRow(model: model, device: device)
+            }
+          }.padding(.horizontal, 2)
+        }.frame(height: min(230, CGFloat(model.savedDevices.count) * 106))
+          .disabled(model.connecting || model.busy)
+      }
+    }.padding(24).frame(width: 490).interactiveDismissDisabled(model.connecting)
+  }
+}
+
+private struct SavedPhoneRow: View {
+  @ObservedObject var model: Browser
+  let device: TargetDevice
+  @State private var nickname = ""
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text(device.name).fontWeight(.semibold).lineLimit(1)
+        Text(device.shortID).monospaced().foregroundStyle(.secondary)
+        Spacer()
+        if model.currentPin == device.pin {
+          Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        } else if let ip = device.address, let pin = device.pin {
+          Button("Reconnect") { model.useWiFi(ip, code: pin) }
+            .help("Reconnect to \(device.displayName)")
+        }
+      }
+      HStack(spacing: 8) {
+        TextField("Nickname on this Mac", text: $nickname)
+          .textFieldStyle(.roundedBorder)
+          .onSubmit { save() }
+        Button("Save") { save() }.disabled(nickname == (device.nickname ?? ""))
+        Toggle(
+          "Auto-reconnect",
+          isOn: Binding(
+            get: { device.autoReconnect == true },
+            set: { model.setAutoReconnect(device, enabled: $0) }
+          )
+        ).toggleStyle(.switch).controlSize(.small)
+      }
+    }
+    .padding(12)
+    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+    .onAppear { nickname = device.nickname ?? "" }
+  }
+
+  private func save() {
+    model.renameDevice(device, to: nickname)
+    nickname = model.savedDevices.first { $0.id == device.id }?.nickname ?? ""
   }
 }

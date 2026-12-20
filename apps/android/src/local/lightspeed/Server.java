@@ -25,6 +25,10 @@ public final class Server implements Closeable {
 
     void changed(File f);
 
+    default void changedBatch(List<File> files) {
+      for (File file : files) changed(file);
+    }
+
     default void completed(String name, boolean sent, long bytes) {}
 
     default void pairedByCable() {}
@@ -371,7 +375,10 @@ public final class Server implements Closeable {
   }
 
   File resolve(String encoded) throws IOException {
-    String path = decode(encoded);
+    return resolvePath(decode(encoded));
+  }
+
+  private File resolvePath(String path) throws IOException {
     if (path.isEmpty()) return root;
     File f = root;
     for (String part : path.split("/", -1)) {
@@ -390,6 +397,98 @@ public final class Server implements Closeable {
     if (data.length > 0) out.write(data);
   }
 
+  // Offset 1 carries only length-prefixed UTF-8 directory paths, parents first.
+  // Offset 0 adds content length, SHA-256 and contents per path, in network byte order.
+  private void receiveBatch(
+      DataInputStream input, int count, WorkerState state, boolean directories) throws Exception {
+    if (count == 0 || count > 2 * 1024 * 1024) throw new IOException("Invalid batch size.");
+    DataInputStream in = new DataInputStream(new ByteArrayInputStream(read(input, count)));
+    List<File> published = new ArrayList<>();
+    long bytes = 0;
+    MessageDigest hash = MessageDigest.getInstance("SHA-256");
+    try {
+      while (in.available() > 0) {
+        if (closed || published.size() >= 50)
+          throw new IOException("Invalid or interrupted batch.");
+        int length = in.readUnsignedShort();
+        if (length == 0 || length > 4096) throw new IOException("Invalid path length.");
+        File dest = resolvePath(new String(read(in, length), StandardCharsets.UTF_8));
+        if (isProtectedControlPath(dest))
+          throw new IOException("Protected system or session file.");
+        if (directories) {
+          if (!dest.mkdir()) throw new IOException("Cannot create folder.");
+          published.add(dest);
+          continue;
+        }
+        int size = in.readInt();
+        byte[] expected = read(in, 32);
+        if (size < 0 || size > 256 * 1024 || size > in.available())
+          throw new IOException("Invalid file size.");
+        if (dest.exists()) throw new IOException("Destination already exists.");
+        File temp = File.createTempFile("Ferry-", ".part", dest.getParentFile());
+        try {
+          in.readFully(state.buffer, 0, size);
+          try (OutputStream file = new FileOutputStream(temp)) {
+            file.write(state.buffer, 0, size);
+          }
+          try (InputStream file = new FileInputStream(temp)) {
+            int n;
+            while ((n = file.read(state.buffer)) != -1) hash.update(state.buffer, 0, n);
+          }
+          if (!MessageDigest.isEqual(expected, hash.digest()))
+            throw new IOException("Checksum mismatch.");
+          if (closed) throw new IOException("Sharing stopped.");
+          Files.move(temp.toPath(), dest.toPath());
+          published.add(dest);
+          bytes += size;
+        } catch (Exception e) {
+          temp.delete();
+          throw e;
+        }
+      }
+    } finally {
+      if (!published.isEmpty()) {
+        listener.changedBatch(published);
+        if (!directories)
+          listener.completed(
+              published.size() == 1 ? published.get(0).getName() : published.size() + " files",
+              false,
+              bytes);
+      }
+    }
+  }
+
+  // The Mac already has names and sizes from list. Return a SHA-256 and the exact
+  // bytes for each requested file, in request order, with one bounded response.
+  private void sendBatch(DataInputStream input, DataOutputStream out, int count, WorkerState state)
+      throws Exception {
+    if (count == 0 || count > 50 * (4096 + 6)) throw new IOException("Invalid request size.");
+    DataInputStream in = new DataInputStream(new ByteArrayInputStream(read(input, count)));
+    ByteArrayOutputStream result = new ByteArrayOutputStream();
+    MessageDigest hash = MessageDigest.getInstance("SHA-256");
+    int files = 0;
+    while (in.available() > 0) {
+      if (closed || ++files > 50) throw new IOException("Invalid or interrupted batch.");
+      int length = in.readUnsignedShort();
+      if (length == 0 || length > 4096) throw new IOException("Invalid path length.");
+      File source = resolvePath(new String(read(in, length), StandardCharsets.UTF_8));
+      int size = in.readInt();
+      if (size < 0 || size > 256 * 1024 || result.size() + 32 + size > 2 * 1024 * 1024)
+        throw new IOException("Invalid file size.");
+      if (isProtectedControlPath(source) || !source.isFile() || source.length() != size)
+        throw new IOException("Source changed or unavailable.");
+      try (DataInputStream file = new DataInputStream(new FileInputStream(source))) {
+        file.readFully(state.buffer, 0, size);
+        if (file.read() != -1) throw new IOException("Source changed.");
+      }
+      hash.update(state.buffer, 0, size);
+      result.write(hash.digest());
+      result.write(state.buffer, 0, size);
+    }
+    out.writeInt(result.size());
+    result.writeTo(out);
+  }
+
   private void handle(String[] a, DataInputStream in, DataOutputStream out, WorkerState state)
       throws Exception {
     File f = resolve(a[2]);
@@ -397,7 +496,17 @@ public final class Server implements Closeable {
     int count = Integer.parseInt(a[5]);
     if (pos < 0 || count < 0 || count > MAX) throw new IOException("Invalid byte range");
     if (f.equals(root)
-        && !Arrays.asList("list", "hello", "resume", "pair", "pairUSB", "status", "inbox")
+        && !Arrays.asList(
+                "list",
+                "hello",
+                "resume",
+                "pair",
+                "pairUSB",
+                "status",
+                "inbox",
+                "batch1",
+                "fetch1",
+                "sentBatch")
             .contains(a[0])) throw new IOException("Protected folder");
     if (Arrays.asList("mkdir", "create", "write", "move", "remove").contains(a[0])
         && isProtectedControlPath(f)) throw new IOException("Protected system or session file.");
@@ -454,7 +563,19 @@ public final class Server implements Closeable {
                     + (listener.isTrusted(hashToken(a[1])) ? "trusted" : "once")));
         return;
       case "hello":
-        reply(out, utf(model + "\n" + marker));
+        reply(out, utf(model + "\n" + marker + "\nbatch1\nfetch1"));
+        return;
+      case "fetch1":
+        sendBatch(in, out, count, state);
+        return;
+      case "sentBatch":
+        if (count < 1 || count > 50) throw new IOException("Invalid completion.");
+        listener.completed(count == 1 ? f.getName() : count + " files", true, pos);
+        reply(out, new byte[0]);
+        return;
+      case "batch1":
+        receiveBatch(in, count, state, pos == 1);
+        reply(out, new byte[0]);
         return;
       case "list":
         {

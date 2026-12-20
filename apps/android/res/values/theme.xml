@@ -1,0 +1,20 @@
+<resources>
+    <style name="Lightspeed" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/ink</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <color name="bg">#F5F5F7</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_muted">#F0F0F3</color>
+    <color name="border">#DADADF</color>
+    <color name="ink">#19191C</color>
+    <color name="secondary">#515157</color>
+    <color name="muted">#68686F</color>
+    <color name="live">#087454</color>
+    <color name="wifi_bar">#84848E</color>
+    <color name="danger">#B32428</color>
+    <color name="stop_fill">#FCEBED</color>
+    <color name="ripple">#16000000</color>
+    <color name="inverse_ripple">#30FFFFFF</color>
+</resources>

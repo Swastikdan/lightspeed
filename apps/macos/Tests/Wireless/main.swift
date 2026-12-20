@@ -16,7 +16,16 @@ func run() throws {
       resume: true)
     fatalError("Unknown Mac silently authorized")
   } catch {}
-  print("PASS trusted resume and untrusted rejection")
+  let savedPins = Set([pin, String(repeating: "0", count: 64)])
+  let background = Wireless.resumeTrusted(at: "127.0.0.1", pins: savedPins) { match in
+    precondition(match == pin)
+    return trusted.wire.token
+  }
+  precondition(background?.0.trusted == true && background?.1 == "Android fixture")
+  background?.0.close()
+  let disabled = Wireless.resumeTrusted(at: "127.0.0.1", pins: savedPins) { _ in nil }
+  precondition(disabled == nil)
+  print("PASS trusted resume, multiple saved phones, disabled and untrusted rejection")
   let name = "Ferry-Link-12345678-1234-1234-1234-123456789abc.txt"
   let marker = Data("FERRY2\n192.168.0.4\n\(pin)\n\(name)".utf8)
   let offer = CableOffer(marker, name: name)!
@@ -64,6 +73,9 @@ func run() throws {
     _ = try trusted.connect(resume: true)
     fatalError("Revoked device resumed")
   } catch {}
+  let revokedResume = Wireless.resumeTrusted(at: "127.0.0.1", pins: [pin]) { _ in trusted.wire.token
+  }
+  precondition(revokedResume == nil)
   try fm.removeItem(at: revoked)
   print("PASS revocation blocks existing and new connections")
   trusted.close()
@@ -85,10 +97,13 @@ func run() throws {
   var data = Data()
   for i in 1...21 { data.append(Data(repeating: UInt8(i), count: 1024 * 1024 + 31)) }
   try data.write(to: file)
+  try data.write(to: folder.appendingPathComponent("second.bin"))
+  try data.write(to: folder.appendingPathComponent("third.bin"))
   try Data().write(to: folder.appendingPathComponent("empty"))
   let batch = CopyControl()
   p.control = batch
   try upload([local(folder)], to: .max, on: p, batch: batch)
+  precondition(batch.copied == 4)
   let first = try p.list(.max).first!
   let copy = dir.appendingPathComponent("copied")
   try download(first, to: copy, on: p, batch: batch)
@@ -97,6 +112,64 @@ func run() throws {
   let renamed = try p.list(.max)
   precondition(renamed.first?.name == "renamed")
   try p.remove(renamed, parent: .max)
+  let tiny = dir.appendingPathComponent("Tiny files")
+  let count = ProcessInfo.processInfo.environment["LIGHTSPEED_STRESS"] == "1" ? 100_000 : 157
+  let deep = (1...55).reduce(tiny) { $0.appendingPathComponent("d\($1)") }
+  try fm.createDirectory(at: deep, withIntermediateDirectories: true)
+  for index in 0..<count {
+    let sub = tiny.appendingPathComponent("part-\(index / 1000)")
+    if index % 1000 == 0 { try fm.createDirectory(at: sub, withIntermediateDirectories: true) }
+    try Data(repeating: UInt8(truncatingIfNeeded: index), count: 300)
+      .write(to: sub.appendingPathComponent(".测试-\(index)"))
+  }
+  let small = CopyControl()
+  p.control = small
+  var snapshots = [CopyProgress]()
+  small.update = { snapshots.append($0) }
+  let started = Date()
+  try upload([local(tiny)], to: .max, on: p, batch: small)
+  let elapsed = Date().timeIntervalSince(started)
+  precondition(small.copied == count && snapshots.last?.copied == count)
+  precondition(snapshots.first?.fraction == 0 && snapshots.last?.fraction == 1)
+  precondition(snapshots.last?.wifiBytes == UInt64(count * 300))
+  precondition(snapshots.allSatisfy { $0.name == tiny.lastPathComponent && $0.fileCount == count })
+  precondition(zip(snapshots, snapshots.dropFirst()).allSatisfy { $0.fraction <= $1.fraction })
+  let received = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(
+    tiny.lastPathComponent)
+  precondition(fm.contentsEqual(atPath: tiny.path, andPath: received.path))
+  print("PASS \(count) tiny files in \(elapsed)s, \(snapshots.count) folder progress updates")
+  let remoteTiny = try p.list(.max).first { $0.name == tiny.lastPathComponent }!
+  let restoredTiny = dir.appendingPathComponent("restored-tiny")
+  let inbound = CopyControl()
+  p.control = inbound
+  snapshots.removeAll()
+  inbound.update = { snapshots.append($0) }
+  let downloadStart = Date()
+  try downloadSelection([remoteTiny], to: restoredTiny, exactURL: true, on: p, batch: inbound)
+  let duration = Date().timeIntervalSince(downloadStart)
+  precondition(inbound.copied == count && snapshots.last?.copied == count)
+  precondition(snapshots.first?.fraction == 0 && snapshots.last?.fraction == 1)
+  precondition(snapshots.last?.wifiBytes == UInt64(count * 300))
+  precondition(snapshots.allSatisfy { $0.name == tiny.lastPathComponent && $0.fileCount == count })
+  precondition(zip(snapshots, snapshots.dropFirst()).allSatisfy { $0.fraction <= $1.fraction })
+  precondition(fm.contentsEqual(atPath: tiny.path, andPath: restoredTiny.path))
+  print(
+    "PASS downloaded \(count) tiny files in \(duration)s, \(snapshots.count) folder progress updates"
+  )
+  let stale = try w.list(w.identifier("Tiny files/part-0")).filter { !$0.directory }.prefix(2)
+  let invalid = dir.appendingPathComponent("changed-source")
+  try fm.createDirectory(at: invalid, withIntermediateDirectories: false)
+  try Data().write(
+    to: received.appendingPathComponent("part-0").appendingPathComponent(stale.first!.name))
+  do {
+    try downloadSelection(Array(stale), to: invalid, exactURL: false, on: p, batch: CopyControl())
+    fatalError("Changed source accepted")
+  } catch is Failure {}
+  let leftovers = try fm.contentsOfDirectory(atPath: invalid.path)
+  precondition(leftovers.isEmpty)
+  print("PASS changed download source rejected without publishing partial files")
+  try fm.removeItem(at: received)
+  p.control = batch
   print(try w.testLinks(batch, detectCable: false))
   print("PASS pinned TLS, Java companion server, folders, empty files, checksums and rename/delete")
   let test = try local(file)
@@ -179,6 +252,35 @@ func run() throws {
     try wire.call("mkdir", "Android/data/test")
     fatalError("Protected Android/data path accepted")
   } catch {}
+  let root = URL(fileURLWithPath: CommandLine.arguments[2])
+  let before = Set(try fm.contentsOfDirectory(atPath: root.path))
+  for path in ["corrupt", "../outside", "Ferry-Link-fake.txt"] {
+    var frame = Data([0, UInt8(path.utf8.count)])
+    frame.append(contentsOf: path.utf8)
+    frame.append(Data(repeating: 0, count: 36))  // Empty file with an invalid checksum.
+    do {
+      try wire.call("batch1", data: frame)
+      fatalError("Invalid batch accepted")
+    } catch let error as Failure {
+      if path == "corrupt" {
+        precondition(error.errorDescription == "Checksum mismatch.")
+      } else {
+        precondition(error.errorDescription != "Checksum mismatch.")
+      }
+    }
+  }
+  for path in ["../outside", "Ferry-Link-fake.txt", stage] {
+    var frame = Data([0, UInt8(path.utf8.count)])
+    frame.append(contentsOf: path.utf8)
+    frame.append(Data(repeating: 0, count: 4))
+    do {
+      try wire.call("fetch1", data: frame)
+      fatalError("Invalid download request accepted")
+    } catch is Failure {}
+  }
+  let after = Set(try fm.contentsOfDirectory(atPath: root.path))
+  precondition(before == after)
+  print("PASS invalid batch paths and checksums rejected without staging leftovers")
   let mismatch = Wire("127.0.0.1", String(repeating: "0", count: 64), token)
   do {
     _ = try mismatch.start()
