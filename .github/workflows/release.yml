@@ -90,6 +90,35 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | node createkit/release-notes.mjs > notes.md
           gh release create "v$VERSION" dist/Lightspeed* dist/SHA256SUMS.txt \
             --title "Lightspeed v$VERSION" --target "$GITHUB_SHA" --notes-file notes.md
+      - name: Update Homebrew cask manifest
+        if: needs.build.outputs.macos == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          sha=$(awk '$2 == "Lightspeed-macOS.zip" { print $1 }' dist/SHA256SUMS.txt)
+          [ -n "$sha" ] || { echo "Missing SHA-256 for Lightspeed-macOS.zip"; exit 1; }
+          VERSION="$VERSION" SHA="$sha" node <<'NODE'
+            const fs = require("fs");
+            const file = "Casks/lightspeed.rb";
+            const src = fs.readFileSync(file, "utf8");
+            const next = src
+              .replace(/version "[^"]+"/, `version "${process.env.VERSION}"`)
+              .replace(/sha256 "[a-f0-9]{64}"/, `sha256 "${process.env.SHA}"`);
+            if (next === src) process.exit(0);
+            fs.writeFileSync(file, next);
+          NODE
+          if git diff --quiet Casks/lightspeed.rb; then
+            echo "Casks/lightspeed.rb is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/lightspeed.rb
+          git commit -m "chore: update Homebrew cask to v$VERSION"
+          if ! git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" push origin HEAD:main; then
+            echo "::notice::Could not push Casks/lightspeed.rb to main (check branch protection rules)."
+          fi
       - name: Upload verified builds and update manifest to itch.io
         env:
           LIGHTSPEED_MAC_UPDATE_SIGNING_KEY: ${{ secrets.LIGHTSPEED_MAC_UPDATE_SIGNING_KEY }}

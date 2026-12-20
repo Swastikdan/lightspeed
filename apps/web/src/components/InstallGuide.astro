@@ -1,7 +1,7 @@
 ---
 const macSteps = [
-  'Unzip Lightspeed-macOS.zip and move Lightspeed.app into Applications.',
-  'On first launch, open System Settings → Privacy & Security → Open Anyway if macOS warns about ad hoc signing.',
+  'Install via Homebrew below, or unzip Lightspeed-macOS.zip and move Lightspeed.app into Applications.',
+  'On first launch, open System Settings → Privacy & Security → Open Anyway (or run xattr -dr com.apple.quarantine "/Applications/Lightspeed.app").',
   'Enable Share → Edit Extensions… → Lightspeed once for right-click sharing in Finder.',
 ]
 
@@ -10,6 +10,21 @@ const androidSteps = [
   'Tap Settings → Allow from this source once if prompted, then tap Install.',
   'Let Google Play Protect scan the APK. Stop if it reports a problem.',
   'Grant All files access. Background activity is optional.',
+]
+
+const storeNotes = [
+  {
+    title: 'Ad hoc signing & notarization',
+    body: 'macOS builds are ad hoc signed today because Apple Developer ID notarization requires a $99/year membership. The build scripts already support MACOS_CODESIGN_IDENTITY and xcrun notarytool once a certificate is configured. Every release publishes SHA256SUMS.txt and builds from source.',
+  },
+  {
+    title: 'Homebrew cask',
+    body: 'Official homebrew-cask requires notability thresholds and signed apps, so Lightspeed ships a self-hosted cask inside this GitHub repository (Casks/lightspeed.rb) that CI updates on each release.',
+  },
+  {
+    title: 'F-Droid',
+    body: 'The F-Droid build uses local.lightspeed and leaves updates to F-Droid. Publication is pending. Use the direct APK for now.',
+  },
 ]
 ---
 
@@ -23,8 +38,8 @@ const androidSteps = [
         Install Lightspeed on both devices.
       </h2>
       <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400 sm:text-[16.5px]">
-        Open source and distributed outside the app stores. The Mac app is ad hoc signed. Download
-        both apps from the project’s GitHub releases.
+        MIT-licensed, open source, and distributed directly from GitHub Releases and Homebrew while
+        store submissions are prepared.
       </p>
     </div>
 
@@ -35,11 +50,15 @@ const androidSteps = [
       >
         <div>
           <p class="text-[12px] font-medium tracking-[0.02em] text-zinc-500 uppercase">
-            macOS · Apple Silicon
+            macOS · Apple Silicon · macOS 26+
           </p>
           <h3 class="mt-2 text-[20px] font-semibold tracking-[-0.025em] text-white">
             Lightspeed.app
           </h3>
+          <pre
+            class="mt-5 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0b] px-4 py-3 text-[12px] leading-[1.6] text-zinc-300"
+          ><code>brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
+brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
           <ol class="mt-6 space-y-4">
             {macSteps.map((step, i) => (
               <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
@@ -86,6 +105,15 @@ const androidSteps = [
           manually and pair again with the updated Mac app. You can then remove the old app.
         </p>
       </article>
+    </div>
+
+    <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+      {storeNotes.map((item) => (
+        <article class="rounded-2xl border border-white/[0.08] bg-surface p-6">
+          <h3 class="text-[14.5px] font-semibold tracking-[-0.015em] text-white">{item.title}</h3>
+          <p class="mt-2 text-[13px] leading-[1.6] text-zinc-400">{item.body}</p>
+        </article>
+      ))}
     </div>
   </div>
 </section>

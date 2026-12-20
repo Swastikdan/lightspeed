@@ -139,10 +139,26 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 
 ## Downloads & installing
 
-Get the latest release from **[itch.io](https://swastik-git-dev.itch.io/lightspeed)** (direct downloads via [`flux.swastik.workers.dev`](https://flux.swastik.workers.dev/games/lightspeed/latest)) or **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**:
+Get the latest release from **[itch.io](https://swastik-git-dev.itch.io/lightspeed)** (direct downloads via [`flux.swastik.workers.dev`](https://flux.swastik.workers.dev/games/lightspeed/latest)), **[GitHub Releases](https://github.com/Swastikdan/lightspeed/releases/latest)**, or **Homebrew**:
 
-- **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Because builds are ad hoc signed (not Apple-notarized), on first launch open **System Settings → Privacy & Security → Open Anyway** if prompted. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
+### Homebrew (macOS, Apple Silicon)
+
+Install directly from the cask in this repository ([`Casks/lightspeed.rb`](Casks/lightspeed.rb)) — no separate tap repo required:
+
+```bash
+brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
+brew install --cask swastikdan/lightspeed/lightspeed
+```
+
+### Direct download
+
+- **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Verify checksums against `SHA256SUMS.txt` from the same release (`shasum -a 256 -c SHA256SUMS.txt`). Because current builds are ad hoc signed (not Apple-notarized), on first launch either run `xattr -dr com.apple.quarantine "/Applications/Lightspeed.app"` or open **System Settings → Privacy & Security → Open Anyway**. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
 - **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications and background activity are optional.
+
+### Signing, notarization & store availability
+
+- **Why macOS builds are ad hoc signed:** Apple Developer ID signing and notarization require a paid Apple Developer Program membership ($99/year). [`apps/macos/build.sh`](apps/macos/build.sh) and [`createkit/build.sh`](createkit/build.sh) already support `MACOS_CODESIGN_IDENTITY` (Hardened Runtime + timestamp) and `xcrun notarytool` + `stapler` so notarized builds can be enabled once a certificate is configured. Until then, releases publish `SHA256SUMS.txt` and you can build from source directly.
+- **Homebrew / `homebrew-cask`:** Official `homebrew-cask` requires repository notability thresholds and signed apps, so Lightspeed ships a self-hosted cask right in this repo ([`Casks/lightspeed.rb`](Casks/lightspeed.rb)) that `.github/workflows/release.yml` updates on release.
 
 Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed checks the saved certificate for each enabled phone and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Allow once** expires when the phone sharing session ends.
 
@@ -245,3 +261,7 @@ This variant omits the installer permission, APK provider and self-update client
 F-Droid signs the APK and handles updates after acceptance. Switching between
 F-Droid and direct downloads requires uninstalling the differently signed build
 and pairing again. The submission recipe lives in `docs/fdroid/local.lightspeed.yml`.
+
+## License
+
+Lightspeed is released under the [MIT License](LICENSE). macOS builds dynamically link and bundle `libmtp` and `libusb` (licenses included inside `Lightspeed.app/Contents/Resources/`).

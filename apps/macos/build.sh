@@ -100,14 +100,20 @@ cat > "$tmp/ext.entitlements" <<ENT
 <key>com.apple.security.files.user-selected.read-only</key><true/>
 </dict></plist>
 ENT
+sign_identity="${MACOS_CODESIGN_IDENTITY:--}"
+sign_args=(--force --sign "$sign_identity")
+if [ "$sign_identity" != "-" ]; then
+  sign_args+=(--options runtime --timestamp)
+fi
+
 cp "$compiled/LightspeedShare" "$ext/MacOS/"
-codesign --force --sign - --entitlements "$tmp/ext.entitlements" "$app/PlugIns/LightspeedShare.appex"
+codesign "${sign_args[@]}" --entitlements "$tmp/ext.entitlements" "$app/PlugIns/LightspeedShare.appex"
 
 mkdir "$tmp/Lightspeed.iconset"
 swift tools/icon.swift "$tmp/Lightspeed.iconset"
 iconutil -c icns "$tmp/Lightspeed.iconset" -o "$app/Resources/Lightspeed.icns"
 apk="../android/dist/Lightspeed.apk"
 cp "$apk" "$app/Resources/Lightspeed.apk"
-codesign --force --sign - "$app/Frameworks/libusb-1.0.0.dylib"
-codesign --force --sign - "$app/Frameworks/libmtp.9.dylib"
-codesign --force --sign - "$PWD/dist/Lightspeed.app"
+codesign "${sign_args[@]}" "$app/Frameworks/libusb-1.0.0.dylib"
+codesign "${sign_args[@]}" "$app/Frameworks/libmtp.9.dylib"
+codesign "${sign_args[@]}" "$PWD/dist/Lightspeed.app"

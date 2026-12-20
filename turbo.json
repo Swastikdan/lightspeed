@@ -15,7 +15,12 @@
         "LIGHTSPEED_BUILD",
         "SDKROOT",
         "DEVELOPER_DIR",
-        "MACOSX_DEPLOYMENT_TARGET"
+        "MACOSX_DEPLOYMENT_TARGET",
+        "MACOS_CODESIGN_IDENTITY",
+        "MACOS_NOTARY_KEY_PATH",
+        "MACOS_NOTARY_KEY_ID",
+        "MACOS_NOTARY_ISSUER_ID",
+        "MACOS_NOTARY_KEYCHAIN_PROFILE"
       ]
     },
     "@lightspeed/android#compile": {
@@ -71,7 +76,12 @@
         "LIGHTSPEED_BUILD",
         "SDKROOT",
         "DEVELOPER_DIR",
-        "MACOSX_DEPLOYMENT_TARGET"
+        "MACOSX_DEPLOYMENT_TARGET",
+        "MACOS_CODESIGN_IDENTITY",
+        "MACOS_NOTARY_KEY_PATH",
+        "MACOS_NOTARY_KEY_ID",
+        "MACOS_NOTARY_ISSUER_ID",
+        "MACOS_NOTARY_KEYCHAIN_PROFILE"
       ]
     },
     "@lightspeed/web#build": {
