@@ -81,8 +81,8 @@ public class Main extends Activity implements Server.Listener {
   View statusDot, liveCard, batteryRow, usbBar, wifiBar;
   TextView liveTitle, liveMeta, usbStat, wifiStat;
   LinearLayout records, trustedList;
-  Button toggle, clear, more, revokeAll, updateButton;
-  boolean autoUpdateChecked;
+  Button toggle, clear, more, revokeAll;
+  final AppUpdates updates = new AppUpdates(this);
   CancellationSignal shareImport;
   Dialog importSheet;
   static final int MAX_SHARE_ITEMS = 100;
@@ -96,7 +96,6 @@ public class Main extends Activity implements Server.Listener {
   String version;
   JSONArray entries;
   boolean expanded;
-  boolean pendingInstall;
 
   int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
@@ -327,7 +326,6 @@ public class Main extends Activity implements Server.Listener {
     activeUI = this;
     watchWifi();
     ShareService.onStopRequested = () -> stopSession(appContext);
-    Updates.cleanupCache(this, version);
 
     FrameLayout host = new FrameLayout(this);
     host.setBackgroundColor(BG);
@@ -344,18 +342,7 @@ public class Main extends Activity implements Server.Listener {
     host.addView(gateView, new FrameLayout.LayoutParams(-1, -1));
     host.addView(mainView, new FrameLayout.LayoutParams(-1, -1));
     setContentView(host);
-    mainHandler.postDelayed(
-        () -> {
-          if (ready
-              && !autoUpdateChecked
-              && !isDestroyed()
-              && !isFinishing()
-              && updateButton != null) {
-            autoUpdateChecked = true;
-            checkUpdates(updateButton, true);
-          }
-        },
-        1500);
+    updates.start();
 
     Window window = getWindow();
     window.setStatusBarColor(BG);
@@ -736,9 +723,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
     fLp.topMargin = dp(20);
     root.addView(footer, fLp);
-    updateButton = ghostButton(footer, "Check for updates", SECONDARY);
-    updateButton.setOnClickListener(v -> checkUpdates(updateButton, false));
-    TextView ver = text(footer, "·  " + version, 12, MUTED, false);
+    TextView ver = text(footer, updates.footer(footer), 12, MUTED, false);
     ver.setFontFeatureSettings("tnum");
     ver.setPadding(dp(4), 0, 0, 0);
 
@@ -866,8 +851,8 @@ public class Main extends Activity implements Server.Listener {
       if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
       for (Uri uri : uris) {
         cancel.throwIfCanceled();
-        if (!"content".equals(uri.getScheme()) || ApkProvider.AUTHORITY.equals(uri.getAuthority()))
-          continue;
+        if (!"content".equals(uri.getScheme())
+            || (getPackageName() + ".updates").equals(uri.getAuthority())) continue;
         String name = queryDisplayName(uri, cancel);
         if (name == null || name.isEmpty() || name.equals(".") || name.equals(".."))
           name = "shared-" + System.currentTimeMillis();
@@ -1076,136 +1061,6 @@ public class Main extends Activity implements Server.Listener {
     // ShareService holds the wake & Wi-Fi locks continuously while sharing is enabled.
   }
 
-  void checkUpdates(Button button) {
-    checkUpdates(button, false);
-  }
-
-  void checkUpdates(Button button, boolean silent) {
-    if (!silent) {
-      button.setEnabled(false);
-      button.setText("Checking…");
-    }
-    new Thread(
-            () -> {
-              try {
-                Updates update = Updates.latest(version);
-                runOnUiThread(
-                    () -> {
-                      if (!silent) {
-                        button.setEnabled(true);
-                        button.setText("Check for updates");
-                      }
-                      if (isDestroyed() || isFinishing()) return;
-                      if (update == null) {
-                        if (!silent) notice("Lightspeed is up to date.");
-                        return;
-                      }
-                      if (silent && liveCard != null && liveCard.getVisibility() == View.VISIBLE) {
-                        return;
-                      }
-                      showSheet(
-                          "Update to " + update.version,
-                          update.summary.isEmpty() ? "" : "What’s new\n\n" + update.summary,
-                          "Update now",
-                          () -> downloadAndInstall(update, button),
-                          "Release notes",
-                          () -> {
-                            try {
-                              startActivity(new Intent(Intent.ACTION_VIEW, update.releaseUrl));
-                            } catch (ActivityNotFoundException e) {
-                              notice("No browser available to open release notes.");
-                            }
-                          },
-                          "Later",
-                          null,
-                          false);
-                    });
-              } catch (Exception e) {
-                runOnUiThread(
-                    () -> {
-                      if (!silent) {
-                        button.setEnabled(true);
-                        button.setText("Check for updates");
-                        notice("Couldn’t check for updates. " + e.getMessage());
-                      }
-                    });
-              }
-            })
-        .start();
-  }
-
-  void downloadAndInstall(Updates update, Button button) {
-    button.setEnabled(false);
-    button.setText("Downloading…");
-    new Thread(
-            () -> {
-              try {
-                update.downloadToCache(
-                    this,
-                    version,
-                    pct ->
-                        runOnUiThread(
-                            () -> {
-                              if (!isDestroyed() && !isFinishing()) {
-                                button.setText("Downloading " + pct + "%");
-                              }
-                            }));
-                runOnUiThread(
-                    () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      if (!isDestroyed() && !isFinishing()) installDownloadedUpdate();
-                    });
-              } catch (Exception e) {
-                runOnUiThread(
-                    () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      notice("Update failed. " + e.getMessage());
-                    });
-              }
-            })
-        .start();
-  }
-
-  void installDownloadedUpdate() {
-    File apk = ApkProvider.updateFile(this);
-    if (!apk.isFile()) {
-      notice("Update file missing. Check again.");
-      return;
-    }
-    if (!getPackageManager().canRequestPackageInstalls()) {
-      pendingInstall = true;
-      showSheet(
-          "Allow app updates",
-          "Enable “Allow from this source” once so Lightspeed can update itself automatically.",
-          "Open Settings",
-          () ->
-              startActivity(
-                  new Intent(
-                      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                      Uri.parse("package:" + getPackageName()))),
-          null,
-          null,
-          "Cancel",
-          () -> {
-            pendingInstall = false;
-            apk.delete();
-          },
-          false);
-      return;
-    }
-    pendingInstall = false;
-    try {
-      Intent intent = new Intent(Intent.ACTION_VIEW);
-      intent.setDataAndType(ApkProvider.contentUri(), "application/vnd.android.package-archive");
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-      startActivity(intent);
-    } catch (Exception e) {
-      notice("Couldn’t open installer. " + e.getMessage());
-    }
-  }
-
   void notice(String text) {
     if (!isDestroyed() && !isFinishing()) Toast.makeText(this, text, Toast.LENGTH_LONG).show();
   }
@@ -1299,9 +1154,7 @@ public class Main extends Activity implements Server.Listener {
     resumed = true;
     activeUI = this;
     syncAccessGate();
-    if (pendingInstall && getPackageManager().canRequestPackageInstalls()) {
-      installDownloadedUpdate();
-    }
+    updates.resume();
   }
 
   void showRunningState() {
