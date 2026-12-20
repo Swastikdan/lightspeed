@@ -1,6 +1,6 @@
 cask "lightspeed" do
-  version "0.0.11"
-  sha256 "61bbe37101650deadeb40d419dbdb6526e418f4261853bbd1f8ac47289a75ec0"
+  version "0.0.12"
+  sha256 "deffeaca6866915f7961e7662e1b31cc0ca1c3ae5e2b3e93558a508801e8197e"
 
   url "https://github.com/Swastikdan/lightspeed/releases/download/v#{version}/Lightspeed-macOS.zip"
   name "Lightspeed"
