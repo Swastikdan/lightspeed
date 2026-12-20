@@ -2,8 +2,8 @@
 # Compatibility entry point for local builds and CI release packaging.
 set -eu
 cd "$(dirname "$0")/.."
-export LIGHTSPEED_VERSION="${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-$(tr -d '[:space:]' < VERSION)}}"
-export LIGHTSPEED_BUILD="${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-2}}"
+export LIGHTSPEED_VERSION="${LIGHTSPEED_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+export LIGHTSPEED_BUILD="${LIGHTSPEED_BUILD:-2}"
 
 package_assets() {
   local app=apps/macos/dist/Lightspeed.app apk=apps/android/dist/Lightspeed.apk
@@ -11,8 +11,24 @@ package_assets() {
   cmp "$apk" "$app/Contents/Resources/Lightspeed.apk"
   mkdir -p dist
   ditto -c -k --keepParent "$app" dist/Lightspeed-macOS.zip
+  if [ -n "${MACOS_CODESIGN_IDENTITY:-}" ] && [ "${MACOS_CODESIGN_IDENTITY}" != "-" ]; then
+    if [ -n "${MACOS_NOTARY_KEYCHAIN_PROFILE:-}" ]; then
+      xcrun notarytool submit dist/Lightspeed-macOS.zip --keychain-profile "$MACOS_NOTARY_KEYCHAIN_PROFILE" --wait
+      xcrun stapler staple "$app"
+      ditto -c -k --keepParent "$app" dist/Lightspeed-macOS.zip
+    elif [ -n "${MACOS_NOTARY_KEY_PATH:-}" ] && [ -n "${MACOS_NOTARY_KEY_ID:-}" ] && [ -n "${MACOS_NOTARY_ISSUER_ID:-}" ]; then
+      xcrun notarytool submit dist/Lightspeed-macOS.zip \
+        --key "$MACOS_NOTARY_KEY_PATH" \
+        --key-id "$MACOS_NOTARY_KEY_ID" \
+        --issuer "$MACOS_NOTARY_ISSUER_ID" \
+        --wait
+      xcrun stapler staple "$app"
+      ditto -c -k --keepParent "$app" dist/Lightspeed-macOS.zip
+    fi
+  fi
+  bash apps/macos/tools/dmg.sh
   cp "$apk" dist/Lightspeed.apk
-  (cd dist && shasum -a 256 Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt)
+  (cd dist && shasum -a 256 Lightspeed-macOS.zip Lightspeed-macOS.dmg Lightspeed.apk > SHA256SUMS.txt)
   cat dist/SHA256SUMS.txt
 }
 

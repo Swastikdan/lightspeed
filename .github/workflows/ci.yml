@@ -4,6 +4,11 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+    outputs:
+      android:
+        value: ${{ jobs.version.outputs.android }}
+      macos:
+        value: ${{ jobs.version.outputs.macos }}
     inputs:
       version:
         description: "App version string (defaults to VERSION with auto-incremented build number)"
@@ -39,11 +44,65 @@ jobs:
     name: Compute Build Version
     runs-on: ubuntu-latest
     outputs:
+      direct: ${{ steps.plan.outputs.direct }}
+      android: ${{ steps.plan.outputs.android == 'true' && steps.android.outputs.cache-hit != 'true' }}
+      android_key: ${{ steps.plan.outputs.android_key }}
+      macos: ${{ steps.plan.outputs.macos == 'true' && steps.macos.outputs.cache-hit != 'true' }}
+      macos_key: ${{ steps.plan.outputs.macos_key }}
+      web: ${{ steps.plan.outputs.web == 'true' && steps.web.outputs.cache-hit != 'true' }}
+      web_key: ${{ steps.plan.outputs.web_key }}
+      scripts: ${{ steps.plan.outputs.scripts == 'true' && steps.scripts.outputs.cache-hit != 'true' }}
+      scripts_key: ${{ steps.plan.outputs.scripts_key }}
       version: ${{ steps.v.outputs.version }}
       build_number: ${{ steps.v.outputs.build_number }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select affected workspaces
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            BASE=$(gh release view --json tagName -q .tagName)
+          elif ! git diff --quiet "$BASE" HEAD -- .github/workflows/macos.yml ||
+               ! git merge-base --is-ancestor "$BASE" "${{ github.event.pull_request.head.sha }}"; then
+            echo "direct=true" >> "$GITHUB_OUTPUT"
+          fi
+          node createkit/targets.mjs "$BASE"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: android
+        if: github.event_name == 'pull_request' && steps.plan.outputs.android == 'true'
+        with:
+          lookup-only: true
+          path: .validated-android
+          key: passed-android-${{ steps.plan.outputs.android_key }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: macos
+        if: github.event_name == 'pull_request' && steps.plan.outputs.macos == 'true'
+        with:
+          lookup-only: true
+          path: .validated-macos
+          key: passed-macos-${{ steps.plan.outputs.macos_key }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: web
+        if: github.event_name == 'pull_request' && steps.plan.outputs.web == 'true'
+        with:
+          lookup-only: true
+          path: .validated-web
+          key: passed-web-${{ steps.plan.outputs.web_key }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: scripts
+        if: github.event_name == 'pull_request' && steps.plan.outputs.scripts == 'true'
+        with:
+          lookup-only: true
+          path: .validated-scripts
+          key: passed-scripts-${{ steps.plan.outputs.scripts_key }}
 
       - name: Reject generated files in Git
         run: bash createkit/check-tracked.sh
@@ -74,10 +133,8 @@ jobs:
           echo "Resolved Lightspeed version=$VERSION (build $BUILD_NUM)"
 
   android:
+    if: needs.version.outputs.android == 'true'
     name: Android APK
-    outputs:
-      artifact: ${{ steps.apk.outputs.artifact-id }}
-      digest: ${{ steps.digest.outputs.sha }}
     runs-on: ubuntu-latest
     needs: [version]
     env:
@@ -115,6 +172,9 @@ jobs:
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/android
 
+      - name: Verify unsigned F-Droid build without self-updates
+        run: bash apps/android/check-fdroid.sh
+
       - name: Configure Android signing keystore
         if: inputs.version != ''
         env:
@@ -150,20 +210,56 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apps/android/dist/Lightspeed.apk | head -n 3
           ls -lh apps/android/dist/Lightspeed.apk
 
-      - name: Record APK digest
-        id: digest
-        run: echo "sha=$(sha256sum apps/android/dist/Lightspeed.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-
       - name: Upload Android APK artifact
-        id: apk
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lightspeed-android
+          name: ${{ github.event_name == 'pull_request' && 'lightspeed-android-preview' || 'lightspeed-android' }}
           path: apps/android/dist/Lightspeed.apk
           if-no-files-found: error
           retention-days: 14
 
+  companion:
+    name: Restore published companion for macOS
+    needs: version
+    if: needs.version.outputs.macos == 'true' && (github.event_name == 'pull_request' || needs.version.outputs.android != 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the latest published APK against its release digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --slurp |
+            jq -ce '[.[][] | select(.draft == false and .prerelease == false) | .assets[] | select(.name == "Lightspeed.apk")][0]')
+          gh api -H 'Accept: application/octet-stream' "$(jq -r .url <<< "$asset")" > Lightspeed.apk
+          jq -er '.digest | select(startswith("sha256:")) | ltrimstr("sha256:") + "  Lightspeed.apk"' <<< "$asset" | sha256sum -c -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lightspeed-android
+          path: Lightspeed.apk
+
+  scripts:
+    needs: version
+    if: needs.version.outputs.scripts == 'true'
+    name: CI scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-build
+        with:
+          target: scripts
+
+      - name: Validate CI scripts and macOS fallback routing
+        run: |
+          (cd createkit && ../apps/web/node_modules/.bin/biome ci .)
+          bash -n createkit/companion.sh
+          bash -n createkit/publish-itch.sh
+          node --test createkit/*.test.mjs
+
   site:
+    needs: version
+    if: needs.version.outputs.web == 'true'
     name: Landing Page
     runs-on: ubuntu-latest
     steps:
@@ -173,23 +269,19 @@ jobs:
       - uses: ./.github/actions/setup-build
         with:
           target: site
-          fresh: 'true'
 
-      - name: Validate CI scripts and macOS fallback routing
-        run: |
-          (cd createkit && ../apps/web/node_modules/.bin/biome ci .)
-          node --test createkit/macos-handoff.test.mjs
-
-      - name: Check formatting and lint (web)
+      - name: Check and build web
         env:
           TURBO_TEAM: ${{ vars.TURBO_TEAM }}
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
-        run: pnpm run check --filter=@lightspeed/web
+        run: |
+          pnpm run check --filter=@lightspeed/web
+          pnpm run build:web
 
   macos:
-    needs: [version, android]
-    if: vars.CIRCLECI_PIPELINE_DEFINITION_ID == '' || github.event.pull_request.head.repo.fork
+    needs: version
+    if: needs.version.outputs.macos == 'true' && (needs.version.outputs.direct == 'true' || vars.CIRCLECI_PIPELINE_DEFINITION_ID == '' || github.event.pull_request.head.repo.fork)
     uses: ./.github/workflows/macos.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -202,8 +294,8 @@ jobs:
 
   handoff:
     name: macOS App & Tests (GitHub or CircleCI)
-    needs: [version, android]
-    if: vars.CIRCLECI_PIPELINE_DEFINITION_ID != '' && !github.event.pull_request.head.repo.fork
+    needs: version
+    if: needs.version.outputs.macos == 'true' && needs.version.outputs.direct != 'true' && vars.CIRCLECI_PIPELINE_DEFINITION_ID != '' && !github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -223,8 +315,7 @@ jobs:
           RELEASE_BRANCH: ${{ github.head_ref || github.ref_name }}
           LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
           LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
-          APK_ARTIFACT: ${{ needs.android.outputs.artifact }}
-          APK_DIGEST: ${{ needs.android.outputs.digest }}
+          SOURCE_RUN: ${{ github.run_id }}
         run: node createkit/macos-handoff.mjs
       - name: Restore the original signed APK
         if: inputs.version != ''
@@ -237,7 +328,7 @@ jobs:
         working-directory: dist
         run: |
           unzip -p Lightspeed-macOS.zip Lightspeed.app/Contents/Resources/Lightspeed.apk | cmp - Lightspeed.apk
-          sha256sum Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt
+          sha256sum Lightspeed-macOS.zip Lightspeed-macOS.dmg Lightspeed.apk > SHA256SUMS.txt
       - name: Upload packaged build artifacts
         if: inputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -245,3 +336,31 @@ jobs:
           name: lightspeed-release-assets
           path: dist/*
           retention-days: 14
+
+  remember:
+    name: Cache successful PR checks
+    needs: [version, android, macos, handoff, site, scripts]
+    if: always() && github.event_name == 'pull_request' && needs.version.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: touch .validated-android .validated-macos .validated-web .validated-scripts
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always() && (needs.android.result == 'success')
+        with:
+          path: .validated-android
+          key: passed-android-${{ needs.version.outputs.android_key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always() && (needs.macos.result == 'success' || needs.handoff.result == 'success')
+        with:
+          path: .validated-macos
+          key: passed-macos-${{ needs.version.outputs.macos_key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always() && needs.site.result == 'success'
+        with:
+          path: .validated-web
+          key: passed-web-${{ needs.version.outputs.web_key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always() && needs.scripts.result == 'success'
+        with:
+          path: .validated-scripts
+          key: passed-scripts-${{ needs.version.outputs.scripts_key }}

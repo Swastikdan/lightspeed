@@ -8,7 +8,7 @@ extension Wireless {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: root) }
-    let name = "Ferry-check-\(UUID()).bin"
+    let name = "Lightspeed-check-\(UUID()).bin"
     let file = root.appendingPathComponent(name)
     let copy = root.appendingPathComponent("readback")
     let length = megabytes * 1024 * 1024 + 173

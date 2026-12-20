@@ -17,22 +17,27 @@ public final class ShareService extends Service {
   static final int NOTIFICATION_ID = 1;
 
   static volatile Runnable onStopRequested;
+  private static String lastStatus;
   private WifiManager.WifiLock wifiLock;
   private PowerManager.WakeLock wakeLock;
 
-  static void start(Context context, String text) {
+  static synchronized void start(Context context, String text) {
+    lastStatus = null;
     Intent intent = new Intent(context, ShareService.class);
     intent.setAction(ACTION_START);
     intent.putExtra(EXTRA_TEXT, text);
     context.startForegroundService(intent);
   }
 
-  static void update(Context context, String text) {
+  static synchronized void update(Context context, String text) {
+    // A regular keepalive should not repost the foreground notification.
+    if (text.equals(lastStatus)) return;
     Intent intent = new Intent(context, ShareService.class);
     intent.setAction(ACTION_UPDATE);
     intent.putExtra(EXTRA_TEXT, text);
     try {
       context.startService(intent);
+      lastStatus = text;
     } catch (Exception ignored) {
     }
   }

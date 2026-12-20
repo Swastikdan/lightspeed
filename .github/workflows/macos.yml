@@ -41,17 +41,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Download Android APK artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.source_run }}
-          name: lightspeed-android
-          path: apps/android/dist
-
       - name: Install libmtp and libusb
         run: |
           brew list libmtp >/dev/null 2>&1 || brew install libmtp libusb
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || brew install python@3.12
 
       - uses: ./.github/actions/setup-build
         with:
@@ -65,6 +58,18 @@ jobs:
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (inputs.package && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/macos
 
+      - name: Compile macOS and Share Extension
+        run: pnpm exec turbo run compile --filter=@lightspeed/macos
+
+      - name: Run unit and TLS companion tests
+        run: pnpm test
+
+      - name: Retrieve companion APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: bash createkit/companion.sh
+
       - name: Build macOS app & Share Extension
         env:
           TURBO_TEAM: ${{ vars.TURBO_TEAM }}
@@ -76,8 +81,18 @@ jobs:
           codesign --verify --deep --strict apps/macos/dist/Lightspeed.app
           codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
 
-      - name: Run unit and TLS companion tests
-        run: pnpm test
+      - name: Validate installer
+        if: ${{ !inputs.package }}
+        run: bash apps/macos/tools/dmg.sh
+
+      - name: Upload installer preview
+        if: ${{ !inputs.package }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lightspeed-macos-preview
+          path: dist/Lightspeed-macOS.dmg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Package build artifacts
         if: inputs.package
