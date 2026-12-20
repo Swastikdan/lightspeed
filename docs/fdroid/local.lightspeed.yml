@@ -16,7 +16,8 @@ Builds:
     versionCode: 10
     commit: bd4ad6ddf85303df60d34395196c8ebfa1fef1ba
     output: apps/android/dist/Lightspeed-unsigned.apk
-    build: LIGHTSPEED_VERSION=$$VERSION$$ LIGHTSPEED_BUILD=$$VERCODE$$ bash apps/android/build.sh fdroid
+    build: LIGHTSPEED_VERSION=$$VERSION$$ LIGHTSPEED_BUILD=$$VERCODE$$ bash apps/android/build.sh
+      fdroid
 
 MaintainerNotes: |-
   The direct APK includes a self-updater and cannot be used for reproducible signing.
