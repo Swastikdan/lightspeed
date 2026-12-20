@@ -114,15 +114,62 @@ precondition(FileTable.shortcut(49, []) == .preview)
 precondition(FileTable.shortcut(49, [.command]) == nil)
 print("PASS file shortcut mapping")
 let batch = CopyControl()
+var usbSnapshots = [CopyProgress]()
+batch.update = { usbSnapshots.append($0) }
 let mix = Memory()
 let one = try local(nested.appendingPathComponent("test.bin"))
 try upload([one, one, local(root)], to: .max, on: mix, batch: batch)
 precondition(batch.copied == 3 && batch.skipped == 1 && batch.folders == 2)
+precondition(usbSnapshots.first?.fraction == 0 && usbSnapshots.last?.fraction == 1)
+precondition(usbSnapshots.last?.fileCount == 3 && usbSnapshots.last?.copied == 3)
+precondition(usbSnapshots.last?.usbBytes == one.size * 2 && usbSnapshots.last?.wifiBytes == 0)
+let prepared = try (0..<26).map { i -> UploadFile in
+  let path = base.appendingPathComponent("usb-\(i)")
+  try Data(repeating: UInt8(i), count: i).write(to: path)
+  return UploadFile(item: try local(path), folder: 0)
+}
+var sent = 0
+try withUSBInputs(prepared, CopyControl()) { file, input in
+  let bytes = try input.readToEnd() ?? Data()
+  precondition(bytes == Data(repeating: UInt8(sent), count: sent))
+  sent += 1
+}
+precondition(sent == prepared.count)
+let stopUSB = CopyControl()
+var stoppedAt = 0
+rejects {
+  try withUSBInputs(prepared, stopUSB) { _, _ in
+    stoppedAt += 1
+    if stoppedAt == 3 { stopUSB.stop() }
+  }
+}
+precondition(stoppedAt == 3)
+rejects {
+  try withUSBInputs(prepared, CopyControl()) { file, _ in
+    if file.item.size == 0 { try Data().write(to: prepared[7].item.url!) }
+  }
+}
+let combined = CopyControl()
+var hybridSnapshot = CopyProgress()
+combined.update = { hybridSnapshot = $0 }
+let meter = SelectionProgress(prepared, "Mixed", combined, workers: 3)
+let split = meter.worker(0)
+split.update?(CopyProgress(transferred: 12, usbBytes: 7, wifiBytes: 5))
+meter.finish(1, files: 12, usb: 0, wifi: 120)
+meter.finish(2, files: 13, usb: 0, wifi: 180)
+meter.finish(0, files: 1, usb: 15, wifi: 10)
+precondition(hybridSnapshot.fraction == 1 && hybridSnapshot.transferred == 325)
+precondition(hybridSnapshot.usbBytes == 15 && hybridSnapshot.wifiBytes == 310)
+print("PASS USB read-ahead, stop, changed source, folder progress and hybrid byte totals")
 let back = CopyControl()
+var inboundProgress = [CopyProgress]()
+back.update = { inboundProgress.append($0) }
 let selection = try mix.list(.max)
 let target = base.appendingPathComponent("mixed")
 try fm.createDirectory(at: target, withIntermediateDirectories: false)
 try downloadSelection(selection + selection, to: target, exactURL: false, on: mix, batch: back)
+precondition(inboundProgress.first?.fraction == 0 && inboundProgress.last?.fraction == 1)
+precondition(inboundProgress.last?.copied == 3 && inboundProgress.last?.usbBytes == 2 * one.size)
 precondition(back.copied == 3 && back.skipped == 2 && back.folders == 2)
 precondition(
   fm.contentsEqual(atPath: root.path, andPath: target.appendingPathComponent("Camera").path))
@@ -206,9 +253,30 @@ let dupes = [
   TargetDevice(
     id: "pixel-pin", name: "Pixel 9", address: "192.168.1.9", pin: "pixel-pin", mode: "Wi-Fi"),
 ]
-let unique = Browser.dedupeDevices(dupes)
-precondition(unique.count == 2 && unique[0].id == "new-pin" && unique[1].id == "pixel-pin")
-print("PASS device picker deduplication")
+var movedPhone = dupes[0]
+movedPhone.address = "192.168.1.30"
+let unique = Browser.dedupeDevices([movedPhone] + dupes)
+precondition(unique.count == 3 && unique.first?.address == movedPhone.address)
+precondition(unique[0].displayName != unique[1].displayName)
+var migrated = Browser.migrateDevices(dupes, lastPin: "old-pin", enabled: true)
+precondition(migrated.map { $0.autoReconnect } == [false, true, false])
+migrated[0].setNickname("  Work\n ")
+migrated[1].setNickname("Personal")
+migrated[1].autoReconnect = false
+let savedPhones = try JSONDecoder().decode(
+  [TargetDevice].self, from: JSONEncoder().encode(migrated))
+precondition(savedPhones[0].displayName == "Work" && savedPhones[1].displayName == "Personal")
+precondition(
+  Browser.migrateDevices(savedPhones, lastPin: "old-pin", enabled: true)[1].autoReconnect == false)
+migrated[0].setNickname("  ")
+precondition(migrated[0].nickname == nil)
+precondition([0, 1, 2, 3, 4, 100].map(Browser.retryDelay) == [5, 15, 30, 60, 120, 120])
+print("PASS same-model phones, nickname persistence, opt-out migration and reconnect backoff")
+let moved = PhoneDiscovery.candidates(
+  ["192.168.1.6", "192.168.1.6", "8.8.8.8", "bad"], saved: "192.168.1.5")
+precondition(moved == ["192.168.1.6", "192.168.1.5"])
+precondition(PhoneDiscovery.candidates(["10.1.0.5"], saved: nil) == ["10.1.0.5"])
+print("PASS rediscovered private addresses precede the last saved IP")
 
 let appDelegate = MacAppDelegate()
 precondition(!appDelegate.applicationShouldTerminateAfterLastWindowClosed(app))

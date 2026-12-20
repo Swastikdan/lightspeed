@@ -8,6 +8,20 @@ struct TargetDevice: Identifiable, Equatable, Codable {
   var address: String?
   var pin: String?
   var mode: String
+  var nickname: String?
+  var autoReconnect: Bool?
+
+  var shortID: String { pin.map { String($0.suffix(6)).uppercased() } ?? "USB" }
+  var displayName: String {
+    if let nickname, !nickname.isEmpty { return nickname }
+    return pin == nil ? name : "\(name) · \(shortID)"
+  }
+
+  mutating func setNickname(_ value: String) {
+    let clean = value.components(separatedBy: .controlCharacters).joined()
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    nickname = clean.isEmpty ? nil : String(clean.prefix(40))
+  }
 }
 
 final class StatusDropTarget: NSView {
@@ -363,7 +377,7 @@ struct DevicePickerSheet: View {
           let isCurrent =
             model.online
             && (device.id
-              == (model.wireless ? UserDefaults.standard.string(forKey: "ferryPin") : "usb"))
+              == (model.currentPin ?? "usb"))
           HStack(spacing: 6) {
             Button {
               model.confirmShare(to: device)
@@ -375,9 +389,14 @@ struct DevicePickerSheet: View {
                   .frame(width: 30, height: 30)
                   .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
-                  Text(device.name).font(.system(size: 13.5, weight: .semibold))
-                  Text(isCurrent ? "\(device.mode) · Connected" : device.mode)
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                  Text(device.displayName).lineLimit(1).font(.system(size: 13.5, weight: .semibold))
+                  Text(
+                    [
+                      device.nickname == nil ? nil : "\(device.name) · \(device.shortID)",
+                      device.mode, isCurrent ? "Connected" : nil,
+                    ].compactMap { $0 }.joined(separator: " · ")
+                  )
+                  .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))

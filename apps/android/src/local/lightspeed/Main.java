@@ -27,16 +27,35 @@ import javax.net.ssl.*;
 import org.json.*;
 
 public class Main extends Activity implements Server.Listener {
-  static final int BG = 0xFFF7F8FA;
-  static final int SURFACE = 0xFFFFFFFF;
-  static final int SURFACE_MUTED = 0xFFF1F4F8;
-  static final int BORDER = 0xFFE2E6EC;
-  static final int INK = 0xFF111827;
-  static final int SECONDARY = 0xFF52525B;
-  static final int MUTED = 0xFF606B7C;
-  static final int LIVE = 0xFF087A55;
-  static final int WIFI_BAR = 0xFFA1A1AA;
-  static final int DANGER = 0xFFB91C1C;
+  int BG,
+      SURFACE,
+      SURFACE_MUTED,
+      BORDER,
+      INK,
+      SECONDARY,
+      MUTED,
+      LIVE,
+      WIFI_BAR,
+      DANGER,
+      STOP_FILL,
+      RIPPLE,
+      INVERSE_RIPPLE;
+
+  void loadColors() {
+    BG = getColor(R.color.bg);
+    SURFACE = getColor(R.color.surface);
+    SURFACE_MUTED = getColor(R.color.surface_muted);
+    BORDER = getColor(R.color.border);
+    INK = getColor(R.color.ink);
+    SECONDARY = getColor(R.color.secondary);
+    MUTED = getColor(R.color.muted);
+    LIVE = getColor(R.color.live);
+    WIFI_BAR = getColor(R.color.wifi_bar);
+    DANGER = getColor(R.color.danger);
+    STOP_FILL = getColor(R.color.stop_fill);
+    RIPPLE = getColor(R.color.ripple);
+    INVERSE_RIPPLE = getColor(R.color.inverse_ripple);
+  }
 
   static volatile String fingerprint;
   static volatile Server server;
@@ -51,6 +70,7 @@ public class Main extends Activity implements Server.Listener {
   Button filesAccess, notificationsAccess, batteryAccess, finishSetup;
   boolean ready, resumed;
   static boolean starting;
+  static int bindRetries;
   // UI edits happen on the main thread. Server workers read an immutable snapshot
   // shared across activity recreation, including immediately after revocation.
   static volatile Set<String> trustedHashes = Collections.emptySet();
@@ -93,11 +113,14 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void attachPressFeedback(View view) {
+    view.animate()
+        .setInterpolator(new android.view.animation.PathInterpolator(0.23f, 1f, 0.32f, 1f));
     view.setOnTouchListener(
         (v, event) -> {
-          if (!v.isEnabled()) return false;
+          if (!v.isEnabled() || !android.animation.ValueAnimator.areAnimatorsEnabled())
+            return false;
           if (event.getAction() == MotionEvent.ACTION_DOWN) {
-            v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80).start();
+            v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(100).start();
           } else if (event.getAction() == MotionEvent.ACTION_UP
               || event.getAction() == MotionEvent.ACTION_CANCEL) {
             v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
@@ -110,7 +133,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout panel = new LinearLayout(this);
     panel.setOrientation(LinearLayout.VERTICAL);
     panel.setPadding(dp(18), dp(16), dp(18), dp(16));
-    panel.setBackground(rounded(SURFACE, 18, BORDER, Math.max(1, dp(1))));
+    panel.setBackground(rounded(SURFACE, 18, BORDER, 1));
     panel.setElevation(0f);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.topMargin = dp(topMarginDp);
@@ -127,14 +150,14 @@ public class Main extends Activity implements Server.Listener {
     b.setTypeface(font(true));
     b.setLetterSpacing(-0.01f);
     b.setMinHeight(0);
-    b.setMinimumHeight(0);
+    b.setMinimumHeight(dp(48));
     b.setMinWidth(0);
     b.setMinimumWidth(0);
     b.setStateListAnimator(null);
     b.setPadding(dp(10), dp(6), dp(10), dp(6));
     b.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(0x140A0A0A),
+            ColorStateList.valueOf(RIPPLE),
             rounded(Color.TRANSPARENT, 8, 0, 0),
             rounded(Color.WHITE, 8, 0, 0)));
     attachPressFeedback(b);
@@ -142,18 +165,28 @@ public class Main extends Activity implements Server.Listener {
     return b;
   }
 
+  Drawable symbol(int resource, int color) {
+    Drawable icon = getDrawable(resource).mutate();
+    icon.setTint(color);
+    return icon;
+  }
+
   void stylePrimaryButton(boolean active) {
-    toggle.setStateListAnimator(null);
-    toggle.setElevation(0f);
-    if (active) {
-      GradientDrawable bg = rounded(SURFACE, 12, 0xFFD4D4D8, Math.max(1, dp(1)));
-      toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x140A0A0A), bg, null));
-      toggle.setTextColor(INK);
-    } else {
-      GradientDrawable bg = rounded(INK, 12, 0, 0);
-      toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), bg, null));
-      toggle.setTextColor(SURFACE);
-    }
+    int foreground = active ? DANGER : SURFACE;
+    toggle.setTextColor(foreground);
+    toggle.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(active ? RIPPLE : INVERSE_RIPPLE),
+            rounded(active ? STOP_FILL : INK, 99, 0, 0),
+            null));
+    Drawable icon = symbol(active ? R.drawable.ic_stop : R.drawable.ic_play, foreground);
+    int size = Math.round(toggle.getTextSize());
+    icon.setBounds(0, 0, size, size);
+    android.text.SpannableString label =
+        new android.text.SpannableString(active ? "  Stop sharing" : "  Start sharing");
+    label.setSpan(
+        new android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, 0);
+    toggle.setText(label);
   }
 
   Dialog showSheet(
@@ -178,7 +211,7 @@ public class Main extends Activity implements Server.Listener {
     sheet.setBackground(bg);
 
     View handle = new View(this);
-    handle.setBackground(rounded(0xFFD4D4D8, 99, 0, 0));
+    handle.setBackground(rounded(WIFI_BAR, 99, 0, 0));
     LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(36), dp(4));
     hLp.gravity = Gravity.CENTER_HORIZONTAL;
     hLp.bottomMargin = dp(20);
@@ -205,7 +238,7 @@ public class Main extends Activity implements Server.Listener {
       primary.setStateListAnimator(null);
       primary.setBackground(
           new RippleDrawable(
-              ColorStateList.valueOf(0x28FFFFFF),
+              ColorStateList.valueOf(INVERSE_RIPPLE),
               rounded(destructive ? DANGER : INK, 12, 0, 0),
               null));
       attachPressFeedback(primary);
@@ -228,7 +261,7 @@ public class Main extends Activity implements Server.Listener {
       secondary.setStateListAnimator(null);
       secondary.setBackground(
           new RippleDrawable(
-              ColorStateList.valueOf(0x140A0A0A),
+              ColorStateList.valueOf(RIPPLE),
               rounded(SURFACE, 12, BORDER, Math.max(1, dp(1))),
               null));
       attachPressFeedback(secondary);
@@ -268,6 +301,7 @@ public class Main extends Activity implements Server.Listener {
 
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    loadColors();
     try {
       version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (android.content.pm.PackageManager.NameNotFoundException e) {
@@ -314,11 +348,11 @@ public class Main extends Activity implements Server.Listener {
     window.setNavigationBarColor(BG);
     WindowInsetsController controller = window.getInsetsController();
     if (controller != null) {
+      int lightBars =
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
       controller.setSystemBarsAppearance(
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+          getResources().getConfiguration().isNightModeActive() ? 0 : lightBars, lightBars);
     }
 
     mainView.setVisibility(View.GONE);
@@ -359,6 +393,7 @@ public class Main extends Activity implements Server.Listener {
 
   View buildPermissionGate() {
     ScrollView scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
     LinearLayout gate = new LinearLayout(this);
     gate.setOrientation(LinearLayout.VERTICAL);
@@ -434,6 +469,7 @@ public class Main extends Activity implements Server.Listener {
   View buildWorkspace() {
     ScrollView scroll = new ScrollView(this);
     scroll.setBackgroundColor(BG);
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
 
     LinearLayout root = new LinearLayout(this);
@@ -461,22 +497,20 @@ public class Main extends Activity implements Server.Listener {
     logoLp.rightMargin = dp(12);
     header.addView(logo, logoLp);
 
-    LinearLayout brandStack = new LinearLayout(this);
-    brandStack.setOrientation(LinearLayout.VERTICAL);
-    header.addView(brandStack, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView brand = text(brandStack, "Lightspeed", 21, INK, true);
+    TextView brand = text(header, "Lightspeed", 21, INK, true);
     brand.setLetterSpacing(-0.025f);
-
+    brand.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     LinearLayout statusLine = new LinearLayout(this);
     statusLine.setGravity(Gravity.CENTER_VERTICAL);
-    statusLine.setPadding(0, dp(2), 0, 0);
-    brandStack.addView(statusLine);
+    statusLine.setPadding(dp(10), dp(6), dp(10), dp(6));
+    statusLine.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
+    header.addView(statusLine);
     statusDot = new View(this);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
     LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
     sdLp.rightMargin = dp(6);
     statusLine.addView(statusDot, sdLp);
-    statusDotText = text(statusLine, "Sharing off", 12, MUTED, false);
+    statusDotText = text(statusLine, "Off", 12, SECONDARY, true);
 
     // Primary control card
     LinearLayout panel = card(root, 12);
@@ -494,20 +528,26 @@ public class Main extends Activity implements Server.Listener {
     ipLine.setTextColor(INK);
     ipLine.setTypeface(Typeface.MONOSPACE);
     ipLine.setTextIsSelectable(true);
-    ipLine.setPadding(dp(12), dp(9), dp(12), dp(9));
-    ipLine.setBackground(rounded(SURFACE_MUTED, 10, 0, 0));
+    ipLine.setCompoundDrawablesRelativeWithIntrinsicBounds(
+        symbol(R.drawable.ic_wifi, SECONDARY), null, null, null);
+    ipLine.setCompoundDrawablePadding(dp(9));
+
     LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(-1, -2);
     ipLp.topMargin = dp(14);
     panel.addView(ipLine, ipLp);
     ipLine.setVisibility(View.GONE);
 
     toggle = new Button(this);
+    toggle.setStateListAnimator(null);
+    toggle.setElevation(0);
+    toggle.setMinimumHeight(dp(50));
+    toggle.setPadding(dp(12), dp(12), dp(12), dp(12));
     toggle.setAllCaps(false);
     toggle.setTextSize(15);
     toggle.setLetterSpacing(-0.01f);
     toggle.setTypeface(font(true));
     attachPressFeedback(toggle);
-    LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, dp(50));
+    LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, -2);
     tgLp.topMargin = dp(18);
     panel.addView(toggle, tgLp);
     toggle.setOnClickListener(
@@ -544,7 +584,7 @@ public class Main extends Activity implements Server.Listener {
 
     LinearLayout barTrack = new LinearLayout(this);
     barTrack.setOrientation(LinearLayout.HORIZONTAL);
-    barTrack.setBackground(rounded(0xFFE4E4E7, 99, 0, 0));
+    barTrack.setBackground(rounded(BORDER, 99, 0, 0));
     barTrack.setClipToOutline(true);
     barTrack.setOutlineProvider(
         new ViewOutlineProvider() {
@@ -606,7 +646,8 @@ public class Main extends Activity implements Server.Listener {
     trustedList = new LinearLayout(this);
     trustedList.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(-1, -2);
-    tlLp.topMargin = dp(6);
+    trustCard.setPadding(dp(18), dp(12), dp(18), dp(8));
+    trustHeader.setMinimumHeight(dp(32));
     trustCard.addView(trustedList, tlLp);
     showTrusted();
 
@@ -639,7 +680,8 @@ public class Main extends Activity implements Server.Listener {
     records = new LinearLayout(this);
     records.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(-1, -2);
-    recLp.topMargin = dp(6);
+    history.setPadding(dp(18), dp(12), dp(18), dp(8));
+    histHeader.setMinimumHeight(dp(32));
     history.addView(records, recLp);
 
     more = ghostButton(history, "Show all", INK);
@@ -897,13 +939,8 @@ public class Main extends Activity implements Server.Listener {
     revokeAll.setVisibility(count >= 2 ? View.VISIBLE : View.GONE);
     if (count == 0) {
       TextView empty =
-          text(
-              trustedList,
-              "No trusted Macs yet. Approve once over Wi-Fi to trust.",
-              13,
-              MUTED,
-              false);
-      empty.setPadding(0, dp(4), 0, dp(2));
+          text(trustedList, "Approve a Mac over Wi-Fi to add it here.", 13, MUTED, false);
+      empty.setPadding(0, dp(2), 0, dp(10));
       return;
     }
     for (int i = 0; i < count; i++) {
@@ -912,7 +949,11 @@ public class Main extends Activity implements Server.Listener {
       final int idx = i;
       LinearLayout row = new LinearLayout(this);
       row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setPadding(0, dp(9), 0, dp(9));
+      ImageView mac = new ImageView(this);
+      mac.setImageDrawable(symbol(R.drawable.ic_mac, SECONDARY));
+      LinearLayout.LayoutParams macLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+      macLp.rightMargin = dp(10);
+      row.addView(mac, macLp);
       trustedList.addView(row);
       TextView name = text(row, item.optString("name", "Mac"), 14, INK, true);
       name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -931,8 +972,8 @@ public class Main extends Activity implements Server.Listener {
           });
       if (i < count - 1) {
         View divider = new View(this);
-        divider.setBackgroundColor(SURFACE_MUTED);
-        trustedList.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        divider.setBackgroundColor(BORDER);
+        trustedList.addView(divider, new LinearLayout.LayoutParams(-1, 1));
       }
     }
   }
@@ -1100,7 +1141,7 @@ public class Main extends Activity implements Server.Listener {
     more.setText(expanded ? "Show less" : "Show all (" + count + ")");
     if (count == 0) {
       TextView empty = text(records, "Completed transfers will appear here.", 13, MUTED, false);
-      empty.setPadding(0, dp(4), 0, dp(2));
+      empty.setPadding(0, dp(2), 0, dp(10));
       return;
     }
     java.text.DateFormat date =
@@ -1116,12 +1157,10 @@ public class Main extends Activity implements Server.Listener {
       row.setPadding(0, dp(10), 0, dp(10));
       records.addView(row);
 
-      TextView icon = new TextView(this);
-      icon.setText(sent ? "↑" : "↓");
-      icon.setTextSize(14);
-      icon.setGravity(Gravity.CENTER);
-      icon.setTypeface(font(true));
-      icon.setTextColor(sent ? INK : SECONDARY);
+      ImageView icon = new ImageView(this);
+      icon.setImageDrawable(symbol(R.drawable.ic_arrow, sent ? SECONDARY : LIVE));
+      icon.setRotation(sent ? 45 : 225);
+      icon.setPadding(dp(6), dp(6), dp(6), dp(6));
       icon.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
       LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(30), dp(30));
       icLp.rightMargin = dp(12);
@@ -1150,8 +1189,8 @@ public class Main extends Activity implements Server.Listener {
 
       if (i > start) {
         View divider = new View(this);
-        divider.setBackgroundColor(SURFACE_MUTED);
-        records.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        divider.setBackgroundColor(BORDER);
+        records.addView(divider, new LinearLayout.LayoutParams(-1, 1));
       }
     }
   }
@@ -1169,26 +1208,27 @@ public class Main extends Activity implements Server.Listener {
   void showRunningState() {
     String ip = activeIP != null ? activeIP : "";
     statusDot.setBackground(rounded(LIVE, 99, 0, 0));
-    statusDotText.setText("Sharing over Wi-Fi");
+    statusDotText.setText("Active");
     ipLine.setVisibility(View.VISIBLE);
-    ipLine.setText("Wi-Fi  ·  " + ip);
+    ipLine.setText(ip);
     toggle.setEnabled(true);
     stylePrimaryButton(true);
-    toggle.setText("Stop sharing");
     status.setText("Ready to transfer");
-    details.setText("Trusted Macs can connect while Lightspeed is in the background.");
+    String pin = fingerprint;
+    String id = pin == null ? "" : "Phone ID " + pin.substring(pin.length() - 6) + " · ";
+    details.setText(id + "Trusted Macs can connect in the background.");
   }
 
   void idle() {
     liveCard.setVisibility(View.GONE);
     ipLine.setVisibility(View.GONE);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
-    statusDotText.setText("Sharing off");
+    statusDotText.setText("Off");
     toggle.setEnabled(true);
     stylePrimaryButton(false);
-    toggle.setText("Start sharing");
     status.setText("Connect your Mac");
-    details.setText("Use the same Wi-Fi network on both devices. Add USB for faster transfers.");
+    details.setText(
+        "Use the same Wi-Fi network on both devices. Connect USB for faster transfers.");
   }
 
   InetAddress address() throws Exception {
@@ -1248,10 +1288,9 @@ public class Main extends Activity implements Server.Listener {
 
   void waitingForWifi() {
     idle();
-    toggle.setText("Stop sharing");
     stylePrimaryButton(true);
     status.setText(starting ? "Starting…" : "Waiting for Wi-Fi");
-    statusDotText.setText("Sharing paused");
+    statusDotText.setText("Paused");
     details.setText("Sharing resumes when a private Wi-Fi connection is available.");
   }
 
@@ -1316,6 +1355,7 @@ public class Main extends Activity implements Server.Listener {
       return;
     }
     sharing = true;
+    bindRetries = 0;
     sessionOwner = this;
     getSharedPreferences("Main", 0).edit().putBoolean("resumeSharing", true).apply();
     restoreSharing();
@@ -1376,6 +1416,7 @@ public class Main extends Activity implements Server.Listener {
                         return;
                       }
                       starting = false;
+                      bindRetries = 0;
                       marker = f;
                       server = s;
                       activeIP = ip.getHostAddress();
@@ -1393,6 +1434,18 @@ public class Main extends Activity implements Server.Listener {
                     () -> {
                       if (gen != generation) return;
                       starting = false;
+                      // The old address can disappear while TLS and the listener are starting.
+                      // Retry transient socket errors without restarting a stopped session.
+                      if (sharing && e instanceof SocketException && bindRetries < 4) {
+                        long delay = 2000L << bindRetries++;
+                        ShareService.update(ctx, "Waiting for Wi-Fi");
+                        mainHandler.postDelayed(
+                            () -> {
+                              if (sharing && gen == generation) restoreSharing();
+                            },
+                            delay);
+                        return;
+                      }
                       sharing = false;
                       sessionOwner = null;
                       ShareService.stop(ctx);
@@ -1520,8 +1573,7 @@ public class Main extends Activity implements Server.Listener {
           }
           Main ui = activeUI;
           if (ui == null || ui.isDestroyed() || ui.isFinishing()) return;
-          String ip = activeIP != null ? activeIP : "";
-          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi · " + ip : "Active · " + ip);
+          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi" : "Active");
           if (phase.equals("ready")) {
             mainHandler.removeCallbacks(ui.hideLive);
             mainHandler.postDelayed(ui.hideLive, 1500);
@@ -1541,6 +1593,13 @@ public class Main extends Activity implements Server.Listener {
             mainHandler.postDelayed(ui.hideLive, 2500);
           }
         });
+  }
+
+  public void changedBatch(java.util.List<File> files) {
+    Context ctx = appContext != null ? appContext : this;
+    String[] paths = new String[files.size()];
+    for (int i = 0; i < paths.length; i++) paths[i] = files.get(i).getPath();
+    MediaScannerConnection.scanFile(ctx, paths, null, null);
   }
 
   public void changed(File file) {

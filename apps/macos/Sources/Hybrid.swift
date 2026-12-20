@@ -198,8 +198,10 @@ extension Wireless {
     let phase = upload ? "send" : "receive"
     // Scale parallel Wi-Fi TLS streams to keep high-bandwidth 5 GHz links saturated.
     let extraCount =
-      item.size >= 256 * 1024 * 1024
-      ? 3 : item.size >= 64 * 1024 * 1024 ? 2 : item.size >= 16 * 1024 * 1024 ? 1 : 0
+      control?.isFileWorker == true
+      ? 0
+      : item.size >= 256 * 1024 * 1024
+        ? 3 : item.size >= 64 * 1024 * 1024 ? 2 : item.size >= 16 * 1024 * 1024 ? 1 : 0
     let extras = (0..<extraCount).map { _ in Wire(wire.ip, wire.pin, wire.token) }
     defer { for extra in extras { extra.close() } }
     // Pre-connect all TLS sockets in parallel so Wi-Fi lanes start immediately.

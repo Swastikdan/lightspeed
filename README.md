@@ -83,6 +83,35 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | **Wi-Fi only** | Install `Lightspeed.apk`, tap **Start sharing**, enter the address on Mac, and confirm the 4-digit code | Encrypted TLS 1.3/1.2 transfer over your local network. |
 | **USB + Wi-Fi** | Start sharing in the Android app on the same Wi-Fi, then plug in USB (**File transfer**) | Match the displayed code and approve both devices once. Trusted pairs reconnect automatically and split files ≥ 2 MiB across USB + parallel Wi-Fi streams, verified by SHA-256. |
 
+### Transferring folders in either direction
+
+Select a folder or multiple files in Lightspeed on the Mac and drag them to the other pane. The progress bar tracks the whole selection, including file counts and bytes transferred over each link.
+
+- **Wi-Fi** can transfer up to three files or batches at once. Update both apps to batch up to 50 small files per request, each up to 256 KiB. The receiver checks each file’s SHA-256 before publishing it.
+- **USB + Wi-Fi** can use both links for one large file while two other transfers use Wi-Fi. Small files use Wi-Fi batches.
+- **USB only** works without the Android app. MTP transfers one file at a time. The Mac prepares up to eight upcoming uploads or checks and saves the previous download while the phone sends the next file.
+
+### Quiet background reconnection
+
+Open **Connection** or **Connect Wi-Fi** on the Mac and find **Trusted phones**. Match the six-character phone ID shown in Lightspeed on Android. Enter a nickname such as “Work” or “Personal” and click **Save**. Nicknames stay on this Mac and appear in the file browser, menu bar and sharing picker. Clear the nickname and save to restore the model name and short ID.
+
+**Auto-reconnect** is a separate switch for each phone. Newly trusted phones have it on by default. When upgrading, only the previously enabled phone keeps auto-reconnect on. **Allow once** never enables it. Lightspeed connects to one available trusted phone at a time and leaves an active connection alone.
+
+You can close the Mac window and leave Android sharing on. Lightspeed stays in the Mac menu bar, listens for local network changes and retries less often when phones are away, up to once every two minutes. Background checks never request pairing. If trust has been revoked, reconnect manually to approve it again.
+
+**Disconnect Wi-Fi** pauses automatic connections on the Mac until you choose **Resume auto-reconnect** or reconnect manually. **Stop sharing** on Android stops the phone’s listener. Quitting the Mac app or force-stopping Android also stops background operation. If Android ends the sharing service, open Lightspeed on the phone and start sharing again.
+
+### Reconnecting after a Wi-Fi or IP change
+
+The Mac connects to the phone, even when the phone sends files. The Android app advertises its current address on the local network. The Mac remembers the phone’s certificate, uses Bonjour to find it, and checks that certificate before sending credentials. Saving the laptop’s IP would not tell the Mac where to reach the phone.
+
+Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the same address. Different network names, separate subnets, a different randomized Wi-Fi MAC address or a new DHCP lease can change it, for example from `192.168.1.5` to `192.168.1.6`. **A static IP is optional.**
+
+1. Keep sharing enabled on Android. Choose **Trust this Mac** on the phone and **Trust and Connect** on the Mac during pairing. Lightspeed tries to reconnect automatically.
+2. If the phone stays offline, open **Connect Wi-Fi** on the Mac and choose **Reconnect** beside your saved phone. If discovery fails, enter the current address shown in Lightspeed on Android and check the pairing code if prompted. Retry any interrupted transfer.
+3. Check that both devices can reach each other. Guest Wi-Fi, client isolation, VLANs and multicast filtering can block connections or Bonjour discovery. A fixed IP cannot bypass network isolation.
+4. For a predictable address, use your router’s **DHCP reservation** for the phone’s Wi-Fi MAC address and leave the phone on DHCP. Check the MAC address shown for each saved Wi-Fi network. If you already set a static address on Android, check each network’s IP settings separately. Avoid assigning the same IP to multiple devices.
+
 ## Measured speed & memory efficiency
 
 ### Throughput (Motorola Edge 70 Pro — USB 2.0 port)
@@ -113,7 +142,7 @@ Get the latest release from **[itch.io](https://swastik-git-dev.itch.io/lightspe
 - **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Because builds are ad hoc signed (not Apple-notarized), on first launch open **System Settings → Privacy & Security → Open Anyway** if prompted. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
 - **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications and background activity are optional.
 
-Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed remembers the last phone, checks its saved certificate and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Stop sharing** on Android or **Disconnect Wi-Fi** on Mac keeps that side off until you reconnect manually. **Allow once** expires when the phone sharing session ends.
+Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed checks the saved certificate for each enabled phone and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Allow once** expires when the phone sharing session ends.
 
 ## Mac shortcuts & file actions
 
