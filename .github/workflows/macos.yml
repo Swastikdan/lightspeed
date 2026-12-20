@@ -44,6 +44,7 @@ jobs:
       - name: Install libmtp and libusb
         run: |
           brew list libmtp >/dev/null 2>&1 || brew install libmtp libusb
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || brew install python@3.12
 
       - uses: ./.github/actions/setup-build
         with:
@@ -79,6 +80,19 @@ jobs:
           cmp apps/android/dist/Lightspeed.apk apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
           codesign --verify --deep --strict apps/macos/dist/Lightspeed.app
           codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
+
+      - name: Validate installer
+        if: ${{ !inputs.package }}
+        run: bash apps/macos/tools/dmg.sh
+
+      - name: Upload installer preview
+        if: ${{ !inputs.package }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lightspeed-macos-preview
+          path: dist/Lightspeed-macOS.dmg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Package build artifacts
         if: inputs.package

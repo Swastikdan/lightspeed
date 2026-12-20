@@ -1,6 +1,51 @@
 import SwiftUI
 
-@main struct LightspeedApp: App {
+@main @MainActor enum Launcher {
+  // A mounted installer is read-only. Never replace an existing installation
+  // from here — Finder can handle conflicts and authorization interactively.
+  static func main() {
+    let source = Bundle.main.bundleURL
+    guard let volume = try? source.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeNameKey]),
+      volume.volumeIsReadOnly == true, volume.volumeName == "Lightspeed"
+    else { return LightspeedApp.main() }
+
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    app.activate(ignoringOtherApps: true)
+    let destination = URL(fileURLWithPath: "/Applications/Lightspeed.app")
+    let canCopy =
+      !FileManager.default.fileExists(atPath: destination.path)
+      && FileManager.default.isWritableFile(atPath: "/Applications")
+    let alert = NSAlert()
+    alert.messageText = "Install Lightspeed?"
+    alert.informativeText =
+      canCopy
+      ? "Copy Lightspeed to Applications and open it from there."
+      : "Drag Lightspeed to Applications in the installer window, then open it from Applications."
+    alert.addButton(withTitle: canCopy ? "Install and Open" : "Show Installer")
+    alert.addButton(withTitle: "Quit")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    if canCopy {
+      do {
+        try FileManager.default.copyItem(at: source, to: destination)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: destination, configuration: configuration) {
+          _, error in
+          if let error { NSAlert(error: error).runModal() }
+          NSApp.terminate(nil)
+        }
+        app.run()
+        return
+      } catch {
+        NSAlert(error: error).runModal()
+      }
+    }
+    NSWorkspace.shared.activateFileViewerSelecting([source])
+  }
+}
+
+struct LightspeedApp: App {
   @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
   @StateObject private var model = Browser()
   var body: some Scene {

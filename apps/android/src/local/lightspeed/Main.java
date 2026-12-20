@@ -557,7 +557,14 @@ public class Main extends Activity implements Server.Listener {
           else start();
         });
 
-    CheckBox readOnlyMode = new CheckBox(this);
+    LinearLayout access = card(root, 16);
+    access.setPadding(dp(18), dp(6), dp(18), dp(12));
+    Switch readOnlyMode = new Switch(this);
+    readOnlyMode.setMinHeight(dp(56));
+    readOnlyMode.setSwitchMinWidth(dp(52));
+    readOnlyMode.setSwitchPadding(dp(16));
+    readOnlyMode.setTextSize(16);
+    readOnlyMode.setTypeface(font(true));
     readOnlyMode.setText("Read-only over Wi-Fi");
     readOnlyMode.setTextColor(INK);
     readOnlyMode.setChecked(readOnly());
@@ -569,7 +576,13 @@ public class Main extends Activity implements Server.Listener {
             notice("Sharing stopped. Start again to use the new access setting.");
           }
         });
-    panel.addView(readOnlyMode, new LinearLayout.LayoutParams(-1, -2));
+    access.addView(readOnlyMode, new LinearLayout.LayoutParams(-1, -2));
+    text(
+        access,
+        "When on, your Mac can copy files from this phone but can’t change them over Wi-Fi.",
+        13,
+        SECONDARY,
+        false);
 
     // Subtle background battery exemption row (only shown when battery optimization is still on)
     LinearLayout bat = card(root, 12);

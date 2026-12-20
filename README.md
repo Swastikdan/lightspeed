@@ -152,7 +152,7 @@ brew install --cask swastikdan/lightspeed/lightspeed
 
 ### Direct download
 
-- **macOS (`Lightspeed-macOS.zip`):** Unzip and move `Lightspeed.app` to `/Applications`. Verify checksums against `SHA256SUMS.txt` from the same release (`shasum -a 256 -c SHA256SUMS.txt`). Because current builds are ad hoc signed (not Apple-notarized), on first launch either run `xattr -dr com.apple.quarantine "/Applications/Lightspeed.app"` or open **System Settings → Privacy & Security → Open Anyway**. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
+- **macOS (`Lightspeed-macOS.dmg`):** Open the disk image, drag Lightspeed to Applications, then eject the image and open Lightspeed from Applications. On a first install you can also double-click the app in the image and choose **Install and Open** if available. The ZIP remains available for automatic updates and Homebrew. Verify checksums against `SHA256SUMS.txt` from the same release (`shasum -a 256 -c SHA256SUMS.txt`). Because current builds are ad hoc signed (not Apple-notarized), on first launch either run `xattr -dr com.apple.quarantine "/Applications/Lightspeed.app"` or open **System Settings → Privacy & Security → Open Anyway**. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
 - **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications and background activity are optional.
 
 ### Signing, notarization & store availability

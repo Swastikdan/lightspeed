@@ -26,8 +26,9 @@ package_assets() {
       ditto -c -k --keepParent "$app" dist/Lightspeed-macOS.zip
     fi
   fi
+  bash apps/macos/tools/dmg.sh
   cp "$apk" dist/Lightspeed.apk
-  (cd dist && shasum -a 256 Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt)
+  (cd dist && shasum -a 256 Lightspeed-macOS.zip Lightspeed-macOS.dmg Lightspeed.apk > SHA256SUMS.txt)
   cat dist/SHA256SUMS.txt
 }
 
