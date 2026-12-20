@@ -204,21 +204,9 @@ struct Home: View {
         }
         Button("Later", role: .cancel) { model.availableUpdate = nil }
       } message: {
-        if let update = model.availableUpdate {
-          let summary = AppUpdate.notesSummary(update.notes)
-          if summary.isEmpty {
-            Text(
-              "Downloads temporarily, verifies the checksum and signature, updates Lightspeed in place, removes the update file, and relaunches."
-            )
-          } else {
-            Text(
-              "What’s new: \(summary)\n\nDownloads temporarily, verifies the checksum and signature, updates Lightspeed in place, and relaunches."
-            )
-          }
-        } else {
-          Text(
-            "Downloads temporarily, verifies the checksum and signature, updates Lightspeed in place, removes the update file, and relaunches."
-          )
+        let summary = AppUpdate.notesSummary(model.availableUpdate?.notes ?? "")
+        if !summary.isEmpty {
+          Text(verbatim: "What’s new\n\n" + summary)
         }
       }
       .alert(
@@ -493,7 +481,11 @@ struct TransferBar: View {
           )
           .fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
           Spacer()
-          if p.copied > 0 { Text("\(p.copied) done").foregroundStyle(.secondary) }
+          if p.fileCount > 0 {
+            Text("\(p.copied) of \(p.fileCount) files").foregroundStyle(.secondary)
+          } else if p.copied > 0 {
+            Text("\(p.copied) done").foregroundStyle(.secondary)
+          }
           if p.skipped > 0 { Text("\(p.skipped) skipped").foregroundStyle(.secondary) }
           if p.rate > 0 && !model.paused && !p.verifying {
             Text(String(format: "%.1f MB/s", p.rate)).fontWeight(.semibold)
@@ -507,8 +499,19 @@ struct TransferBar: View {
               .frame(minWidth: 34, alignment: .trailing)
           }
         }.font(.callout).monospacedDigit()
-        SegmentGrid(segments: p.segments, paused: model.paused)
-          .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.segments)
+        if p.name.isEmpty && !model.paused && !model.stopping && !reduced {
+          ProgressView().progressViewStyle(.linear)
+        } else if p.fileCount > 0 {
+          ProgressView(value: p.fraction)
+            .progressViewStyle(.linear)
+            .tint(
+              model.paused ? .orange : p.usbBytes > 0 && p.wifiBytes == 0 ? usbColor : wifiColor
+            )
+            .animation(reduced || model.paused ? nil : .linear(duration: 0.14), value: p.fraction)
+        } else {
+          SegmentGrid(segments: p.segments, paused: model.paused)
+            .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.segments)
+        }
         HStack(spacing: 12) {
           if p.usbBytes > 0 {
             legend(usbColor, "USB", formatBytes(p.usbBytes))

@@ -3,6 +3,7 @@ package local.lightspeed;
 import android.animation.LayoutTransition;
 import android.app.*;
 import android.content.*;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.*;
@@ -19,6 +20,7 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
+import java.nio.file.Files;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
 import java.util.*;
@@ -27,16 +29,35 @@ import javax.net.ssl.*;
 import org.json.*;
 
 public class Main extends Activity implements Server.Listener {
-  static final int BG = 0xFFF7F8FA;
-  static final int SURFACE = 0xFFFFFFFF;
-  static final int SURFACE_MUTED = 0xFFF1F4F8;
-  static final int BORDER = 0xFFE2E6EC;
-  static final int INK = 0xFF111827;
-  static final int SECONDARY = 0xFF52525B;
-  static final int MUTED = 0xFF606B7C;
-  static final int LIVE = 0xFF087A55;
-  static final int WIFI_BAR = 0xFFA1A1AA;
-  static final int DANGER = 0xFFB91C1C;
+  int BG,
+      SURFACE,
+      SURFACE_MUTED,
+      BORDER,
+      INK,
+      SECONDARY,
+      MUTED,
+      LIVE,
+      WIFI_BAR,
+      DANGER,
+      STOP_FILL,
+      RIPPLE,
+      INVERSE_RIPPLE;
+
+  void loadColors() {
+    BG = getColor(R.color.bg);
+    SURFACE = getColor(R.color.surface);
+    SURFACE_MUTED = getColor(R.color.surface_muted);
+    BORDER = getColor(R.color.border);
+    INK = getColor(R.color.ink);
+    SECONDARY = getColor(R.color.secondary);
+    MUTED = getColor(R.color.muted);
+    LIVE = getColor(R.color.live);
+    WIFI_BAR = getColor(R.color.wifi_bar);
+    DANGER = getColor(R.color.danger);
+    STOP_FILL = getColor(R.color.stop_fill);
+    RIPPLE = getColor(R.color.ripple);
+    INVERSE_RIPPLE = getColor(R.color.inverse_ripple);
+  }
 
   static volatile String fingerprint;
   static volatile Server server;
@@ -51,6 +72,7 @@ public class Main extends Activity implements Server.Listener {
   Button filesAccess, notificationsAccess, batteryAccess, finishSetup;
   boolean ready, resumed;
   static boolean starting;
+  static int bindRetries;
   // UI edits happen on the main thread. Server workers read an immutable snapshot
   // shared across activity recreation, including immediately after revocation.
   static volatile Set<String> trustedHashes = Collections.emptySet();
@@ -59,12 +81,21 @@ public class Main extends Activity implements Server.Listener {
   View statusDot, liveCard, batteryRow, usbBar, wifiBar;
   TextView liveTitle, liveMeta, usbStat, wifiStat;
   LinearLayout records, trustedList;
-  Button toggle, clear, more, revokeAll, updateButton;
-  boolean autoUpdateChecked;
+  Button toggle, clear, more, revokeAll;
+  final AppUpdates updates = new AppUpdates(this);
+  CancellationSignal shareImport;
+  Dialog importSheet;
+  static final int MAX_SHARE_ITEMS = 100;
+  static final long MAX_SHARE_BYTES = 8L * 1024 * 1024 * 1024;
+  static final long STORAGE_RESERVE = 128L * 1024 * 1024;
+
+  public boolean readOnly() {
+    return getSharedPreferences("Main", 0).getBoolean("readOnly", false);
+  }
+
   String version;
   JSONArray entries;
   boolean expanded;
-  boolean pendingInstall;
 
   int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
@@ -93,11 +124,14 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void attachPressFeedback(View view) {
+    view.animate()
+        .setInterpolator(new android.view.animation.PathInterpolator(0.23f, 1f, 0.32f, 1f));
     view.setOnTouchListener(
         (v, event) -> {
-          if (!v.isEnabled()) return false;
+          if (!v.isEnabled() || !android.animation.ValueAnimator.areAnimatorsEnabled())
+            return false;
           if (event.getAction() == MotionEvent.ACTION_DOWN) {
-            v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80).start();
+            v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(100).start();
           } else if (event.getAction() == MotionEvent.ACTION_UP
               || event.getAction() == MotionEvent.ACTION_CANCEL) {
             v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
@@ -110,7 +144,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout panel = new LinearLayout(this);
     panel.setOrientation(LinearLayout.VERTICAL);
     panel.setPadding(dp(18), dp(16), dp(18), dp(16));
-    panel.setBackground(rounded(SURFACE, 18, BORDER, Math.max(1, dp(1))));
+    panel.setBackground(rounded(SURFACE, 18, BORDER, 1));
     panel.setElevation(0f);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.topMargin = dp(topMarginDp);
@@ -127,14 +161,14 @@ public class Main extends Activity implements Server.Listener {
     b.setTypeface(font(true));
     b.setLetterSpacing(-0.01f);
     b.setMinHeight(0);
-    b.setMinimumHeight(0);
+    b.setMinimumHeight(dp(48));
     b.setMinWidth(0);
     b.setMinimumWidth(0);
     b.setStateListAnimator(null);
     b.setPadding(dp(10), dp(6), dp(10), dp(6));
     b.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(0x140A0A0A),
+            ColorStateList.valueOf(RIPPLE),
             rounded(Color.TRANSPARENT, 8, 0, 0),
             rounded(Color.WHITE, 8, 0, 0)));
     attachPressFeedback(b);
@@ -142,18 +176,28 @@ public class Main extends Activity implements Server.Listener {
     return b;
   }
 
+  Drawable symbol(int resource, int color) {
+    Drawable icon = getDrawable(resource).mutate();
+    icon.setTint(color);
+    return icon;
+  }
+
   void stylePrimaryButton(boolean active) {
-    toggle.setStateListAnimator(null);
-    toggle.setElevation(0f);
-    if (active) {
-      GradientDrawable bg = rounded(SURFACE, 12, 0xFFD4D4D8, Math.max(1, dp(1)));
-      toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x140A0A0A), bg, null));
-      toggle.setTextColor(INK);
-    } else {
-      GradientDrawable bg = rounded(INK, 12, 0, 0);
-      toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), bg, null));
-      toggle.setTextColor(SURFACE);
-    }
+    int foreground = active ? DANGER : SURFACE;
+    toggle.setTextColor(foreground);
+    toggle.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(active ? RIPPLE : INVERSE_RIPPLE),
+            rounded(active ? STOP_FILL : INK, 99, 0, 0),
+            null));
+    Drawable icon = symbol(active ? R.drawable.ic_stop : R.drawable.ic_play, foreground);
+    int size = Math.round(toggle.getTextSize());
+    icon.setBounds(0, 0, size, size);
+    android.text.SpannableString label =
+        new android.text.SpannableString(active ? "  Stop sharing" : "  Start sharing");
+    label.setSpan(
+        new android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, 0);
+    toggle.setText(label);
   }
 
   Dialog showSheet(
@@ -178,7 +222,7 @@ public class Main extends Activity implements Server.Listener {
     sheet.setBackground(bg);
 
     View handle = new View(this);
-    handle.setBackground(rounded(0xFFD4D4D8, 99, 0, 0));
+    handle.setBackground(rounded(WIFI_BAR, 99, 0, 0));
     LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(36), dp(4));
     hLp.gravity = Gravity.CENTER_HORIZONTAL;
     hLp.bottomMargin = dp(20);
@@ -205,7 +249,7 @@ public class Main extends Activity implements Server.Listener {
       primary.setStateListAnimator(null);
       primary.setBackground(
           new RippleDrawable(
-              ColorStateList.valueOf(0x28FFFFFF),
+              ColorStateList.valueOf(INVERSE_RIPPLE),
               rounded(destructive ? DANGER : INK, 12, 0, 0),
               null));
       attachPressFeedback(primary);
@@ -228,7 +272,7 @@ public class Main extends Activity implements Server.Listener {
       secondary.setStateListAnimator(null);
       secondary.setBackground(
           new RippleDrawable(
-              ColorStateList.valueOf(0x140A0A0A),
+              ColorStateList.valueOf(RIPPLE),
               rounded(SURFACE, 12, BORDER, Math.max(1, dp(1))),
               null));
       attachPressFeedback(secondary);
@@ -254,7 +298,9 @@ public class Main extends Activity implements Server.Listener {
           });
     }
 
-    dialog.setContentView(sheet);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(sheet);
+    dialog.setContentView(scroll);
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -268,6 +314,7 @@ public class Main extends Activity implements Server.Listener {
 
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    loadColors();
     try {
       version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (android.content.pm.PackageManager.NameNotFoundException e) {
@@ -279,9 +326,6 @@ public class Main extends Activity implements Server.Listener {
     activeUI = this;
     watchWifi();
     ShareService.onStopRequested = () -> stopSession(appContext);
-    if (BuildConfig.SELF_UPDATE_ENABLED) {
-      Updates.cleanupCache(this, version);
-    }
 
     FrameLayout host = new FrameLayout(this);
     host.setBackgroundColor(BG);
@@ -298,31 +342,18 @@ public class Main extends Activity implements Server.Listener {
     host.addView(gateView, new FrameLayout.LayoutParams(-1, -1));
     host.addView(mainView, new FrameLayout.LayoutParams(-1, -1));
     setContentView(host);
-    if (BuildConfig.SELF_UPDATE_ENABLED) {
-      mainHandler.postDelayed(
-          () -> {
-            if (ready
-                && !autoUpdateChecked
-                && !isDestroyed()
-                && !isFinishing()
-                && updateButton != null) {
-              autoUpdateChecked = true;
-              checkUpdates(updateButton, true);
-            }
-          },
-          1500);
-    }
+    updates.start();
 
     Window window = getWindow();
     window.setStatusBarColor(BG);
     window.setNavigationBarColor(BG);
     WindowInsetsController controller = window.getInsetsController();
     if (controller != null) {
+      int lightBars =
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
       controller.setSystemBarsAppearance(
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+          getResources().getConfiguration().isNightModeActive() ? 0 : lightBars, lightBars);
     }
 
     mainView.setVisibility(View.GONE);
@@ -363,6 +394,7 @@ public class Main extends Activity implements Server.Listener {
 
   View buildPermissionGate() {
     ScrollView scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
     LinearLayout gate = new LinearLayout(this);
     gate.setOrientation(LinearLayout.VERTICAL);
@@ -370,7 +402,7 @@ public class Main extends Activity implements Server.Listener {
     gate.setPadding(dp(18), dp(24), dp(18), dp(24));
     scroll.addView(gate);
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.twinport);
+    logo.setImageResource(R.mipmap.lightspeed);
     gate.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
     text(gate, "Set up Lightspeed", 26, INK, true).setPadding(0, dp(16), 0, dp(6));
     text(
@@ -438,6 +470,7 @@ public class Main extends Activity implements Server.Listener {
   View buildWorkspace() {
     ScrollView scroll = new ScrollView(this);
     scroll.setBackgroundColor(BG);
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
 
     LinearLayout root = new LinearLayout(this);
@@ -453,7 +486,7 @@ public class Main extends Activity implements Server.Listener {
     root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.twinport);
+    logo.setImageResource(R.mipmap.lightspeed);
     logo.setClipToOutline(true);
     logo.setOutlineProvider(
         new ViewOutlineProvider() {
@@ -465,22 +498,20 @@ public class Main extends Activity implements Server.Listener {
     logoLp.rightMargin = dp(12);
     header.addView(logo, logoLp);
 
-    LinearLayout brandStack = new LinearLayout(this);
-    brandStack.setOrientation(LinearLayout.VERTICAL);
-    header.addView(brandStack, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView brand = text(brandStack, "Lightspeed", 21, INK, true);
+    TextView brand = text(header, "Lightspeed", 21, INK, true);
     brand.setLetterSpacing(-0.025f);
-
+    brand.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     LinearLayout statusLine = new LinearLayout(this);
     statusLine.setGravity(Gravity.CENTER_VERTICAL);
-    statusLine.setPadding(0, dp(2), 0, 0);
-    brandStack.addView(statusLine);
+    statusLine.setPadding(dp(10), dp(6), dp(10), dp(6));
+    statusLine.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
+    header.addView(statusLine);
     statusDot = new View(this);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
     LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
     sdLp.rightMargin = dp(6);
     statusLine.addView(statusDot, sdLp);
-    statusDotText = text(statusLine, "Sharing off", 12, MUTED, false);
+    statusDotText = text(statusLine, "Off", 12, SECONDARY, true);
 
     // Primary control card
     LinearLayout panel = card(root, 12);
@@ -498,20 +529,26 @@ public class Main extends Activity implements Server.Listener {
     ipLine.setTextColor(INK);
     ipLine.setTypeface(Typeface.MONOSPACE);
     ipLine.setTextIsSelectable(true);
-    ipLine.setPadding(dp(12), dp(9), dp(12), dp(9));
-    ipLine.setBackground(rounded(SURFACE_MUTED, 10, 0, 0));
+    ipLine.setCompoundDrawablesRelativeWithIntrinsicBounds(
+        symbol(R.drawable.ic_wifi, SECONDARY), null, null, null);
+    ipLine.setCompoundDrawablePadding(dp(9));
+
     LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(-1, -2);
     ipLp.topMargin = dp(14);
     panel.addView(ipLine, ipLp);
     ipLine.setVisibility(View.GONE);
 
     toggle = new Button(this);
+    toggle.setStateListAnimator(null);
+    toggle.setElevation(0);
+    toggle.setMinimumHeight(dp(50));
+    toggle.setPadding(dp(12), dp(12), dp(12), dp(12));
     toggle.setAllCaps(false);
     toggle.setTextSize(15);
     toggle.setLetterSpacing(-0.01f);
     toggle.setTypeface(font(true));
     attachPressFeedback(toggle);
-    LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, dp(50));
+    LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, -2);
     tgLp.topMargin = dp(18);
     panel.addView(toggle, tgLp);
     toggle.setOnClickListener(
@@ -519,6 +556,20 @@ public class Main extends Activity implements Server.Listener {
           if (sharing) stop();
           else start();
         });
+
+    CheckBox readOnlyMode = new CheckBox(this);
+    readOnlyMode.setText("Read-only over Wi-Fi");
+    readOnlyMode.setTextColor(INK);
+    readOnlyMode.setChecked(readOnly());
+    readOnlyMode.setOnCheckedChangeListener(
+        (button, checked) -> {
+          getSharedPreferences("Main", 0).edit().putBoolean("readOnly", checked).apply();
+          if (sharing) {
+            stop();
+            notice("Sharing stopped. Start again to use the new access setting.");
+          }
+        });
+    panel.addView(readOnlyMode, new LinearLayout.LayoutParams(-1, -2));
 
     // Subtle background battery exemption row (only shown when battery optimization is still on)
     LinearLayout bat = card(root, 12);
@@ -548,7 +599,7 @@ public class Main extends Activity implements Server.Listener {
 
     LinearLayout barTrack = new LinearLayout(this);
     barTrack.setOrientation(LinearLayout.HORIZONTAL);
-    barTrack.setBackground(rounded(0xFFE4E4E7, 99, 0, 0));
+    barTrack.setBackground(rounded(BORDER, 99, 0, 0));
     barTrack.setClipToOutline(true);
     barTrack.setOutlineProvider(
         new ViewOutlineProvider() {
@@ -610,7 +661,8 @@ public class Main extends Activity implements Server.Listener {
     trustedList = new LinearLayout(this);
     trustedList.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(-1, -2);
-    tlLp.topMargin = dp(6);
+    trustCard.setPadding(dp(18), dp(12), dp(18), dp(8));
+    trustHeader.setMinimumHeight(dp(32));
     trustCard.addView(trustedList, tlLp);
     showTrusted();
 
@@ -643,7 +695,8 @@ public class Main extends Activity implements Server.Listener {
     records = new LinearLayout(this);
     records.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(-1, -2);
-    recLp.topMargin = dp(6);
+    history.setPadding(dp(18), dp(12), dp(18), dp(8));
+    histHeader.setMinimumHeight(dp(32));
     history.addView(records, recLp);
 
     more = ghostButton(history, "Show all", INK);
@@ -664,22 +717,15 @@ public class Main extends Activity implements Server.Listener {
     }
     showHistory();
 
-    // Minimal footer: Check for updates (when enabled) + quiet version text
+    // Minimal footer: Check for updates + quiet version text
     LinearLayout footer = new LinearLayout(this);
     footer.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
     fLp.topMargin = dp(20);
     root.addView(footer, fLp);
-    if (BuildConfig.SELF_UPDATE_ENABLED) {
-      updateButton = ghostButton(footer, "Check for updates", SECONDARY);
-      updateButton.setOnClickListener(v -> checkUpdates(updateButton, false));
-      TextView ver = text(footer, "·  " + version, 12, MUTED, false);
-      ver.setFontFeatureSettings("tnum");
-      ver.setPadding(dp(4), 0, 0, 0);
-    } else {
-      TextView ver = text(footer, "Lightspeed " + version, 12, MUTED, false);
-      ver.setFontFeatureSettings("tnum");
-    }
+    TextView ver = text(footer, updates.footer(footer), 12, MUTED, false);
+    ver.setFontFeatureSettings("tnum");
+    ver.setPadding(dp(4), 0, 0, 0);
 
     return scroll;
   }
@@ -759,6 +805,14 @@ public class Main extends Activity implements Server.Listener {
       ArrayList<?> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
       if (list != null) for (Object item : list) if (item instanceof Uri) uris.add((Uri) item);
     }
+    if (shareImport != null) {
+      notice("Another share is being imported.");
+      return;
+    }
+    if (uris.size() > MAX_SHARE_ITEMS) {
+      notice("Share up to 100 items at a time.");
+      return;
+    }
     if (uris.isEmpty()) {
       notice("Only files can be shared right now.");
       return;
@@ -767,63 +821,120 @@ public class Main extends Activity implements Server.Listener {
       notice("Allow file access first, then share again.");
       return;
     }
-    new Thread(
-            () -> {
-              File outDir =
-                  new File(
-                      Environment.getExternalStoragePublicDirectory(
-                          Environment.DIRECTORY_DOWNLOADS),
-                      "Lightspeed");
-              if (!outDir.exists()) outDir.mkdirs();
-              int queued = 0;
-              for (Uri uri : uris) {
-                try {
-                  if (!"content".equals(uri.getScheme())
-                      || (BuildConfig.SELF_UPDATE_ENABLED
-                          && ApkProvider.AUTHORITY.equals(uri.getAuthority()))) continue;
-                  String name = queryDisplayName(uri);
-                  if (name == null || name.isEmpty()) name = "shared-" + System.currentTimeMillis();
-                  name = name.replaceAll("[/\\\\\0]", "_");
-                  File target = uniqueFile(outDir, name);
-                  try (InputStream in = getContentResolver().openInputStream(uri);
-                      OutputStream out = new FileOutputStream(target)) {
-                    if (in == null) continue;
-                    byte[] buf = new byte[131072];
-                    int n;
-                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                  }
-                  changed(target);
-                  Server.enqueueShare("Download/Lightspeed/" + target.getName());
-                  completed(target.getName(), true, target.length());
-                  queued++;
-                } catch (Exception ignored) {
-                }
-              }
-              final int sentCount = queued;
-              mainHandler.post(
-                  () -> {
-                    if (sentCount == 0) {
-                      notice("Couldn’t read the shared file.");
-                    } else if (server != null) {
-                      notice(
-                          "Queued "
-                              + sentCount
-                              + (sentCount == 1 ? " item" : " items")
-                              + " — sending to your Mac.");
-                    } else {
-                      notice(
-                          "Saved "
-                              + sentCount
-                              + (sentCount == 1 ? " item" : " items")
-                              + " in Downloads/Lightspeed. Start sharing or connect USB.");
-                    }
-                  });
-            })
-        .start();
+    CancellationSignal cancel = new CancellationSignal();
+    shareImport = cancel;
+    importSheet =
+        showSheet(
+            "Importing shared files",
+            "Up to 8 GiB per share. Completed files stay in Downloads/Lightspeed.",
+            null,
+            null,
+            null,
+            null,
+            "Cancel import",
+            cancel::cancel,
+            false);
+    importSheet.setOnCancelListener(dialog -> cancel.cancel());
+    new Thread(() -> importFiles(uris, cancel)).start();
   }
 
-  String queryDisplayName(Uri uri) {
-    try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+  void importFiles(List<Uri> uris, CancellationSignal cancel) {
+    File dir =
+        new File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "Lightspeed");
+    int queued = 0;
+    long remaining = MAX_SHARE_BYTES;
+    String failure = null;
+    byte[] buffer = new byte[131072];
+    try {
+      if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+      for (Uri uri : uris) {
+        cancel.throwIfCanceled();
+        if (!"content".equals(uri.getScheme())
+            || (getPackageName() + ".updates").equals(uri.getAuthority())) continue;
+        String name = queryDisplayName(uri, cancel);
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals(".."))
+          name = "shared-" + System.currentTimeMillis();
+        name = name.replace('/', '_').replace('\\', '_').replace('\0', '_');
+        File partial = File.createTempFile(".import-", ".part", dir);
+        try {
+          try (AssetFileDescriptor descriptor =
+              getContentResolver().openAssetFileDescriptor(uri, "r", cancel)) {
+            if (descriptor == null) throw new IOException();
+            if (descriptor.getLength() > remaining) throw new EOFException();
+            try (InputStream in = descriptor.createInputStream();
+                OutputStream out = new FileOutputStream(partial)) {
+              cancel.setOnCancelListener(
+                  () -> {
+                    try {
+                      in.close();
+                    } catch (IOException ignored) {
+                    }
+                  });
+              long untilStorageCheck = 0;
+              for (; ; ) {
+                cancel.throwIfCanceled();
+                int n = in.read(buffer);
+                if (n < 0) break;
+                if (n > remaining) throw new EOFException();
+                if (untilStorageCheck < n) {
+                  untilStorageCheck =
+                      Math.min(
+                          8L * 1024 * 1024,
+                          new StatFs(dir.getPath()).getAvailableBytes() - STORAGE_RESERVE);
+                }
+                if (untilStorageCheck < n) throw new IOException();
+                out.write(buffer, 0, n);
+                remaining -= n;
+                untilStorageCheck -= n;
+              }
+            } finally {
+              cancel.setOnCancelListener(null);
+            }
+          }
+          cancel.throwIfCanceled();
+          File target = uniqueFile(dir, name);
+          Files.move(partial.toPath(), target.toPath());
+          changed(target);
+          Server.enqueueShare("Download/Lightspeed/" + target.getName());
+          completed(target.getName(), true, target.length());
+          queued++;
+        } finally {
+          partial.delete();
+        }
+      }
+    } catch (EOFException e) {
+      failure = "Share exceeds the 8 GiB limit.";
+    } catch (Exception e) {
+      failure = "Import stopped. Check file access and available space.";
+    } finally {
+      int count = queued;
+      String reason = cancel.isCanceled() ? "Import cancelled." : failure;
+      mainHandler.post(
+          () -> {
+            if (shareImport != cancel) return;
+            shareImport = null;
+            importSheet.dismiss();
+            importSheet = null;
+            if (isDestroyed() || isFinishing()) return;
+            String summary = count + (count == 1 ? " item" : " items") + " queued.";
+            if (reason != null) notice(reason + " " + summary);
+            else if (count == 0) notice("Couldn’t read the shared files.");
+            else
+              notice(
+                  summary
+                      + (server == null
+                          ? " Start sharing or connect USB."
+                          : " Sending to your Mac."));
+          });
+    }
+  }
+
+  String queryDisplayName(Uri uri, CancellationSignal cancel) {
+    try (Cursor c =
+        getContentResolver()
+            .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null, cancel)) {
       if (c != null && c.moveToFirst()) {
         int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
         if (idx >= 0) return c.getString(idx);
@@ -907,13 +1018,8 @@ public class Main extends Activity implements Server.Listener {
     revokeAll.setVisibility(count >= 2 ? View.VISIBLE : View.GONE);
     if (count == 0) {
       TextView empty =
-          text(
-              trustedList,
-              "No trusted Macs yet. Approve once over Wi-Fi to trust.",
-              13,
-              MUTED,
-              false);
-      empty.setPadding(0, dp(4), 0, dp(2));
+          text(trustedList, "Approve a Mac over Wi-Fi to add it here.", 13, MUTED, false);
+      empty.setPadding(0, dp(2), 0, dp(10));
       return;
     }
     for (int i = 0; i < count; i++) {
@@ -922,7 +1028,11 @@ public class Main extends Activity implements Server.Listener {
       final int idx = i;
       LinearLayout row = new LinearLayout(this);
       row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setPadding(0, dp(9), 0, dp(9));
+      ImageView mac = new ImageView(this);
+      mac.setImageDrawable(symbol(R.drawable.ic_mac, SECONDARY));
+      LinearLayout.LayoutParams macLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+      macLp.rightMargin = dp(10);
+      row.addView(mac, macLp);
       trustedList.addView(row);
       TextView name = text(row, item.optString("name", "Mac"), 14, INK, true);
       name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -941,142 +1051,14 @@ public class Main extends Activity implements Server.Listener {
           });
       if (i < count - 1) {
         View divider = new View(this);
-        divider.setBackgroundColor(SURFACE_MUTED);
-        trustedList.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        divider.setBackgroundColor(BORDER);
+        trustedList.addView(divider, new LinearLayout.LayoutParams(-1, 1));
       }
     }
   }
 
   public void onActivity() {
     // ShareService holds the wake & Wi-Fi locks continuously while sharing is enabled.
-  }
-
-  void checkUpdates(Button button) {
-    checkUpdates(button, false);
-  }
-
-  void checkUpdates(Button button, boolean silent) {
-    if (!BuildConfig.SELF_UPDATE_ENABLED) return;
-    if (!silent) {
-      button.setEnabled(false);
-      button.setText("Checking…");
-    }
-    new Thread(
-            () -> {
-              try {
-                Updates update = Updates.latest(version);
-                runOnUiThread(
-                    () -> {
-                      if (!silent) {
-                        button.setEnabled(true);
-                        button.setText("Check for updates");
-                      }
-                      if (isDestroyed() || isFinishing()) return;
-                      if (update == null) {
-                        if (!silent) notice("Lightspeed is up to date.");
-                        return;
-                      }
-                      if (silent && liveCard != null && liveCard.getVisibility() == View.VISIBLE) {
-                        return;
-                      }
-                      showSheet(
-                          "Update to " + update.version,
-                          "Downloads temporarily, verifies the checksum and signature, updates"
-                              + " Lightspeed in place, and deletes the temporary file.",
-                          "Update now",
-                          () -> downloadAndInstall(update, button),
-                          null,
-                          null,
-                          "Later",
-                          null,
-                          false);
-                    });
-              } catch (Exception e) {
-                runOnUiThread(
-                    () -> {
-                      if (!silent) {
-                        button.setEnabled(true);
-                        button.setText("Check for updates");
-                        notice("Couldn’t check for updates. " + e.getMessage());
-                      }
-                    });
-              }
-            })
-        .start();
-  }
-
-  void downloadAndInstall(Updates update, Button button) {
-    if (!BuildConfig.SELF_UPDATE_ENABLED) return;
-    button.setEnabled(false);
-    button.setText("Downloading…");
-    new Thread(
-            () -> {
-              try {
-                update.downloadToCache(
-                    this,
-                    version,
-                    pct ->
-                        runOnUiThread(
-                            () -> {
-                              if (!isDestroyed() && !isFinishing()) {
-                                button.setText("Downloading " + pct + "%");
-                              }
-                            }));
-                runOnUiThread(
-                    () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      if (!isDestroyed() && !isFinishing()) installDownloadedUpdate();
-                    });
-              } catch (Exception e) {
-                runOnUiThread(
-                    () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      notice("Update failed. " + e.getMessage());
-                    });
-              }
-            })
-        .start();
-  }
-
-  void installDownloadedUpdate() {
-    if (!BuildConfig.SELF_UPDATE_ENABLED) return;
-    File apk = ApkProvider.updateFile(this);
-    if (!apk.isFile()) {
-      notice("Update file missing. Check again.");
-      return;
-    }
-    if (!getPackageManager().canRequestPackageInstalls()) {
-      pendingInstall = true;
-      showSheet(
-          "Allow app updates",
-          "Enable “Allow from this source” once so Lightspeed can update itself automatically.",
-          "Open Settings",
-          () ->
-              startActivity(
-                  new Intent(
-                      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                      Uri.parse("package:" + getPackageName()))),
-          null,
-          null,
-          "Cancel",
-          () -> {
-            pendingInstall = false;
-            apk.delete();
-          },
-          false);
-      return;
-    }
-    pendingInstall = false;
-    try {
-      Intent intent = new Intent(Intent.ACTION_VIEW);
-      intent.setDataAndType(ApkProvider.contentUri(), "application/vnd.android.package-archive");
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-      startActivity(intent);
-    } catch (Exception e) {
-      notice("Couldn’t open installer. " + e.getMessage());
-    }
   }
 
   void notice(String text) {
@@ -1113,7 +1095,7 @@ public class Main extends Activity implements Server.Listener {
     more.setText(expanded ? "Show less" : "Show all (" + count + ")");
     if (count == 0) {
       TextView empty = text(records, "Completed transfers will appear here.", 13, MUTED, false);
-      empty.setPadding(0, dp(4), 0, dp(2));
+      empty.setPadding(0, dp(2), 0, dp(10));
       return;
     }
     java.text.DateFormat date =
@@ -1129,12 +1111,10 @@ public class Main extends Activity implements Server.Listener {
       row.setPadding(0, dp(10), 0, dp(10));
       records.addView(row);
 
-      TextView icon = new TextView(this);
-      icon.setText(sent ? "↑" : "↓");
-      icon.setTextSize(14);
-      icon.setGravity(Gravity.CENTER);
-      icon.setTypeface(font(true));
-      icon.setTextColor(sent ? INK : SECONDARY);
+      ImageView icon = new ImageView(this);
+      icon.setImageDrawable(symbol(R.drawable.ic_arrow, sent ? SECONDARY : LIVE));
+      icon.setRotation(sent ? 45 : 225);
+      icon.setPadding(dp(6), dp(6), dp(6), dp(6));
       icon.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
       LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(30), dp(30));
       icLp.rightMargin = dp(12);
@@ -1163,8 +1143,8 @@ public class Main extends Activity implements Server.Listener {
 
       if (i > start) {
         View divider = new View(this);
-        divider.setBackgroundColor(SURFACE_MUTED);
-        records.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        divider.setBackgroundColor(BORDER);
+        records.addView(divider, new LinearLayout.LayoutParams(-1, 1));
       }
     }
   }
@@ -1174,36 +1154,33 @@ public class Main extends Activity implements Server.Listener {
     resumed = true;
     activeUI = this;
     syncAccessGate();
-    if (BuildConfig.SELF_UPDATE_ENABLED
-        && pendingInstall
-        && getPackageManager().canRequestPackageInstalls()) {
-      installDownloadedUpdate();
-    }
+    updates.resume();
   }
 
   void showRunningState() {
     String ip = activeIP != null ? activeIP : "";
     statusDot.setBackground(rounded(LIVE, 99, 0, 0));
-    statusDotText.setText("Sharing over Wi-Fi");
+    statusDotText.setText("Active");
     ipLine.setVisibility(View.VISIBLE);
-    ipLine.setText("Wi-Fi  ·  " + ip);
+    ipLine.setText(ip);
     toggle.setEnabled(true);
     stylePrimaryButton(true);
-    toggle.setText("Stop sharing");
     status.setText("Ready to transfer");
-    details.setText("Trusted Macs can connect while Lightspeed is in the background.");
+    String pin = fingerprint;
+    String id = pin == null ? "" : "Phone ID " + pin.substring(pin.length() - 6) + " · ";
+    details.setText(id + "Trusted Macs can connect in the background.");
   }
 
   void idle() {
     liveCard.setVisibility(View.GONE);
     ipLine.setVisibility(View.GONE);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
-    statusDotText.setText("Sharing off");
+    statusDotText.setText("Off");
     toggle.setEnabled(true);
     stylePrimaryButton(false);
-    toggle.setText("Start sharing");
     status.setText("Connect your Mac");
-    details.setText("Use the same Wi-Fi network on both devices. Add USB for faster transfers.");
+    details.setText(
+        "Use the same Wi-Fi network on both devices. Connect USB for faster transfers.");
   }
 
   InetAddress address() throws Exception {
@@ -1263,10 +1240,9 @@ public class Main extends Activity implements Server.Listener {
 
   void waitingForWifi() {
     idle();
-    toggle.setText("Stop sharing");
     stylePrimaryButton(true);
     status.setText(starting ? "Starting…" : "Waiting for Wi-Fi");
-    statusDotText.setText("Sharing paused");
+    statusDotText.setText("Paused");
     details.setText("Sharing resumes when a private Wi-Fi connection is available.");
   }
 
@@ -1331,6 +1307,7 @@ public class Main extends Activity implements Server.Listener {
       return;
     }
     sharing = true;
+    bindRetries = 0;
     sessionOwner = this;
     getSharedPreferences("Main", 0).edit().putBoolean("resumeSharing", true).apply();
     restoreSharing();
@@ -1346,11 +1323,12 @@ public class Main extends Activity implements Server.Listener {
               try {
                 KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
                 ks.load(null);
-                if (!ks.containsAlias("ferry")) {
+                if (!ks.containsAlias("lightspeed")) {
                   KeyPairGenerator g = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
                   g.initialize(
                       new KeyGenParameterSpec.Builder(
-                              "ferry", KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                              "lightspeed",
+                              KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
                           .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
                           .setDigests(
                               KeyProperties.DIGEST_NONE,
@@ -1363,7 +1341,7 @@ public class Main extends Activity implements Server.Listener {
                 String pin =
                     Server.hex(
                             MessageDigest.getInstance("SHA-256")
-                                .digest(ks.getCertificate("ferry").getEncoded()))
+                                .digest(ks.getCertificate("lightspeed").getEncoded()))
                         .toUpperCase(Locale.US);
                 fingerprint = pin;
                 KeyManagerFactory km =
@@ -1372,12 +1350,13 @@ public class Main extends Activity implements Server.Listener {
                 SSLContext tls = SSLContext.getInstance("TLS");
                 tls.init(km.getKeyManagers(), null, null);
                 File rootDir = Environment.getExternalStorageDirectory();
-                File f = new File(rootDir, "Download/Ferry-Link-" + UUID.randomUUID() + ".txt");
+                File f =
+                    new File(rootDir, "Download/Lightspeed-Link-" + UUID.randomUUID() + ".txt");
                 Server s = new Server(tls, ip, rootDir, Build.MODEL, f.getName(), this);
                 try (FileOutputStream stream = new FileOutputStream(f)) {
                   stream.write(
                       Server.utf(
-                          "FERRY2\n" + ip.getHostAddress() + "\n" + pin + "\n" + f.getName()));
+                          "LIGHTSPEED2\n" + ip.getHostAddress() + "\n" + pin + "\n" + f.getName()));
                 } catch (Exception e) {
                   s.close();
                   throw e;
@@ -1391,6 +1370,7 @@ public class Main extends Activity implements Server.Listener {
                         return;
                       }
                       starting = false;
+                      bindRetries = 0;
                       marker = f;
                       server = s;
                       activeIP = ip.getHostAddress();
@@ -1408,6 +1388,18 @@ public class Main extends Activity implements Server.Listener {
                     () -> {
                       if (gen != generation) return;
                       starting = false;
+                      // The old address can disappear while TLS and the listener are starting.
+                      // Retry transient socket errors without restarting a stopped session.
+                      if (sharing && e instanceof SocketException && bindRetries < 4) {
+                        long delay = 2000L << bindRetries++;
+                        ShareService.update(ctx, "Waiting for Wi-Fi");
+                        mainHandler.postDelayed(
+                            () -> {
+                              if (sharing && gen == generation) restoreSharing();
+                            },
+                            delay);
+                        return;
+                      }
                       sharing = false;
                       sessionOwner = null;
                       ShareService.stop(ctx);
@@ -1463,8 +1455,12 @@ public class Main extends Activity implements Server.Listener {
                   "Allow " + displayHost + "?",
                   "Match code "
                       + check
-                      + " on your Mac before allowing access. Trusted Macs connect silently next"
-                      + " time.",
+                      + " on your Mac. "
+                      + (ui.readOnly()
+                          ? "Wi-Fi access can read all shared storage."
+                          : "Wi-Fi access can read, change and delete files throughout shared"
+                              + " storage.")
+                      + " Trusted Macs reconnect silently with the current access setting.",
                   "Trust this Mac",
                   () -> {
                     if (gen != generation || !ui.resumed || ui != activeUI || server == null)
@@ -1535,8 +1531,7 @@ public class Main extends Activity implements Server.Listener {
           }
           Main ui = activeUI;
           if (ui == null || ui.isDestroyed() || ui.isFinishing()) return;
-          String ip = activeIP != null ? activeIP : "";
-          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi · " + ip : "Active · " + ip);
+          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi" : "Active");
           if (phase.equals("ready")) {
             mainHandler.removeCallbacks(ui.hideLive);
             mainHandler.postDelayed(ui.hideLive, 1500);
@@ -1556,6 +1551,13 @@ public class Main extends Activity implements Server.Listener {
             mainHandler.postDelayed(ui.hideLive, 2500);
           }
         });
+  }
+
+  public void changedBatch(java.util.List<File> files) {
+    Context ctx = appContext != null ? appContext : this;
+    String[] paths = new String[files.size()];
+    for (int i = 0; i < paths.length; i++) paths[i] = files.get(i).getPath();
+    MediaScannerConnection.scanFile(ctx, paths, null, null);
   }
 
   public void changed(File file) {
@@ -1615,6 +1617,12 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void onDestroy() {
+    if (shareImport != null) {
+      shareImport.cancel();
+      importSheet.dismiss();
+      shareImport = null;
+      importSheet = null;
+    }
     if (activeUI == this) activeUI = null;
     super.onDestroy();
   }

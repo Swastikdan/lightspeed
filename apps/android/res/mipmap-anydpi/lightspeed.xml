@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-  <background android:drawable="@drawable/twinport_bg"/>
-  <foreground android:drawable="@drawable/twinport_fg"/>
+  <background android:drawable="@drawable/lightspeed_bg"/>
+  <foreground android:drawable="@drawable/lightspeed_fg"/>
   <monochrome android:drawable="@drawable/lightspeed_glyph"/>
 </adaptive-icon>

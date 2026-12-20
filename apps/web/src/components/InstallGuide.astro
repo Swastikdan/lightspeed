@@ -22,8 +22,8 @@ const storeNotes = [
     body: 'Official homebrew-cask requires notability thresholds and signed apps, so Lightspeed ships a self-hosted cask inside this GitHub repository (Casks/lightspeed.rb) that CI updates on each release.',
   },
   {
-    title: 'F-Droid & IzzyOnDroid',
-    body: 'MIT-licensed with zero Gradle dependencies (pure aapt2, javac, and d8). Fastlane metadata and an fdroiddata recipe template are included, and LIGHTSPEED_DISABLE_SELF_UPDATE=1 strips REQUEST_INSTALL_PACKAGES and ApkProvider for F-Droid compliance.',
+    title: 'F-Droid',
+    body: 'The F-Droid build uses local.lightspeed and leaves updates to F-Droid. Publication is pending. Use the direct APK for now.',
   },
 ]
 ---
@@ -35,7 +35,7 @@ const storeNotes = [
       <h2
         class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
       >
-        Install once. Updates run in place.
+        Install Lightspeed on both devices.
       </h2>
       <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400 sm:text-[16.5px]">
         MIT-licensed, open source, and distributed directly from GitHub Releases and Homebrew while
@@ -72,10 +72,8 @@ brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
         </div>
 
         <p class="mt-7 border-t border-white/[0.07] pt-4 text-[13px] leading-[1.55] text-zinc-500">
-          Checks for updates on launch, verifies SHA-256 checksums (<code
-            class="text-[12px] text-zinc-400"
-            >SHA256SUMS.txt</code
-          >), replaces the app in place, clears quarantine, and relaunches.
+          Upgrading from 0.0.9 or earlier? Quit Lightspeed, replace it in Applications manually,
+          then enable the new Finder extension. Pair your phone again after installing both apps.
         </p>
       </article>
 
@@ -85,7 +83,7 @@ brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
       >
         <div>
           <p class="text-[12px] font-medium tracking-[0.02em] text-zinc-500 uppercase">
-            Android 11+ · 53 KB APK
+            Android 11+ · ~67 KB APK
           </p>
           <h3 class="mt-2 text-[20px] font-semibold tracking-[-0.025em] text-white">
             Lightspeed.apk
@@ -103,8 +101,8 @@ brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
         </div>
 
         <p class="mt-7 border-t border-white/[0.07] pt-4 text-[13px] leading-[1.55] text-zinc-500">
-          Checks quietly on launch and verifies SHA-256 checksums, package name, and signing key
-          before opening Android’s Update sheet and clearing temp storage.
+          Upgrading from 0.0.9 or earlier? Stop sharing on the old Android app. Install the new APK
+          manually and pair again with the updated Mac app. You can then remove the old app.
         </p>
       </article>
     </div>

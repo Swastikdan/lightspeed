@@ -2,8 +2,8 @@
 # Compatibility entry point for local builds and CI release packaging.
 set -eu
 cd "$(dirname "$0")/.."
-export LIGHTSPEED_VERSION="${LIGHTSPEED_VERSION:-${GALILEO_VERSION:-$(tr -d '[:space:]' < VERSION)}}"
-export LIGHTSPEED_BUILD="${LIGHTSPEED_BUILD:-${GALILEO_BUILD:-2}}"
+export LIGHTSPEED_VERSION="${LIGHTSPEED_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+export LIGHTSPEED_BUILD="${LIGHTSPEED_BUILD:-2}"
 
 package_assets() {
   local app=apps/macos/dist/Lightspeed.app apk=apps/android/dist/Lightspeed.apk

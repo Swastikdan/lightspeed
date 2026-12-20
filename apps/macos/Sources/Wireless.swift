@@ -20,7 +20,7 @@ final class Wire {
   private var activeGate: DispatchSemaphore?
   private var stoppedByHost = false
   var isStoppedByHost: Bool { lock.withLock { stoppedByHost } }
-  private let queue = DispatchQueue(label: "ferry.tls")
+  private let queue = DispatchQueue(label: "lightspeed.tls")
   init(_ ip: String, _ pin: String, _ token: String) {
     self.ip = ip
     self.pin = pin
@@ -176,6 +176,20 @@ final class Wireless {
   var alive = true
   var stoppedByHost: Bool { wire.isStoppedByHost }
   init(_ wire: Wire) { self.wire = wire }
+  // Resolve an advertised address to an enabled phone. Never fall back to pairing
+  // when the phone is unknown or the Mac's authorization has been revoked.
+  static func resumeTrusted(
+    at address: String, pins: Set<String>,
+    credential: (String) -> String?
+  ) -> (Wireless, String)? {
+    guard !pins.isEmpty else { return nil }
+    let pin = pins.count == 1 ? pins.first : try? Wire.fingerprint(address, timeout: 2)
+    guard let pin, pins.contains(pin), let token = credential(pin) else { return nil }
+    let link = Wireless(Wire(address, pin, token))
+    guard let name = try? link.connect(resume: true) else { return nil }
+    return (link, name)
+  }
+
   func connect(cable: Bool = false, resume: Bool = false) throws -> String {
     let host = (Host.current().localizedName ?? "Mac")
       .filter { !$0.isNewline && $0.asciiValue.map({ $0 >= 32 }) != false }
@@ -186,7 +200,7 @@ final class Wireless {
         timeout: resume ? 5 : 36), as: UTF8.self
     ).components(
       separatedBy: "\n")
-    guard fields.count == 3, fields[1].hasPrefix("Ferry-Link-"),
+    guard fields.count == 3, fields[1].hasPrefix("Lightspeed-Link-"),
       ["trusted", "once"].contains(fields[2]), !resume || fields[2] == "trusted"
     else {
       throw Failure("Invalid phone response.")
@@ -276,6 +290,17 @@ final class Wireless {
     paths[id] = nil
     ids[source] = nil
   }
+  private func openSource(_ item: Entry) throws -> Int32 {
+    guard let url = item.url else { throw Failure("Source unavailable.") }
+    let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { throw Failure("Cannot open file.") }
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == item.size else {
+      Darwin.close(fd)
+      throw Failure("Source changed. Try again.")
+    }
+    return fd
+  }
   func send(_ item: Entry, _ parent: UInt32, control: CopyControl?) throws {
     if !alive && usb.connected {
       usb.control = control
@@ -287,17 +312,13 @@ final class Wireless {
         })
       else { throw Failure("Destination already exists.") }
       try usb.send(item, folder)
+      lastUSB = item.size
+      lastWiFi = 0
       return
     }
-    guard let url = item.url else { throw Failure("Source unavailable.") }
-    let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { throw Failure("Cannot open file.") }
+    let fd = try openSource(item)
     defer { Darwin.close(fd) }
-    var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == item.size else {
-      throw Failure("Source changed. Try again.")
-    }
-    let temp = "Ferry-\(UUID()).part"
+    let temp = "Lightspeed-\(UUID()).part"
     let staging = try child(parent, temp)
     let dest = try child(parent, item.name)
     var object: UInt32?
@@ -367,6 +388,8 @@ final class Wireless {
       usb.control = control
       defer { usb.control = nil }
       try usb.receive(original, url)
+      lastUSB = item.size
+      lastWiFi = 0
       return
     }
     let fd = open(url.path, O_CREAT | O_EXCL | O_RDWR, 0o600)
@@ -397,9 +420,9 @@ final class Wireless {
 extension Wire {
   // First contact obtains the public certificate only. No credentials or file data
   // are sent on this connection. The next connection pins the entire certificate.
-  static func fingerprint(_ ip: String) throws -> String {
+  static func fingerprint(_ ip: String, timeout: Double = 5) throws -> String {
     let tls = NWProtocolTLS.Options()
-    let q = DispatchQueue(label: "ferry.certificate")
+    let q = DispatchQueue(label: "lightspeed.certificate")
     let gate = DispatchSemaphore(value: 0)
     let result = Received()
     sec_protocol_options_set_verify_block(
@@ -421,7 +444,7 @@ extension Wire {
       using: NWParameters(tls: tls, tcp: tcp))
     probe.start(queue: q)
     defer { probe.cancel() }
-    guard gate.wait(timeout: .now() + 5) == .success, let data = result.data else {
+    guard gate.wait(timeout: .now() + timeout) == .success, let data = result.data else {
       throw Failure("No response. Check Start sharing and the Wi-Fi address.")
     }
     return digest(data)
@@ -437,6 +460,16 @@ extension Wire {
 // Bonjour only provides candidate addresses. Wire verifies the saved certificate before
 // sending any credentials, even when multiple phones advertise the same service.
 final class PhoneDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+  static func candidates(_ discovered: [String], saved: String?) -> [String] {
+    var seen = Set<String>()
+    return (discovered + [saved].compactMap { $0 }).filter {
+      CableOffer.validIP($0) && seen.insert($0).inserted
+    }
+  }
+  var onResolved: (() -> Void)?
+  func netServiceDidResolveAddress(_ sender: NetService) {
+    if services.contains(where: { $0 === sender }) { onResolved?() }
+  }
   private var browser: NetServiceBrowser?
   private var services = [NetService]()
   var addresses: [String] {
@@ -476,5 +509,238 @@ final class PhoneDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     _ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool
   ) {
     services.removeAll { $0 == service }
+  }
+}
+
+// A worker owns one TLS connection. Never share a Wire's request/response stream between workers.
+extension Wireless {
+  func sendFiles(
+    _ files: [UploadFile], _ folders: [(name: String, parent: Int)], _ parent: UInt32,
+    _ title: String, _ control: CopyControl
+  )
+    throws
+  {
+    let packed = try supports("batch1")
+    var ids = [parent]
+    let initialFolders = control.folders
+    var pathsFrame = Data()
+    for (i, folder) in folders.enumerated() {
+      try control.checkpoint()
+      let id = ids[folder.parent]
+      if packed {
+        let path = try child(id, folder.name)
+        try appendPath(path, to: &pathsFrame)
+        ids.append(identifier(path))
+        if (i + 1).isMultiple(of: 50) || i + 1 == folders.count {
+          try wire.call("batch1", offset: 1, data: pathsFrame, timeout: 60)
+          pathsFrame.removeAll(keepingCapacity: true)
+          control.folders = initialFolders + i + 1
+        }
+      } else {
+        ids.append(try mkdir(folder.name, id))
+        control.folders += 1
+      }
+    }
+    try runFiles(
+      files, title, control, packed: packed,
+      single: { worker, file, gate in
+        try worker.send(file.item, ids[file.folder], control: gate)
+      },
+      group: { worker, files, gate in
+        try worker.sendBatch(files, ids, gate)
+      })
+  }
+
+  private func supports(_ feature: String) throws -> Bool {
+    let capabilities: Data
+    do {
+      capabilities = try wire.call("hello")
+    } catch let error as WireError {
+      guard !error.stopped, usb.connected else { throw error }
+      alive = false
+      capabilities = Data()
+    }
+    return String(decoding: capabilities, as: UTF8.self).split(separator: "\n").contains(
+      Substring(feature))
+  }
+
+  func reportSent(_ item: Entry) {
+    guard alive, let remotePath = try? path(item.id) else { return }
+    _ = try? wire.call("status", remotePath, to: "sent,0,0,1", offset: item.size, timeout: 2)
+  }
+
+  func receiveFiles(_ files: [DownloadFile], _ title: String, _ control: CopyControl) throws {
+    try runFiles(
+      files, title, control, packed: supports("fetch1"),
+      single: { worker, file, gate in
+        let temp = try file.stage { try worker.receive(file.item, $0, control: gate) }
+        try file.publish(temp)
+        worker.reportSent(file.item)
+      },
+      group: { worker, files, gate in
+        try worker.receiveBatch(files, gate)
+      })
+  }
+
+  private func receiveBatch(_ files: ArraySlice<DownloadFile>, _ gate: CopyControl) throws {
+    var frame = Data()
+    var size = 0
+    for file in files {
+      try appendPath(path(file.item.id), to: &frame)
+      withUnsafeBytes(of: UInt32(file.item.size).bigEndian) { frame.append(contentsOf: $0) }
+      size += Int(file.item.size)
+    }
+    let response = try wire.call("fetch1", data: frame, timeout: 60)
+    guard response.count == size + files.count * 32 else {
+      throw Failure("Incomplete download batch.")
+    }
+    var offset = response.startIndex
+    for file in files {
+      try gate.checkpoint()
+      let expected = response[offset..<(offset + 32)]
+      offset += 32
+      let end = offset + Int(file.item.size)
+      let temp = try file.stage { url in
+        try response[offset..<end].write(to: url, options: .withoutOverwriting)
+        guard SHA256.hash(data: try Data(contentsOf: url)).elementsEqual(expected) else {
+          throw Failure("Checksum mismatch for “\(file.item.name)”.")
+        }
+      }
+      try file.publish(temp)
+      offset = end
+    }
+    if let first = files.first, let name = try? path(first.item.id) {
+      _ = try? wire.call("sentBatch", name, offset: UInt64(size), count: files.count, timeout: 2)
+    }
+  }
+
+  private func runFiles<File: PlannedFile>(
+    _ files: [File], _ title: String, _ control: CopyControl,
+    packed: Bool, single: (Wireless, File, CopyControl) throws -> Void,
+    group transferGroup: (Wireless, ArraySlice<File>, CopyControl) throws -> Void
+  ) throws {
+    let workers = alive ? min(3, files.count) : 1
+    let progress = SelectionProgress(files, title, control, workers: workers)
+    let lock = NSLock()
+    var next = 0
+    var retry = [Range<Int>]()
+    var failure: Error?
+    // Reserve the largest eligible file for the only worker that owns the MTP session.
+    var files = files
+    let hybrid = usb.connected
+    if hybrid,
+      let largest = files.indices.max(by: { files[$0].item.size < files[$1].item.size }),
+      files[largest].item.size >= 2 * 1024 * 1024
+    {
+      files.swapAt(0, largest)
+    }
+    // Leave space for the longest permitted path and the length and checksum fields.
+    func claim() -> Range<Int>? {
+      lock.withLock {
+        guard failure == nil, retry.isEmpty, next < files.count else { return nil }
+        let first = next
+        var budget = 2 * 1024 * 1024
+        if packed {
+          while next < files.count, next - first < 50 {
+            let size = files[next].item.size
+            guard size <= 256 * 1024, Int(size) + 4134 <= budget else { break }
+            budget -= Int(size) + 4134
+            next += 1
+          }
+        }
+        if next == first { next += 1 }
+        return first..<next
+      }
+    }
+    let first = claim()
+    let snapshot = paths
+    DispatchQueue.concurrentPerform(iterations: workers) { index in
+      let worker: Wireless
+      if index == 0 {
+        worker = self
+      } else {
+        worker = Wireless(Wire(wire.ip, wire.pin, wire.token))
+        worker.paths = snapshot
+      }
+      defer { if index != 0 { worker.wire.close() } }
+      let gate = progress.worker(index)
+      var pending = index == 0 ? first : claim()
+      do {
+        while let range = pending {
+          try gate.checkpoint()
+          let group = files[range]
+          let size = group.reduce(UInt64(0)) { $0 + $1.item.size }
+          let wired: UInt64 = try autoreleasepool {
+            if packed && worker.alive && files[range.lowerBound].item.size <= 256 * 1024 {
+              try transferGroup(worker, group, gate)
+              return 0
+            }
+            var sent: UInt64 = 0
+            for file in group {
+              try single(worker, file, gate)
+              sent += worker.lastUSB
+            }
+            return sent
+          }
+          progress.finish(index, files: range.count, usb: wired, wifi: size - wired)
+          pending = claim()
+        }
+      } catch let error as WireError where hybrid && !error.stopped {
+        if let pending { lock.withLock { retry.append(pending) } }
+      } catch {
+        lock.withLock { if failure == nil { failure = error } }
+      }
+    }
+    defer {
+      control.copied += progress.done
+      lastUSB = progress.usb
+      lastWiFi = progress.wifi
+    }
+    if let failure { throw failure }
+    // Drain all Wi-Fi workers before reusing the sole MTP session. send() checks for
+    // an existing destination in case the phone published before the reply was lost.
+    if !retry.isEmpty {
+      guard usb.connected else { throw CopyInterruption.disconnected }
+      alive = false
+      progress.discardInFlight()
+      let gate = progress.worker(0)
+      for range in retry + [next..<files.count] {
+        for file in files[range] {
+          try gate.checkpoint()
+          try autoreleasepool { try single(self, file, gate) }
+          progress.finish(0, files: 1, usb: file.item.size, wifi: 0)
+        }
+      }
+    }
+  }
+
+  private func appendPath(_ name: String, to frame: inout Data) throws {
+    let path = Data(name.utf8)
+    guard path.count <= 4096 else { throw Failure("Destination path too long.") }
+    withUnsafeBytes(of: UInt16(path.count).bigEndian) { frame.append(contentsOf: $0) }
+    frame.append(path)
+  }
+
+  private func sendBatch(_ files: ArraySlice<UploadFile>, _ ids: [UInt32], _ gate: CopyControl)
+    throws
+  {
+    var frame = Data()
+    for file in files {
+      try gate.checkpoint()
+      let item = file.item
+      try appendPath(child(ids[file.folder], item.name), to: &frame)
+      let fd = try openSource(item)
+      defer { Darwin.close(fd) }
+      var data = Data(count: Int(item.size))
+      if !data.isEmpty {
+        let n = data.withUnsafeMutableBytes { pread(fd, $0.baseAddress!, $0.count, 0) }
+        guard n == data.count else { throw Failure("Source file changed.") }
+      }
+      withUnsafeBytes(of: UInt32(item.size).bigEndian) { frame.append(contentsOf: $0) }
+      frame.append(contentsOf: SHA256.hash(data: data))
+      frame.append(data)
+    }
+    try gate.checkpoint()
+    try wire.call("batch1", data: frame, timeout: 60)
   }
 }

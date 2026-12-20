@@ -33,9 +33,6 @@
       "outputs": [
         ".native-build/**"
       ],
-      "env": [
-        "LIGHTSPEED_DISABLE_SELF_UPDATE"
-      ],
       "passThroughEnv": [
         "ANDROID_HOME",
         "JAVA_HOME"

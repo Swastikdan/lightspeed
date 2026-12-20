@@ -17,7 +17,7 @@ import HeroMockup from './HeroMockup.astro'
       href="https://github.com/Swastikdan/lightspeed/releases"
       class="group mb-5 inline-flex items-center gap-1.5 text-[13px] font-medium tracking-[-0.01em] text-zinc-400 transition-colors hover:text-white"
     >
-      <span>MIT open source · Local Wi-Fi + USB bonding</span>
+      <span>New · Parallel folder transfers and quiet reconnects</span>
       <span
         class="text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-zinc-200"
         aria-hidden="true"
@@ -46,8 +46,8 @@ import HeroMockup from './HeroMockup.astro'
     <p
       class="mt-5 max-w-xl text-balance text-[16.5px] leading-[1.6] tracking-[-0.01em] text-zinc-400 sm:text-[18px]"
     >
-      AirDrop-style wireless transfers, without the bloat. 53&nbsp;KB on Android, 1.2&nbsp;MB on Mac
-      — plug in USB anytime to double your speed.
+      Move a single video or thousands of files between Mac and Android. Transfer over local Wi-Fi,
+      plug in USB, or use both together.
     </p>
 
     <div
@@ -69,7 +69,9 @@ import HeroMockup from './HeroMockup.astro'
           </svg>
           <span>Download for Mac</span>
         </a>
-        <span class="text-[12px] text-zinc-500">Apple Silicon · macOS 26+ · 1.2 MB</span>
+        <span class="text-[12px] text-zinc-500"
+          >Apple Silicon · macOS 26+<span data-asset="Lightspeed-macOS.zip"></span></span
+        >
       </div>
 
       <div class="flex w-full flex-col items-center gap-2 sm:w-auto">
@@ -94,7 +96,9 @@ import HeroMockup from './HeroMockup.astro'
           </svg>
           <span>Get Android APK</span>
         </a>
-        <span class="text-[12px] text-zinc-500">Android 11+ · 53 KB</span>
+        <span class="text-[12px] text-zinc-500"
+          >Android 11+<span data-asset="Lightspeed.apk"></span></span
+        >
       </div>
     </div>
 
@@ -111,3 +115,35 @@ import HeroMockup from './HeroMockup.astro'
     </div>
   </div>
 </section>
+
+<script>
+type Release = { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string }[] }
+
+async function showVersions() {
+  const labels = new Map(
+    Array.from(document.querySelectorAll<HTMLElement>('[data-asset]'), (label) => [
+      label.dataset.asset,
+      label,
+    ]),
+  )
+  const response = await fetch(
+    'https://api.github.com/repos/Swastikdan/lightspeed/releases?per_page=100',
+  )
+  if (!response.ok) return
+  const releases: Release[] = await response.json()
+  for (const release of releases) {
+    if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) continue
+    for (const { name } of release.assets) {
+      const label = labels.get(name)
+      if (label) {
+        label.textContent = ` · ${release.tag_name}`
+        labels.delete(name)
+      }
+    }
+    if (!labels.size) break
+  }
+}
+
+// Downloads remain usable when GitHub is offline or rate limited.
+showVersions().catch(() => {})
+</script>

@@ -1,19 +1,19 @@
 ---
 const modes = [
   {
-    title: 'Wi-Fi only (AirDrop-style)',
+    title: 'Wi-Fi only',
     open: true,
-    body: 'Tap Start sharing on Android while on the same trusted Wi-Fi network. Enter the address on your Mac and match the four digits on both devices. Choose Trust this Mac to reconnect automatically via Bonjour even if the phone’s IP changes.',
+    body: 'Tap Start sharing on Android while on the same trusted Wi-Fi network. Enter the address on your Mac and match the four digits on both devices. Choose Trust this Mac on Android and Trust and Connect on the Mac. Under Trusted phones, match the six-character phone ID, add a nickname and choose whether to auto-reconnect.',
   },
   {
     title: 'USB only',
     open: false,
-    body: 'Unlock your phone, connect a USB data cable, and pick File transfer in the Android notification. USB debugging stays off — no phone app required.',
+    body: 'Unlock your phone, connect a USB data cable, and pick File transfer in the Android notification. USB works without the phone app or USB debugging. Files transfer one at a time while the Mac prepares the next uploads or finishes saving the previous download.',
   },
   {
     title: 'USB + Wi-Fi speed bonding',
     open: false,
-    body: 'Start sharing on Wi-Fi, then plug in USB and choose File transfer. Match the code and trust the Mac once. Lightspeed reconnects the same devices automatically and splits files ≥ 2 MiB across both links whenever wireless slows down.',
+    body: 'Start sharing on Wi-Fi, then plug in USB and choose File transfer. Match the code and trust the Mac once. Lightspeed can use both links for one large file while two more transfers run over Wi-Fi.',
   },
 ]
 ---
@@ -57,5 +57,11 @@ const modes = [
         </details>
       ))}
     </div>
+    <p class="mt-5 text-[14px] leading-relaxed text-zinc-400">
+      <strong class="font-medium text-zinc-200">Coming back to Wi-Fi?</strong>
+      Leave sharing on in Android and Lightspeed running in the Mac menu bar. Bonjour can find
+      trusted phones after an address change. If your router blocks discovery, enter the current
+      phone address or reserve one in your router’s DHCP settings.
+    </p>
   </div>
 </section>

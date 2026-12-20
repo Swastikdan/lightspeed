@@ -48,82 +48,293 @@ protocol Storage {
 }
 // Existing folders are never merged implicitly. A new folder has no entries to enumerate.
 func upload(
-  _ items: [Entry], to parent: UInt32, on device: Storage, newFolder: Bool = false,
+  _ items: [Entry], to parent: UInt32, on device: Storage,
   batch: CopyControl? = nil
 ) throws {
   try batch?.checkpoint()
-  var names = newFolder ? Set<String>() : Set(try device.list(parent).map { $0.name.lowercased() })
-  for source in items {
-    try batch?.checkpoint()
-    try validate(source.name)
-    guard names.insert(source.name.lowercased()).inserted else {
-      if let batch {
-        batch.skipped += 1
-        continue
+  var files = [UploadFile]()
+  var folders = [(name: String, parent: Int)]()
+  func collect(_ entries: [Entry], _ index: Int, existing: Set<String> = []) throws {
+    var names = existing
+    for source in entries {
+      try batch?.checkpoint()
+      try validate(source.name)
+      guard names.insert(source.name.lowercased()).inserted else {
+        if let batch {
+          batch.skipped += 1
+          continue
+        }
+        throw Failure("“\(source.name)” already exists. Rename it before copying.")
       }
-      throw Failure("“\(source.name)” already exists. Rename it before copying.")
+      if source.directory {
+        guard let url = source.url, try local(url).directory else {
+          throw Failure("Folder changed. Try again.")
+        }
+        folders.append((source.name, index))
+        try autoreleasepool { try collect(contents(url, hidden: true), folders.count) }
+      } else {
+        files.append(UploadFile(item: source, folder: index))
+      }
     }
-    if source.directory {
-      guard let url = source.url, try local(url).directory else {
-        throw Failure("Folder changed. Try again.")
-      }
-      let files = try contents(url, hidden: true)
-      let child = try device.mkdir(source.name, parent)
+  }
+  let existing = Set(try device.list(parent).map { $0.name.lowercased() })
+  try collect(items, 0, existing: existing)
+  let title = items.count == 1 ? items[0].name : "\(items.count) items"
+  if let link = (device as? Phone)?.wifi, link.alive,
+    let batch, files.count > 1
+  {
+    try link.sendFiles(files, folders, parent, title, batch)
+  } else {
+    var ids = [parent]
+    for folder in folders {
+      try batch?.checkpoint()
+      ids.append(try device.mkdir(folder.name, ids[folder.parent]))
       batch?.folders += 1
-      if !files.isEmpty { try upload(files, to: child, on: device, newFolder: true, batch: batch) }
-    } else {
-      try autoreleasepool { try device.send(source, parent) }
+    }
+    let progress =
+      files.count > 1 ? batch.map { SelectionProgress(files, title, $0, workers: 1) } : nil
+    let phone = device as? Phone
+    let original = phone?.control
+    if let progress { phone?.control = progress.worker(0) }
+    defer { phone?.control = original }
+    func finished(_ file: UploadFile) {
       batch?.copied += 1
+      progress?.finish(0, files: 1, usb: file.item.size, wifi: 0)
+    }
+    if let phone, phone.wifi == nil, let batch, files.count > 1 {
+      try withUSBInputs(files, batch) { file, handle in
+        try phone.sendUSB(file.item, ids[file.folder], handle)
+        finished(file)
+      }
+    } else {
+      for file in files {
+        try batch?.checkpoint()
+        try autoreleasepool { try device.send(file.item, ids[file.folder]) }
+        finished(file)
+      }
     }
   }
 }
+
+protocol PlannedFile { var item: Entry { get } }
+
+struct UploadFile: PlannedFile {
+  let item: Entry
+  let folder: Int
+}
+
+// MTP requires one outstanding transaction. Prepare a bounded window of local files
+// on a separate queue while the device worker sends the current window.
+private final class USBInputs: @unchecked Sendable {
+  private let ready = DispatchGroup()
+  private var inputs = [Result<FileHandle, Error>]()
+  init(_ files: ArraySlice<UploadFile>, queue: DispatchQueue) {
+    ready.enter()
+    queue.async { [self] in
+      defer { ready.leave() }
+      inputs = files.map { file in
+        Result {
+          let handle = try openUSBInput(file.item)
+          if file.item.size > 0 {
+            var advice = radvisory(ra_offset: 0, ra_count: Int32(min(file.item.size, 256 * 1024)))
+            _ = fcntl(handle.fileDescriptor, F_RDADVISE, &advice)
+          }
+          return handle
+        }
+      }
+    }
+  }
+  func input(_ index: Int) throws -> FileHandle {
+    ready.wait()
+    return try inputs[index].get()
+  }
+}
+
+private func openUSBInput(_ item: Entry) throws -> FileHandle {
+  guard let url = item.url else { throw Failure("Missing source file.") }
+  let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+  guard fd >= 0 else { throw Failure("Cannot open “\(item.name)”.") }
+  let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+  try validateUSBInput(handle, item)
+  return handle
+}
+
+private func validateUSBInput(_ handle: FileHandle, _ item: Entry) throws {
+  var info = stat()
+  guard fstat(handle.fileDescriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+    info.st_size >= 0, UInt64(info.st_size) == item.size
+  else {
+    throw Failure("Source size changed. Try again.")
+  }
+}
+
+func withUSBInputs(
+  _ files: [UploadFile], _ batch: CopyControl,
+  send: (UploadFile, FileHandle) throws -> Void
+) throws {
+  let queue = DispatchQueue(label: "lightspeed.usb.prepare", qos: .userInitiated)
+  var base = 0
+  var pending: USBInputs?
+  while base < files.count {
+    try batch.checkpoint()
+    let end = min(base + (base == 0 ? 1 : 8), files.count)
+    let current = pending
+    if end < files.count {
+      pending = USBInputs(files[end..<min(end + 8, files.count)], queue: queue)
+    }
+    for i in base..<end {
+      try batch.checkpoint()
+      let file = files[i]
+      try autoreleasepool {
+        let input = try current?.input(i - base) ?? openUSBInput(file.item)
+        defer { try? input.close() }
+        if current != nil { try validateUSBInput(input, file.item) }
+        try send(file, input)
+      }
+    }
+    base = end
+  }
+}
+
+struct DownloadFile: PlannedFile {
+  let item: Entry
+  let target: URL
+
+  func stage(_ receive: (URL) throws -> Void) throws -> URL {
+    let temp = target.deletingLastPathComponent().appendingPathComponent(".\(UUID()).partial")
+    do {
+      try receive(temp)
+      return temp
+    } catch {
+      try? fm.removeItem(at: temp)
+      throw error
+    }
+  }
+
+  func publish(_ temp: URL) throws {
+    do {
+      guard try local(temp).size == item.size else {
+        throw Failure("Incomplete download of \(item.name).")
+      }
+      try fm.moveItem(at: temp, to: target)
+    } catch {
+      try? fm.removeItem(at: temp)
+      throw error
+    }
+  }
+}
+
 func downloadSelection(
   _ items: [Entry], to destination: URL, exactURL: Bool, on device: Storage, batch: CopyControl
 ) throws {
+  var selected = [DownloadFile]()
+  var names = Set<URL>()
   for item in items {
     try batch.checkpoint()
     try validate(item.name)
     let target = exactURL ? destination : destination.appendingPathComponent(item.name)
-    if !exactURL && fm.fileExists(atPath: target.path) {
+    if !exactURL && (!names.insert(target).inserted || fm.fileExists(atPath: target.path)) {
       batch.skipped += 1
       continue
     }
-    try download(item, to: target, on: device, batch: batch)
+    selected.append(DownloadFile(item: item, target: target))
+  }
+  try downloadFiles(selected, on: device, batch: batch)
+}
+
+func download(_ item: Entry, to url: URL, on device: Storage, batch: CopyControl? = nil) throws {
+  try downloadFiles([DownloadFile(item: item, target: url)], on: device, batch: batch)
+}
+
+// Only the MTP worker talks to the phone. The previous file can be checked and
+// published on the Mac while MTP reads the next one.
+private final class PendingDownload: @unchecked Sendable {
+  private let ready = DispatchGroup()
+  private var result: Result<Void, Error>?
+  init(_ file: DownloadFile, _ temp: URL) {
+    ready.enter()
+    DispatchQueue.global(qos: .userInitiated).async { [self] in
+      result = Result { try file.publish(temp) }
+      ready.leave()
+    }
+  }
+  func wait() throws {
+    ready.wait()
+    try result!.get()
   }
 }
-func download(
-  _ item: Entry, to url: URL, on device: Storage, ancestors: Set<UInt32> = [],
-  batch: CopyControl? = nil
-) throws {
-  try batch?.checkpoint()
-  try validate(item.name)
-  guard !fm.fileExists(atPath: url.path) else {
-    throw Failure("“\(url.lastPathComponent)” already exists. Choose another destination.")
-  }
-  if item.directory {
+
+func downloadFiles(_ selected: [DownloadFile], on device: Storage, batch: CopyControl?) throws {
+  var files = [DownloadFile]()
+  func collect(_ file: DownloadFile, _ ancestors: Set<UInt32>) throws {
+    try batch?.checkpoint()
+    let item = file.item
+    try validate(item.name)
+    guard !fm.fileExists(atPath: file.target.path) else {
+      throw Failure(
+        "“\(file.target.lastPathComponent)” already exists. Choose another destination.")
+    }
+    guard item.directory else { files.append(file); return }
     guard !ancestors.contains(item.id) else { throw Failure("Invalid folder loop on device.") }
-    try fm.createDirectory(at: url, withIntermediateDirectories: false)
+    try fm.createDirectory(at: file.target, withIntermediateDirectories: false)
     batch?.folders += 1
-    for child in try device.list(item.id) {
-      try validate(child.name)
-      try download(
-        child, to: url.appendingPathComponent(child.name), on: device,
-        ancestors: ancestors.union([item.id]), batch: batch)
+    let parents = ancestors.union([item.id])
+    try autoreleasepool {
+      for child in try device.list(item.id) {
+        try collect(
+          DownloadFile(
+            item: child,
+            target: file.target.appendingPathComponent(child.name, isDirectory: child.directory)),
+          parents)
+      }
     }
-  } else {
-    let temp = url.deletingLastPathComponent().appendingPathComponent(".\(UUID()).partial")
-    defer { try? fm.removeItem(at: temp) }
-    try autoreleasepool { try device.receive(item, temp) }
-    guard try local(temp).size == item.size else {
-      throw Failure("Incomplete download of \(item.name).")
+  }
+  for file in selected { try collect(file, []) }
+  guard !files.isEmpty else { return }
+  let title = selected.count == 1 ? selected[0].item.name : "\(selected.count) items"
+  let phone = device as? Phone
+  if let batch, files.count > 1, let link = phone?.wifi, link.alive {
+    try link.receiveFiles(files, title, batch)
+    return
+  }
+  if let batch, files.count > 1 {
+    let progress = SelectionProgress(files, title, batch, workers: 2)
+    let gates = [progress.worker(0), progress.worker(1)]
+    let original = phone?.control
+    defer { phone?.control = original }
+    var pending: (job: PendingDownload, index: Int, size: UInt64)?
+    func finishPrevious() throws {
+      guard let previous = pending else { return }
+      pending = nil
+      try previous.job.wait()
+      batch.copied += 1
+      progress.finish(previous.index, files: 1, usb: previous.size, wifi: 0)
     }
-    try fm.moveItem(at: temp, to: url)
-    if let phone = device as? Phone, let wifi = phone.wifi, wifi.alive,
-      let remotePath = try? wifi.path(item.id)
-    {
-      _ = try? wifi.wire.call("status", remotePath, to: "sent,0,0,1", offset: item.size, timeout: 2)
+    defer { try? finishPrevious() }
+    for (i, file) in files.enumerated() {
+      try batch.checkpoint()
+      let index = i % 2
+      phone?.control = gates[index]
+      try autoreleasepool {
+        let temp = try file.stage { try device.receive(file.item, $0) }
+        do { try finishPrevious() } catch {
+          try? fm.removeItem(at: temp)
+          throw error
+        }
+        pending = (PendingDownload(file, temp), index, file.item.size)
+      }
     }
-    batch?.copied += 1
+    try finishPrevious()
+    return
+  }
+  for file in files {
+    try batch?.checkpoint()
+    try autoreleasepool {
+      let temp = try file.stage { try device.receive(file.item, $0) }
+      try file.publish(temp)
+      phone?.wifi?.reportSent(file.item)
+      batch?.copied += 1
+    }
   }
 }
 
@@ -298,6 +509,12 @@ final class Phone: Storage {
   func send(_ item: Entry, _ parent: UInt32) throws {
     try control?.checkpoint()
     if let wifi { return try wifi.send(item, parent, control: control) }
+    let input = try openUSBInput(item)
+    defer { try? input.close() }
+    try sendUSB(item, parent, input)
+  }
+
+  fileprivate func sendUSB(_ item: Entry, _ parent: UInt32, _ input: FileHandle) throws {
     guard let f = LIBMTP_new_file_t() else { throw Failure("Cannot allocate file metadata.") }
     defer { LIBMTP_destroy_file_t(f) }
     f.pointee.filename = strdup(item.name)
@@ -305,18 +522,6 @@ final class Phone: Storage {
     f.pointee.storage_id = volume
     f.pointee.parent_id = parent
     f.pointee.filetype = LIBMTP_FILETYPE_UNKNOWN
-    guard let url = item.url else { throw Failure("Missing source file.") }
-    let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { throw Failure("Cannot open “\(item.name)”.") }
-    let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer { try? input.close() }
-    var info = stat()
-    guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size >= 0,
-      UInt64(info.st_size) == item.size
-    else {
-      throw Failure("Source size changed. Try again.")
-    }
-
     // A cancelled upload can only remove the object allocated for this operation.
     var finished = false
     defer {
@@ -463,7 +668,7 @@ extension Phone {
     }
     try fm.removeItem(at: check)
     let temp =
-      "Ferry-\(UUID())." + (edit.url.pathExtension.isEmpty ? "tmp" : edit.url.pathExtension)
+      "Lightspeed-\(UUID())." + (edit.url.pathExtension.isEmpty ? "tmp" : edit.url.pathExtension)
     var replacement = try local(edit.url)
     replacement.name = temp
     try send(replacement, parent)
@@ -478,7 +683,7 @@ extension Phone {
       throw Failure("Original changed while saving. Both copies are on the phone.")
     }
     let backup =
-      "Ferry-original-\(UUID())."
+      "Lightspeed-original-\(UUID())."
       + (edit.url.pathExtension.isEmpty ? "bak" : edit.url.pathExtension)
     try control?.checkpoint()
     // Complete the rename sequence without pausing between operations.

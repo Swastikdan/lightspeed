@@ -18,9 +18,9 @@ cask "lightspeed" do
   app "Lightspeed.app"
 
   zap trash: [
-    "~/Library/Application Support/Twinport",
-    "~/Library/Caches/local.twinport.app",
-    "~/Library/Preferences/local.twinport.app.plist",
+    "~/Library/Application Support/Lightspeed",
+    "~/Library/Caches/local.lightspeed.app",
+    "~/Library/Preferences/local.lightspeed.app.plist",
   ]
 
   caveats <<~EOS

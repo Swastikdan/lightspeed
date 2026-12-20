@@ -35,7 +35,7 @@ enum SegmentState: UInt8 {
   case wifi = 3
 }
 
-// Shared by one transfer batch. Only the USB worker waits on this condition.
+// A snapshot for the transfer bar.
 struct CopyProgress {
   static let segmentCount = 48
   var name = ""
@@ -44,6 +44,7 @@ struct CopyProgress {
   var eta: Double? = nil
   var transferred: UInt64 = 0
   var totalBytes: UInt64 = 0
+  var fileCount = 0
   var copied = 0
   var skipped = 0
   var usbBytes: UInt64 = 0
@@ -70,7 +71,10 @@ struct CopyProgress {
 }
 
 final class CopyControl {
-  // Counters and reporting are confined to the serial USB queue (or guarded by Chunks.lock).
+  // File workers keep independent rate samples but share pause and stop with the selection.
+  private let parent: CopyControl?
+  var isFileWorker: Bool { parent != nil }
+  init(parent: CopyControl? = nil) { self.parent = parent }
   var copied = 0, skipped = 0, folders = 0
   var update: ((CopyProgress) -> Void)?
   private var lastUpdate = 0.0
@@ -151,11 +155,13 @@ final class CopyControl {
     lock.broadcast()
   }
   var interruption: CopyInterruption? {
+    if let parent { return parent.interruption }
     lock.lock()
     defer { lock.unlock() }
     return reason
   }
   @discardableResult func checkpoint() throws -> Double {
+    if let parent { return try parent.checkpoint() }
     lock.lock()
     defer { lock.unlock() }
     let start = ProcessInfo.processInfo.systemUptime
@@ -172,4 +178,72 @@ struct EditSession {
   let session: UUID
   let url: URL
   let original: URL
+}
+
+// One meter per selection. A worker reports provisional bytes while copying and commits
+// the final link split only after the file (or packed request) has been published.
+final class SelectionProgress {
+  private let lock = NSLock()
+  private let title: String
+  private let count: Int
+  private let total: UInt64
+  private let control: CopyControl
+  private let start = ProcessInfo.processInfo.systemUptime
+  private var last = 0.0
+  private var active: [(usb: UInt64, wifi: UInt64)]
+  private(set) var done = 0
+  private(set) var usb: UInt64 = 0
+  private(set) var wifi: UInt64 = 0
+
+  init<File: PlannedFile>(_ files: [File], _ title: String, _ control: CopyControl, workers: Int) {
+    self.title = title
+    self.control = control
+    count = files.count
+    total = files.reduce(0) { $0 + $1.item.size }
+    active = Array(repeating: (0, 0), count: workers)
+    report()
+  }
+
+  func worker(_ index: Int) -> CopyControl {
+    let gate = CopyControl(parent: control)
+    gate.update = { [self] progress in
+      lock.withLock {
+        active[index] = (progress.usbBytes, progress.wifiBytes)
+        report()
+      }
+    }
+    return gate
+  }
+
+  func discardInFlight() {
+    lock.withLock { for index in active.indices { active[index] = (0, 0) } }
+  }
+
+  func finish(_ index: Int, files: Int, usb: UInt64, wifi: UInt64) {
+    lock.withLock {
+      active[index] = (0, 0)
+      self.usb += usb
+      self.wifi += wifi
+      done += files
+      report()
+    }
+  }
+
+  private func report() {
+    let now = ProcessInfo.processInfo.systemUptime
+    guard last == 0 || now - last >= 0.12 || done == count else { return }
+    last = now
+    let wired = active.reduce(usb) { $0 + $1.usb }
+    let wireless = active.reduce(wifi) { $0 + $1.wifi }
+    let bytes = min(total, wired + wireless)
+    let fraction = total == 0 ? Double(done) / Double(count) : Double(bytes) / Double(total)
+    let elapsed = now - start
+    let rate = elapsed > 0.3 ? Double(bytes) / elapsed / 1e6 : 0
+    control.update?(
+      CopyProgress(
+        name: title, fraction: done == count ? 1 : min(0.99, fraction),
+        rate: rate, eta: rate > 0 ? Double(total - bytes) / (rate * 1e6) : nil,
+        transferred: bytes, totalBytes: total, fileCount: count, copied: done,
+        skipped: control.skipped, usbBytes: wired, wifiBytes: wireless))
+  }
 }

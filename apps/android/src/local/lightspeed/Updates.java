@@ -22,6 +22,8 @@ final class Updates {
   static final long MAX_APK_BYTES = 20L * 1024L * 1024L;
   static final int MAX_MANIFEST_BYTES = 256 * 1024;
   final String version;
+  final String summary;
+  final Uri releaseUrl;
   final Uri url;
   final String expectedSha256;
 
@@ -29,7 +31,10 @@ final class Updates {
     void onPercent(int percent);
   }
 
-  private Updates(String version, Uri url, String expectedSha256) {
+  private Updates(String version, Uri url, String expectedSha256, String notes) {
+    this.summary = ReleaseNotes.summary(notes);
+    this.releaseUrl =
+        Uri.parse("https://github.com/Swastikdan/lightspeed/releases/tag/v" + version);
     this.version = version;
     this.url = url;
     this.expectedSha256 = expectedSha256;
@@ -101,15 +106,15 @@ final class Updates {
 
   static Updates parseManifest(String body, String installed) throws Exception {
     JSONObject json = new JSONObject(body);
-    String rawVersion = json.optString("version", null);
+    JSONObject android = json.optJSONObject("android");
+    if (android == null) throw new IOException("Update manifest is missing Android metadata.");
+    String rawVersion = android.optString("version", json.optString("version", null));
     String version = versionFromTag(rawVersion);
     if (version == null) throw new IOException("Unexpected update manifest version.");
     int[] current =
         parseVersion(installed.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}") ? installed : "0.0.0");
     if (compareVersions(parseVersion(version), current) <= 0) return null;
 
-    JSONObject android = json.optJSONObject("android");
-    if (android == null) throw new IOException("Update manifest is missing Android metadata.");
     String link = android.optString("url", "");
     if (!isAllowedDownloadUrl(link)) {
       throw new IOException("Update download URL is not trusted.");
@@ -118,7 +123,9 @@ final class Updates {
     if (sha256 == null) {
       throw new IOException("Update manifest is missing a valid SHA-256 checksum.");
     }
-    return new Updates(version, Uri.parse(link), sha256);
+    Object notes = android.has("notes") ? android.opt("notes") : json.opt("notes");
+    return new Updates(
+        version, Uri.parse(link), sha256, notes instanceof String ? (String) notes : "");
   }
 
   static Updates latest(String installed) throws Exception {

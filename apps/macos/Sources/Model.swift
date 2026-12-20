@@ -1,3 +1,5 @@
+import Network
+import Security
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -91,55 +93,87 @@ final class Browser: ObservableObject {
   @Published var showDevicePicker = false
   @Published var availableTargets = [TargetDevice]()
   @Published var savedDevices: [TargetDevice] = Browser.loadSavedDevices()
+  @Published private(set) var reconnectPaused = UserDefaults.standard.bool(forKey: "cablePaused")
+  @Published private(set) var currentPin: String?
+
   static func dedupeDevices(_ list: [TargetDevice]) -> [TargetDevice] {
-    var seenIDs = Set<String>()
-    var seenKeys = Set<String>()
-    var out = [TargetDevice]()
-    for d in list {
-      let normName = d.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-      let normAddr = (d.address ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      let key = normAddr.isEmpty ? normName : "\(normName)|\(normAddr)"
-      if seenIDs.contains(d.id) || (!normName.isEmpty && seenKeys.contains(key)) { continue }
-      seenIDs.insert(d.id)
-      if !normName.isEmpty { seenKeys.insert(key) }
-      out.append(d)
+    var seen = Set<String>()
+    return list.filter { seen.insert($0.pin ?? $0.id).inserted }
+  }
+  static func migrateDevices(_ list: [TargetDevice], lastPin: String?, enabled: Bool)
+    -> [TargetDevice]
+  {
+    dedupeDevices(list).map { device in
+      var device = device
+      if device.autoReconnect == nil {
+        device.autoReconnect = enabled && device.pin != nil && device.pin == lastPin
+      }
+      return device
     }
-    return out
   }
   private static func loadSavedDevices() -> [TargetDevice] {
-    guard let data = UserDefaults.standard.data(forKey: "twinportDevices"),
+    guard let data = UserDefaults.standard.data(forKey: "lightspeedDevices"),
       let list = try? JSONDecoder().decode([TargetDevice].self, from: data)
     else { return [] }
-    let cleaned = dedupeDevices(list.filter { $0.pin.flatMap(savedToken) != nil })
+    let cleaned = migrateDevices(
+      list.filter { $0.pin != nil },
+      lastPin: UserDefaults.standard.string(forKey: "lightspeedPin"),
+      enabled: UserDefaults.standard.bool(forKey: "lightspeedAuto"))
     if cleaned != list, let encoded = try? JSONEncoder().encode(cleaned) {
-      UserDefaults.standard.set(encoded, forKey: "twinportDevices")
+      UserDefaults.standard.set(encoded, forKey: "lightspeedDevices")
     }
     return cleaned
   }
-  private func rememberDevice(name: String, ip: String, pin: String, mode: String) {
-    var list = [TargetDevice(id: pin, name: name, address: ip, pin: pin, mode: mode)]
-    list.append(contentsOf: savedDevices)
-    list = Self.dedupeDevices(list)
-    if list.count > 8 { list = Array(list.prefix(8)) }
-    savedDevices = list
-    if let data = try? JSONEncoder().encode(list) {
-      UserDefaults.standard.set(data, forKey: "twinportDevices")
+  private func saveDevices() {
+    if let data = try? JSONEncoder().encode(savedDevices) {
+      UserDefaults.standard.set(data, forKey: "lightspeedDevices")
     }
+  }
+  private func rememberDevice(name: String, ip: String, pin: String, mode: String) {
+    let old = savedDevices.first { $0.pin == pin }
+    let device = TargetDevice(
+      id: pin, name: name, address: ip, pin: pin, mode: mode,
+      nickname: old?.nickname, autoReconnect: old?.autoReconnect ?? true)
+    savedDevices = Array(Self.dedupeDevices([device] + savedDevices).prefix(8))
+    saveDevices()
+  }
+  func renameDevice(_ device: TargetDevice, to value: String) {
+    guard let index = savedDevices.firstIndex(where: { $0.id == device.id }) else { return }
+    savedDevices[index].setNickname(value)
+    if currentPin == device.pin { title = savedDevices[index].displayName }
+    saveDevices()
+  }
+  func setAutoReconnect(_ device: TargetDevice, enabled: Bool) {
+    guard let index = savedDevices.firstIndex(where: { $0.id == device.id }) else { return }
+    savedDevices[index].autoReconnect = enabled
+    saveDevices()
+    if enabled { resumeReconnection() } else { resetRetries() }
+  }
+  func resumeReconnection() {
+    reconnectPaused = false
+    UserDefaults.standard.set(false, forKey: "cablePaused")
+    cableSuppressed = false
+    nextCable = .distantPast
+    resetRetries()
   }
   func forgetDevice(_ device: TargetDevice) {
     let defaults = UserDefaults.standard
-    if let pin = device.pin { try? fm.removeItem(at: Self.credentialFile(pin)) }
-    if let pin = device.pin, pin == defaults.string(forKey: "ferryPin") {
-      defaults.set(false, forKey: "ferryAuto")
-      defaults.removeObject(forKey: "ferryIP")
-      defaults.removeObject(forKey: "ferryPin")
+    if let pin = device.pin {
+      do { try Self.removeCredential(pin) } catch {
+        message = error.localizedDescription
+        return
+      }
+    }
+    if let pin = device.pin, pin == defaults.string(forKey: "lightspeedPin") {
+      defaults.set(false, forKey: "lightspeedAuto")
+      defaults.removeObject(forKey: "lightspeedIP")
+      defaults.removeObject(forKey: "lightspeedPin")
       discovery.stop()
     }
     savedDevices.removeAll { $0.id == device.id }
     availableTargets.removeAll { $0.id == device.id }
-    if let data = try? JSONEncoder().encode(savedDevices) {
-      UserDefaults.standard.set(data, forKey: "twinportDevices")
-    }
+    saveDevices()
+    resetRetries()
     if availableTargets.isEmpty {
       pendingShareURLs.removeAll()
       showDevicePicker = false
@@ -147,7 +181,9 @@ final class Browser: ObservableObject {
   }
   func shareFiles(_ urls: [URL]) {
     pendingSharePin = nil
-    let valid = urls.filter { $0.isFileURL }
+    let valid = urls.filter {
+      $0.isFileURL && ($0.host ?? "").isEmpty && (try? local($0)) != nil
+    }
     guard !valid.isEmpty else { return }
     if let onOpenWindow {
       onOpenWindow()
@@ -155,25 +191,14 @@ final class Browser: ObservableObject {
       NSApp.activate(ignoringOtherApps: true)
     }
     var targets = [TargetDevice]()
-    var currentPin: String? = nil
-    let activeName = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if online {
-      let pin = wireless ? UserDefaults.standard.string(forKey: "ferryPin") : nil
-      currentPin = pin
+      let active = savedDevices.first { $0.pin == currentPin }
       targets.append(
         TargetDevice(
-          id: pin ?? "usb", name: title, address: wirelessAddress, pin: pin, mode: connection))
+          id: currentPin ?? "usb", name: active?.name ?? title,
+          address: wirelessAddress, pin: currentPin, mode: connection, nickname: active?.nickname))
     }
-    for saved in Self.dedupeDevices(savedDevices) {
-      let samePin = currentPin != nil && saved.id == currentPin
-      let savedName = saved.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-      let samePhone =
-        online && !activeName.isEmpty && savedName == activeName
-        && (!wireless || saved.address == wirelessAddress)
-      if samePin || samePhone { continue }
-      targets.append(saved)
-    }
-    targets = Self.dedupeDevices(targets)
+    targets = Self.dedupeDevices(targets + savedDevices)
     if targets.isEmpty {
       pendingShareURLs = valid
       let label = valid.count == 1 ? "item" : "items"
@@ -207,8 +232,7 @@ final class Browser: ObservableObject {
     pendingShareURLs.removeAll()
     showDevicePicker = false
     guard !urls.isEmpty else { return }
-    let activePin = wireless ? UserDefaults.standard.string(forKey: "ferryPin") : nil
-    if online && (device.id == activePin || (device.id == "usb" && !wireless)) {
+    if online && (device.id == currentPin || (device.id == "usb" && !wireless)) {
       sendToDownloads(urls)
       return
     }
@@ -249,30 +273,38 @@ final class Browser: ObservableObject {
       }
     ) { device in
       guard let wifi = device.wifi else { return }
+      var listings = [String: [String: Entry]]()
+      var reserved = Set<String>()
+      var selected = [DownloadFile]()
       for rel in paths {
-        let parts = rel.split(separator: "/").map(String.init)
+        try device.control?.checkpoint()
+        let parts = rel.components(separatedBy: "/")
+        try parts.forEach(validate)
         guard let fileName = parts.last else { continue }
-        var parentID: UInt32 = .max
-        for part in parts.dropLast() {
-          guard
-            let folder = try wifi.list(parentID).first(where: { $0.directory && $0.name == part })
-          else { continue }
-          parentID = folder.id
+        let parent = parts.dropLast().joined(separator: "/")
+        if listings[parent] == nil {
+          let id = parent.isEmpty ? UInt32.max : wifi.identifier(parent)
+          var listing = [String: Entry]()
+          for entry in try wifi.list(id) where !entry.directory { listing[entry.name] = entry }
+          listings[parent] = listing
         }
-        guard
-          let entry = try wifi.list(parentID).first(where: { !$0.directory && $0.name == fileName })
-        else { continue }
+        guard let entry = listings[parent]?[fileName] else {
+          throw Failure("Shared file unavailable.")
+        }
         let stem = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension
         var target = downloads.appendingPathComponent(fileName)
         var i = 2
-        while fm.fileExists(atPath: target.path) {
+        while fm.fileExists(atPath: target.path)
+          || !reserved.insert(target.path.lowercased()).inserted
+        {
           let next = ext.isEmpty ? "\(stem)-\(i)" : "\(stem)-\(i).\(ext)"
           target = downloads.appendingPathComponent(next)
           i += 1
         }
-        try download(entry, to: target, on: device, batch: device.control)
+        selected.append(DownloadFile(item: entry, target: target))
       }
+      try downloadFiles(selected, on: device, batch: device.control)
     }
   }
   func startAutoUpdate() {
@@ -377,17 +409,40 @@ final class Browser: ObservableObject {
   private var polling = false
   private var pollMisses = 0
   // Persist a separate random credential only after both devices approve trust.
-  private static func credentialFile(_ pin: String) -> URL {
-    fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Twinport", isDirectory: true)
-      .appendingPathComponent(digest(Data(pin.utf8)) + ".token")
+  private static func credentialQuery(_ pin: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "Lightspeed device pairing",
+      kSecAttrAccount as String: digest(Data(pin.utf8)),
+    ]
   }
+
+  private static func removeCredential(_ pin: String) throws {
+    let status = SecItemDelete(credentialQuery(pin) as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      throw Failure("Could not remove pairing from Keychain.")
+    }
+  }
+
+  private static func saveCredential(_ token: String, for pin: String) throws {
+    let query = credentialQuery(pin)
+    let value = [kSecValueData as String: Data(token.utf8)]
+    var status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
+    if status == errSecDuplicateItem {
+      status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+    }
+    guard status == errSecSuccess else { throw Failure("Could not save pairing in Keychain.") }
+  }
+
   private static func savedToken(_ pin: String) -> String? {
-    guard let raw = try? String(contentsOf: credentialFile(pin), encoding: .utf8),
-      raw.utf8.count == 64, raw.allSatisfy({ $0.isHexDigit })
-    else { return nil }
-    return raw
+    var query = credentialQuery(pin)
+    query[kSecReturnData as String] = true
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    guard status == errSecSuccess, let data = result as? Data, data.count == 64 else { return nil }
+    return String(data: data, encoding: .ascii)
   }
+
   private static func pairingToken(_ pin: String) throws -> String {
     if let saved = savedToken(pin) { return saved }
     var bytes = [UInt8](repeating: 0, count: 32)
@@ -418,25 +473,16 @@ final class Browser: ObservableObject {
       return alert.runModal() == .alertSecondButtonReturn
     }
     guard accepted else { throw Failure("Pairing cancelled.") }
-    let file = Self.credentialFile(wire.pin)
     if link.trusted {
-      try fm.createDirectory(
-        at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
-        attributes: [.posixPermissions: 0o700])
-      guard
-        fm.createFile(
-          atPath: file.path, contents: Data(wire.token.utf8),
-          attributes: [.posixPermissions: 0o600])
-      else { throw Failure("Could not save pairing.") }
+      try Self.saveCredential(wire.token, for: wire.pin)
     } else {
-      try? fm.removeItem(at: file)
+      try Self.removeCredential(wire.pin)
     }
   }
   private var cableSuppressed = false
   @Published var cableStatus = ""
   func retryCable() {
     cableSuppressed = false
-    UserDefaults.standard.set(false, forKey: "cablePaused")
     nextCable = .distantPast
     tryCable(interactive: true)
   }
@@ -480,6 +526,7 @@ final class Browser: ObservableObject {
     connecting = true
     setupMessage = "Connecting…"
     let known = code.count == 64 ? code : nil
+    if known != nil { discovery.start() }
     queue.async { [self] in
       do {
         let pin = try known ?? Wire.fingerprint(ip)
@@ -488,7 +535,36 @@ final class Browser: ObservableObject {
           self.confirmation = Wire.code(pin, auth)
           self.setupMessage = "Approve only if these four digits match on your phone."
         }
-        let link = Wireless(Wire(ip, pin, auth))
+        var link = Wireless(Wire(ip, pin, auth))
+        if known != nil {
+          // Resolve the pinned phone before pairing. A failed approval must never
+          // trigger another prompt on an alternate address.
+          do {
+            _ = try link.wire.start()
+          } catch {
+            DispatchQueue.main.async { self.setupMessage = "Looking for your saved phone…" }
+            let found = DispatchQueue.main.sync { self.discovery.addresses }
+            var candidates = PhoneDiscovery.candidates(found, saved: nil).filter { $0 != ip }
+            if candidates.isEmpty {
+              let ready = DispatchSemaphore(value: 0)
+              DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { ready.signal() }
+              ready.wait()
+              candidates = DispatchQueue.main.sync {
+                PhoneDiscovery.candidates(self.discovery.addresses, saved: nil).filter { $0 != ip }
+              }
+            }
+            guard
+              let match = candidates.lazy.map({ Wireless(Wire($0, pin, auth)) }).first(where: {
+                (try? $0.wire.start()) != nil
+              })
+            else {
+              throw Failure(
+                "Couldn’t find the saved phone. Check Start sharing and enter the current address shown on Android."
+              )
+            }
+            link = match
+          }
+        }
         let name = try link.connect()
         try attach(link, name: name, cable: false, interactive: true)
       } catch {
@@ -519,6 +595,7 @@ final class Browser: ObservableObject {
       self.wirelessAddress = link.wire.ip
       self.session = key
       self.connection = label
+      self.currentPin = link.wire.pin
       self.title = name
       self.volumes = stores
       self.volume = 1
@@ -531,14 +608,14 @@ final class Browser: ObservableObject {
       self.confirmation = ""
       self.message = ""
       self.setupMessage = ""
-      self.cableSuppressed = false
-      UserDefaults.standard.set(false, forKey: "cablePaused")
+      self.resumeReconnection()
       self.cableStatus = ""
-      UserDefaults.standard.set(link.wire.ip, forKey: "ferryIP")
-      UserDefaults.standard.set(link.wire.pin, forKey: "ferryPin")
-      UserDefaults.standard.set(link.trusted, forKey: "ferryAuto")
+      UserDefaults.standard.set(link.wire.ip, forKey: "lightspeedIP")
+      UserDefaults.standard.set(link.wire.pin, forKey: "lightspeedPin")
+      UserDefaults.standard.set(link.trusted, forKey: "lightspeedAuto")
       if link.trusted {
         self.rememberDevice(name: name, ip: link.wire.ip, pin: link.wire.pin, mode: label)
+        self.title = self.savedDevices.first?.displayName ?? name
       }
       self.flushPendingShareIfReady(connectedPin: link.wire.pin, clearMismatch: true)
       if self.testOnConnect {
@@ -549,9 +626,10 @@ final class Browser: ObservableObject {
   }
   private func tryCable(interactive: Bool = false) {
     guard !polling, !connecting, !busy, !probing, online, !wireless, !cableSuppressed,
-      !UserDefaults.standard.bool(forKey: "cablePaused"), Date() >= nextCable
+      interactive || (!reconnectPaused && !showWiFi && !showDevicePicker && hasAutoDevices),
+      Date() >= nextCable
     else { return }
-    nextCable = Date().addingTimeInterval(3)
+    nextCable = Date().addingTimeInterval(15)
     polling = true
     let key = session
     queue.async { [self] in
@@ -563,41 +641,49 @@ final class Browser: ObservableObject {
         else { return }
         let current: CableOffer
         switch result {
-        case .failure(let error): self.cableStatus = error.localizedDescription; return
+        case .failure(let error):
+          if interactive { self.cableStatus = error.localizedDescription }
+          return
         case .success(nil): self.cableStatus = ""; return
         case .success(let offer?): current = offer
         }
-        guard let auth = try? Self.pairingToken(current.fingerprint) else {
-          self.cableSuppressed = true
-          self.cableStatus = "Could not create pairing credential."
-          return
-        }
-        if Self.savedToken(current.fingerprint) == nil {
-          guard interactive else {
-            self.cableSuppressed = true
-            self.cableStatus = "Wi-Fi pairing available — open Connection to pair."
+        let auth: String
+        if interactive {
+          guard let token = try? Self.pairingToken(current.fingerprint) else {
+            self.cableStatus = "Could not create pairing credential."
             return
           }
-          self.connecting = true
+          auth = token
           self.showWiFi = true
           self.cableStatus =
-            "Approve on Android only if this code matches: "
-            + Wire.code(current.fingerprint, auth)
+            "Approve on Android only if this code matches: " + Wire.code(current.fingerprint, auth)
         } else {
-          self.connecting = true
-          self.cableStatus =
-            "Connecting over USB + Wi-Fi… Code " + Wire.code(current.fingerprint, auth)
+          guard !self.showWiFi, !self.showDevicePicker, self.canResume(current.fingerprint),
+            let token = Self.savedToken(current.fingerprint)
+          else { return }
+          auth = token
         }
+        self.connecting = true
         self.queue.async {
           do {
-            let (link, name) = try self.phone.pairCable(current, token: auth)
+            let link: Wireless
+            let name: String
+            if interactive {
+              (link, name) = try self.phone.pairCable(current, token: auth)
+            } else {
+              // Automatic cable upgrades must never invoke Android's pairing dialog.
+              link = Wireless(Wire(current.address, current.fingerprint, auth))
+              name = try link.connect(resume: true)
+              guard link.marker == current.marker else {
+                throw Failure("Phone sharing session changed.")
+              }
+            }
             try self.attach(link, name: name, cable: true, interactive: interactive)
           } catch {
             DispatchQueue.main.async {
               self.connecting = false
-              self.cableSuppressed = true
-              self.cableStatus = error.localizedDescription
-              self.nextCable = Date().addingTimeInterval(12)
+              if interactive { self.cableStatus = error.localizedDescription }
+              self.nextCable = Date().addingTimeInterval(60)
             }
           }
         }
@@ -611,7 +697,7 @@ final class Browser: ObservableObject {
       { error in
         if let error, log {
           try? error.localizedDescription.write(
-            to: fm.temporaryDirectory.appendingPathComponent("Ferry-connection-result.txt"),
+            to: fm.temporaryDirectory.appendingPathComponent("Lightspeed-connection-result.txt"),
             atomically: true, encoding: .utf8)
         }
       }
@@ -620,7 +706,7 @@ final class Browser: ObservableObject {
       let report = try link.testLinks(device.control)
       if log {
         try? report.write(
-          to: fm.temporaryDirectory.appendingPathComponent("Ferry-connection-result.txt"),
+          to: fm.temporaryDirectory.appendingPathComponent("Lightspeed-connection-result.txt"),
           atomically: true, encoding: .utf8)
       }
       DispatchQueue.main.async { self.testResult = report }
@@ -631,8 +717,9 @@ final class Browser: ObservableObject {
     if manual {
       discovery.stop()
       cableSuppressed = true
+      reconnectPaused = true
       UserDefaults.standard.set(true, forKey: "cablePaused")
-      UserDefaults.standard.set(false, forKey: "ferryAuto")
+      UserDefaults.standard.set(false, forKey: "lightspeedAuto")
     }
     lostPhone()
     wirelessAddress = nil
@@ -704,40 +791,89 @@ final class Browser: ObservableObject {
     }
   }
   private let discovery = PhoneDiscovery()
+  private let networkMonitor = NWPathMonitor()
+  private var networkAvailable = false
   private var resuming = false
+  private var retryCount = 0
+  private var lastAttempt = Date.distantPast
+  private var hasAutoDevices: Bool { savedDevices.contains { $0.autoReconnect == true } }
+  private func canResume(_ pin: String) -> Bool {
+    !reconnectPaused && savedDevices.contains { $0.pin == pin && $0.autoReconnect == true }
+  }
+  static func retryDelay(_ count: Int) -> TimeInterval {
+    let delays: [TimeInterval] = [5, 15, 30, 60, 120]
+    return delays[min(count, delays.count - 1)]
+  }
+  private func resetRetries() {
+    retryCount = 0
+    if !online { nextCheck = max(Date(), lastAttempt.addingTimeInterval(3)) }
+    if !hasAutoDevices || reconnectPaused { discovery.stop() }
+  }
+  private func watchNetwork() {
+    discovery.onResolved = { [weak self] in
+      guard let self, !self.online, self.hasAutoDevices, !self.reconnectPaused else { return }
+      self.resetRetries()
+    }
+    networkMonitor.pathUpdateHandler = { [weak self] path in
+      guard let self else { return }
+      self.networkAvailable =
+        path.status == .satisfied
+        || path.availableInterfaces.contains {
+          $0.type == .wifi || $0.type == .wiredEthernet
+        }
+      if !self.online { self.discovery.stop() }
+      self.resetRetries()
+      if self.wireless { self.nextCheck = .distantPast }
+      self.nextCable = .distantPast
+    }
+    networkMonitor.start(queue: .main)
+  }
+
   func reconnectAutomatically() {
-    let defaults = UserDefaults.standard
     guard !online, !busy, !connecting, !resuming, !polling, !probing, !showWiFi,
-      Date() >= nextCheck, defaults.bool(forKey: "ferryAuto"),
-      let ip = defaults.string(forKey: "ferryIP"), CableOffer.validIP(ip),
-      let pin = defaults.string(forKey: "ferryPin"), pin.count == 64,
-      let auth = Self.savedToken(pin)
+      !showDevicePicker, networkAvailable, !reconnectPaused, hasAutoDevices, Date() >= nextCheck
     else { return }
+    let devices = savedDevices.filter { $0.autoReconnect == true && $0.pin != nil }
+    let pins = Set(devices.compactMap(\.pin))
     discovery.start()
-    var candidates = discovery.addresses
-    if !candidates.contains(ip) { candidates.append(ip) }
-    nextCheck = Date().addingTimeInterval(3)
+    let candidates = PhoneDiscovery.candidates(
+      discovery.addresses + devices.compactMap(\.address), saved: nil)
+    guard !candidates.isEmpty else { return }
+    lastAttempt = Date()
+    nextCheck = lastAttempt.addingTimeInterval(Self.retryDelay(retryCount))
+    retryCount += 1
     resuming = true
-    DispatchQueue.global(qos: .utility).async { [self, candidates] in
+    DispatchQueue.global(qos: .utility).async { [self] in
+      // Probe only Bonjour announcements and addresses saved for enabled phones.
+      // The authenticated connection pins the certificate again before sending the token.
       for address in candidates {
-        let link = Wireless(Wire(address, pin, auth))
-        guard let name = try? link.connect(resume: true) else { continue }
+        guard
+          let (link, name) = Wireless.resumeTrusted(
+            at: address, pins: pins,
+            credential: { pin in
+              guard
+                DispatchQueue.main.sync(execute: {
+                  self.canResume(pin) && self.networkAvailable && !self.online && !self.busy
+                    && !self.connecting && !self.showWiFi && !self.showDevicePicker
+                })
+              else { return nil }
+              return Self.savedToken(pin)
+            })
+        else { continue }
+        let pin = link.wire.pin
         DispatchQueue.main.async {
           self.resuming = false
-          guard defaults.bool(forKey: "ferryAuto"), defaults.string(forKey: "ferryPin") == pin,
-            !self.busy, !self.online, !self.showWiFi, !self.connecting, !self.probing
+          guard self.canResume(pin), self.networkAvailable, !self.busy, !self.online,
+            !self.showWiFi,
+            !self.showDevicePicker, !self.connecting, !self.probing,
+            Self.savedToken(pin) == link.wire.token
           else { return }
           self.connecting = true
           self.queue.async {
             do {
               try self.attach(link, name: name, cable: false, interactive: false)
             } catch {
-              DispatchQueue.main.async {
-                self.connecting = false
-                if !link.trusted || Self.savedToken(link.wire.pin) != link.wire.token {
-                  defaults.set(false, forKey: "ferryAuto")
-                }
-              }
+              DispatchQueue.main.async { self.connecting = false }
             }
           }
         }
@@ -807,6 +943,7 @@ final class Browser: ObservableObject {
   private func lostPhone() {
     streamServer?.stop()
     streamServer = nil
+    currentPin = nil
     cableStatus = ""
     session = nil
     presentDevice = nil
@@ -831,6 +968,7 @@ final class Browser: ObservableObject {
 
     browse(folder)
     guard autoConnect else { return }
+    watchNetwork()
     check()
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
       self?.startAutoUpdate()
@@ -849,11 +987,12 @@ final class Browser: ObservableObject {
       if !wasResuming && self.resuming { return }
       if self.busy, self.presentDevice?() == false {
         self.disconnectedDuringWork()
-      } else if !self.resuming {
+      } else {
         self.check()
       }
     }
   }
+  deinit { networkMonitor.cancel(); timer?.invalidate() }
   func browse(_ url: URL, move: Navigation = .visit) {
     do {
       mac = sorted(try contents(url))
@@ -878,7 +1017,7 @@ final class Browser: ObservableObject {
           open(path)
         } else {
           showWiFi = true
-          useWiFi(address, code: UserDefaults.standard.string(forKey: "ferryPin") ?? "")
+          useWiFi(address, code: UserDefaults.standard.string(forKey: "lightspeedPin") ?? "")
         }
       }
       return
@@ -906,6 +1045,7 @@ final class Browser: ObservableObject {
           self.presentDevice = probe
           self.session = key
           self.connection = "USB"
+          self.currentPin = nil
           self.title = name
           self.volumes = stores
           self.volume = id
@@ -947,8 +1087,8 @@ final class Browser: ObservableObject {
   var staleTempFiles: [Entry] {
     guard online, !busy else { return [] }
     return android.filter {
-      !$0.directory && $0.name.hasPrefix("Ferry-") && $0.name.hasSuffix(".part")
-        && UUID(uuidString: String($0.name.dropFirst(6).dropLast(5))) != nil
+      !$0.directory && $0.name.hasPrefix("Lightspeed-") && $0.name.hasSuffix(".part")
+        && UUID(uuidString: String($0.name.dropFirst("Lightspeed-".count).dropLast(5))) != nil
     }
   }
   func cleanTempFiles() {
@@ -1086,7 +1226,7 @@ final class Browser: ObservableObject {
             let last = self.display.progress
             self.message = summary.isEmpty ? "Done" : summary
             if last.usbBytes > 0 && last.wifiBytes > 0 {
-              self.message += "  ·  Last file: " + last.pathSummary
+              self.message += (last.fileCount > 0 ? "  ·  " : "  ·  Last file: ") + last.pathSummary
             }
           }
           if !refreshPhone { self.browse(self.folder) }
@@ -1113,7 +1253,7 @@ extension Browser {
     do {
       try validate(item.name)
       let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Twinport/Edits/\(UUID())")
+        .appendingPathComponent("Lightspeed/Edits/\(UUID())")
       try fm.createDirectory(at: dir, withIntermediateDirectories: true)
       let edit = EditSession(
         item: item, parent: path.last?.id ?? .max, volume: volume, session: key,
