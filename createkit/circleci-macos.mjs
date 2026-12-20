@@ -110,11 +110,9 @@ export async function runCircle(release) {
 
   if (release) {
     const { items } = await circle(`${project}/${job.job_number}/artifacts`)
+    const artifact = items.find((item) => item.path === 'macos/Lightspeed-macOS.zip')
+    if (!artifact) throw new Error('CircleCI did not produce the macOS archive')
     await mkdir('dist', { recursive: true })
-    for (const name of ['Lightspeed-macOS.zip', 'Lightspeed-macOS.dmg']) {
-      const artifact = items.find((item) => item.path === `macos/${name}`)
-      if (!artifact) throw new Error(`CircleCI did not produce ${name}`)
-      await downloadArtifact(artifact.url, `dist/${name}`)
-    }
+    await downloadArtifact(artifact.url, 'dist/Lightspeed-macOS.zip')
   }
 }

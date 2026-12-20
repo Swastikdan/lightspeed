@@ -26,9 +26,14 @@ package_assets() {
       ditto -c -k --keepParent "$app" dist/Lightspeed-macOS.zip
     fi
   fi
-  bash apps/macos/tools/dmg.sh
+  # Only the final signer creates the release DMG.
+  local files=(Lightspeed-macOS.zip Lightspeed.apk)
+  if [ "${1:-}" != stage ]; then
+    bash apps/macos/tools/dmg.sh
+    files+=(Lightspeed-macOS.dmg)
+  fi
   cp "$apk" dist/Lightspeed.apk
-  (cd dist && shasum -a 256 Lightspeed-macOS.zip Lightspeed-macOS.dmg Lightspeed.apk > SHA256SUMS.txt)
+  (cd dist && shasum -a 256 "${files[@]}" > SHA256SUMS.txt)
   cat dist/SHA256SUMS.txt
 }
 
@@ -38,8 +43,8 @@ case "${1:-all}" in
   site|web) pnpm run build:web ;;
   test) pnpm test ;;
   all) pnpm run build ;;
-  package) package_assets ;;
+  stage|package) package_assets "$1" ;;
   release) pnpm run check && pnpm run build && pnpm test && package_assets ;;
-  -h|--help|help) echo "Usage: createkit/build.sh [all|android|mac|site|test|package|release]" ;;
+  -h|--help|help) echo "Usage: createkit/build.sh [all|android|mac|site|test|stage|package|release]" ;;
   *) echo "Unknown target: $1" >&2; exit 1 ;;
 esac

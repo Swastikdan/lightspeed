@@ -24,7 +24,7 @@ cask "lightspeed" do
   ]
 
   caveats <<~EOS
-    Current builds are ad-hoc signed (not yet Apple-notarized).
+    Mac releases are self-signed and lack Apple notarization.
     If macOS blocks the first launch, either run:
       xattr -dr com.apple.quarantine "/Applications/Lightspeed.app"
     or allow it in System Settings -> Privacy & Security -> Open Anyway.

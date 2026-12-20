@@ -53,9 +53,51 @@ jobs:
       build_number: ${{ needs.prepare.outputs.build }}
     secrets: inherit
 
-  publish:
+  sign-mac:
     needs: [prepare, build]
-    if: needs.build.outputs.android == 'true' || needs.build.outputs.macos == 'true'
+    if: needs.build.outputs.macos == 'true'
+    runs-on: macos-26
+    environment: mac-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lightspeed-release-assets
+          path: staging
+      - name: Verify and unpack the tested build
+        run: |
+          (cd staging && shasum -a 256 -c SHA256SUMS.txt)
+          mkdir -p apps/android/dist apps/macos/dist
+          cp staging/Lightspeed.apk apps/android/dist/
+          ditto -x -k staging/Lightspeed-macOS.zip apps/macos/dist
+          cmp staging/Lightspeed.apk apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
+      - name: Sign Lightspeed with the stable release identity
+        env:
+          LIGHTSPEED_MAC_P12: ${{ secrets.LIGHTSPEED_MAC_P12 }}
+          LIGHTSPEED_MAC_P12_PASSWORD: ${{ secrets.LIGHTSPEED_MAC_P12_PASSWORD }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash apps/macos/tools/sign-release.sh apps/macos/dist/Lightspeed.app "$VERSION"
+      - name: Package signed ZIP and disk image
+        run: |
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || brew install python@3.12
+          bash createkit/build.sh package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lightspeed-signed-assets
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [prepare, build, sign-mac]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.sign-mac.result == 'success' ||
+       (needs.build.outputs.macos == 'false' && needs.build.outputs.android == 'true'))
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -67,7 +109,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.macos == 'true' && 'lightspeed-release-assets' || 'lightspeed-android' }}
+          name: ${{ needs.build.outputs.macos == 'true' && 'lightspeed-signed-assets' || 'lightspeed-android' }}
           path: dist
       - name: Verify and select release assets
         working-directory: dist

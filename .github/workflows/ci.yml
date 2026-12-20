@@ -328,7 +328,7 @@ jobs:
         working-directory: dist
         run: |
           unzip -p Lightspeed-macOS.zip Lightspeed.app/Contents/Resources/Lightspeed.apk | cmp - Lightspeed.apk
-          sha256sum Lightspeed-macOS.zip Lightspeed-macOS.dmg Lightspeed.apk > SHA256SUMS.txt
+          sha256sum Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt
       - name: Upload packaged build artifacts
         if: inputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -14,8 +14,8 @@ const androidSteps = [
 
 const storeNotes = [
   {
-    title: 'Ad hoc signing & notarization',
-    body: 'macOS builds are ad hoc signed today because Apple Developer ID notarization requires a $99/year membership. The build scripts already support MACOS_CODESIGN_IDENTITY and xcrun notarytool once a certificate is configured. Every release publishes SHA256SUMS.txt and builds from source.',
+    title: 'Mac signing and Keychain access',
+    body: 'Mac releases after 0.0.12 use a stable self-signed certificate. When updating from an older build, macOS may ask once per saved device for Keychain access. Apple has not notarized these builds.',
   },
   {
     title: 'Homebrew cask',
