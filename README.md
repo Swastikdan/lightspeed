@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>AirDrop-style wireless file sharing for Mac ↔ Android</strong> — tiny, private, and zero bloat.<br>
-  <strong>53 KB</strong> Android app · <strong>1.2 MB</strong> Mac download · No cloud · No Developer Options · Plug in USB anytime to go even faster.
+  <strong>67 KB</strong> Android app · <strong>1.4 MB</strong> Mac download · No cloud · No Developer Options · Plug in USB anytime to go even faster.
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 ## What Lightspeed does
 
-Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in two ultra-small native apps (**3.1 MB** `Lightspeed.app`, **53 KB** `Lightspeed.apk`) with zero bloat, zero trackers, and zero cloud servers:
+Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in two ultra-small native apps (**3.8 MB** `Lightspeed.app`, **67 KB** `Lightspeed.apk`) with zero bloat, zero trackers, and zero cloud servers:
 
 - **Wireless-first, AirDrop-like sharing** — Keep background sharing on over your local Wi-Fi, **trust your Mac once** (no repeat prompts), and send files from anywhere:
   - **MacBook notch drop tray** — Drag any file toward the top center and drop it straight to your phone.
@@ -30,7 +30,7 @@ Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in tw
   - **Share menus on both devices** — Right-click → **Share → Lightspeed** on Mac, or **Send with Lightspeed** on Android to auto-pull directly into `~/Downloads/`.
 - **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
 - **File preview** — Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
-- **Tiny & bloat-free** — Built directly in native Swift and plain Android views (`53 KB` APK, `≤ 4 MB` buffer pool even on 20 GB files). No Electron, no accounts, no ads, no Java install needed.
+- **Native apps** — Built in Swift and plain Android views. No Electron, no accounts, no ads, no Java install needed.
 - **Self-updating without clutter** — Both apps download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
 
 ## Screenshots
@@ -73,7 +73,7 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | **Mac notch, menu bar & Share menu** | **Yes** | No | Partial | No | Partial |
 | **Android Share Sheet → auto-pull to Mac** | **Yes** | No | Manual | No | Sync delay |
 | **Trusted devices (approve once)** | **Yes** | N/A | Partial | ADB keys | Account |
-| **Android companion size** | **~53 KB** | — | 15–50 MB | — | 100+ MB |
+| **Android companion size** | **~67 KB** | — | 15–50 MB | — | 100+ MB |
 
 ## Connection modes
 
