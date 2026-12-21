@@ -16,6 +16,16 @@ const files = [
     icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
   },
   {
+    title: 'Windows',
+    system: 'Windows 10/11 · x64',
+    name: 'Lightspeed-windows-x64.zip',
+    type: 'ZIP',
+    href: releases,
+    instructions:
+      'Extract the entire ZIP archive before launching Lightspeed.exe. Supports Nearby sharing, resumable transfers, and optional Explorer Send to integration.',
+    icon: 'M3 5l8-1v7H3z M13 3.7l8-1.2V11h-8z M3 13h8v7l-8-1z M13 13h8v8.5l-8-1.2z',
+  },
+  {
     title: 'Android',
     system: 'Android 11+',
     name: 'Lightspeed.apk',
@@ -30,13 +40,13 @@ const files = [
 
 <Layout
   title="Downloads — Lightspeed"
-  description="Download Lightspeed for Apple Silicon Macs and Android phones. Get the DMG, APK, ZIP or Homebrew command."
+  description="Download Lightspeed for Apple Silicon Macs, Windows PCs and Android phones. Get the DMG, ZIP, APK or Homebrew command."
 >
   <Header />
-  <main class="mx-auto max-w-4xl px-5 py-14 sm:py-20">
+  <main class="mx-auto max-w-5xl px-5 py-14 sm:py-20">
     <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Downloads</h1>
-    <p class="mt-3 text-zinc-400">Install Lightspeed on your Mac and Android phone.</p>
-    <div class="mt-9 grid gap-4 sm:grid-cols-2">
+    <p class="mt-3 text-zinc-400">Install Lightspeed on your Mac, Windows PC and Android phone.</p>
+    <div class="mt-9 grid gap-4 sm:grid-cols-3">
       {files.map((file) => (
         <article class="flex flex-col rounded-2xl border border-white/10 bg-surface p-6">
           <svg

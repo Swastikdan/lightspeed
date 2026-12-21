@@ -45,14 +45,14 @@ The separate Android storage browser supports additional features.
   <img src="docs/screenshots/macos-home.png" width="820" alt="Lightspeed for macOS transferring 9GB FILE.mkv at 91.5 MB/s across USB and Wi-Fi">
 </p>
 
-### Android companion (`v0.0.1`)
+### Android companion (`v0.0.2` · monochrome redesign)
 
-| Home workspace | First-run storage gate |
+| Home workspace | First-run setup gate |
 | :---: | :---: |
-| <img src="docs/screenshots/android-home.png" width="280" alt="Lightspeed Android home screen showing sharing toggle, background permission row, trusted Macs, and recent transfers"> | <img src="docs/screenshots/android-access-gate.png" width="280" alt="Lightspeed Android permission gate requesting shared storage access before opening the app"> |
+| <img src="docs/screenshots/android-home.png" width="280" alt="Lightspeed Android home screen with Start sharing button, summary tiles, Read-only over Wi-Fi toggle, and Trusted computers section"> | <img src="docs/screenshots/android-access-gate.png" width="280" alt="Lightspeed Android first-run setup screen with grouped permissions list and circular check badges"> |
 
-- **Left:** Clean monochrome workspace with one-tap **Start sharing**, background battery optimization prompt, **Trusted Macs** management, **Recent transfers**, and in-app **Check for updates**. During transfers, a live progress card appears at the top.
-- **Right:** Hard storage permission gate on launch so you never land on a half-broken file browser before granting access.
+- **Left:** Redesigned monochrome workspace with one-tap **Start sharing**, summary tiles, **Read-only over Wi-Fi** toggle, background battery prompt, **Trusted computers** management, **Recent transfers**, and in-app **Check for updates**. During transfers, a live progress card appears inline.
+- **Right:** Grouped setup gate requesting shared storage access upfront with circular check badges, while keeping optional permissions one tap away.
 
 ## Why Lightspeed?
 
@@ -138,7 +138,7 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 [Nearby](docs/nearby.md) uses mutual TLS 1.3, device-specific queues and receiver approval. The Android storage browser has separate controls.
 
 - **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
-- **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Trusted computers** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. A USB receipt links the transports and requires the same approval as Wi-Fi.
 - **Read-only over Wi-Fi** lets a connected Mac browse and download shared storage. Changing the setting stops the sharing session. USB access is controlled separately by Android.
 - **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Nearby stores outgoing copies privately until delivery or removal from the queue.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.

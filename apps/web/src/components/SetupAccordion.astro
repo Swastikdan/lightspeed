@@ -11,9 +11,14 @@ const modes = [
     body: 'Unlock your phone, connect a USB data cable, and pick File transfer in the Android notification. USB works without the phone app or USB debugging. Files transfer one at a time while the Mac prepares the next uploads or finishes saving the previous download.',
   },
   {
+    title: 'Nearby sharing & one-way sync',
+    open: false,
+    body: 'Install Lightspeed on any two Mac, Windows or Android devices on the same private network. Select files or folders, pick the recipient, and compare the six digits shown on both screens before approving. Once paired, you can also enable one-way folder sync from Nearby to copy new and changed files automatically.',
+  },
+  {
     title: 'USB + Wi-Fi speed bonding',
     open: false,
-    body: 'Start sharing on Wi-Fi, then plug in USB and choose File transfer. Match the code and trust the Mac once. Lightspeed can use both links for one large file while two more transfers run over Wi-Fi.',
+    body: 'Start sharing on Wi-Fi, then plug in USB and choose File transfer. Match the code and trust the computer once. Lightspeed can use both links for one large file while two more transfers run over Wi-Fi, and resume interrupted verified transfers from local journals.',
   },
 ]
 ---
@@ -25,7 +30,7 @@ const modes = [
       <h2
         class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
       >
-        Three ways to connect
+        Four ways to connect
       </h2>
       <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400">
         Drag between panes, drop files on the MacBook notch or menu bar icon, or right-click in
