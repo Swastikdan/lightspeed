@@ -30,15 +30,14 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
       }
       if (path.endsWith('/project/fixture')) return Response.json({ id: 'project-id' })
       if (path.endsWith('/projects/project-id/pipeline-definitions')) {
+        return Response.json({ items: [{ id: 'resolved' }] })
+      }
+      if (path.endsWith('/projects/project-id/pipeline-definitions/resolved')) {
         const repo = { full_name: 'Owner/Repo' }
         return Response.json({
-          items: [
-            {
-              id: 'resolved',
-              config_source: { repo, file_path: '.circleci/config.yml' },
-              checkout_source: { repo },
-            },
-          ],
+          id: 'resolved',
+          config_source: { repo, file_path: './.circleci/config.yml' },
+          checkout_source: { repo },
         })
       }
       if (path.endsWith('/runs/7'))
