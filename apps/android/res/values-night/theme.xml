@@ -4,17 +4,18 @@
         <item name="android:colorAccent">@color/ink</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
-    <color name="bg">#101012</color>
-    <color name="surface">#1D1D20</color>
-    <color name="surface_muted">#2A2A2E</color>
-    <color name="border">#39393E</color>
-    <color name="ink">#F5F5F7</color>
-    <color name="secondary">#C6C6CC</color>
-    <color name="muted">#A5A5AE</color>
-    <color name="live">#61D6A6</color>
-    <color name="wifi_bar">#94949F</color>
-    <color name="danger">#FF9896</color>
-    <color name="stop_fill">#40272B</color>
-    <color name="ripple">#26FFFFFF</color>
-    <color name="inverse_ripple">#30000000</color>
+    <color name="bg">#0A0A0A</color>
+    <color name="surface">#141414</color>
+    <color name="surface_muted">#1F1F1F</color>
+    <color name="sheet_bg">#1A1A1A</color>
+    <color name="border">#2A2A2A</color>
+    <color name="ink">#FFFFFF</color>
+    <color name="secondary">#A3A3A3</color>
+    <color name="muted">#787878</color>
+    <color name="live">#52D19A</color>
+    <color name="wifi_bar">#4A4A4F</color>
+    <color name="danger">#FF7A73</color>
+    <color name="stop_fill">#2B1B1D</color>
+    <color name="ripple">#1EFFFFFF</color>
+    <color name="inverse_ripple">#28000000</color>
 </resources>
