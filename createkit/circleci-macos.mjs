@@ -15,7 +15,7 @@ export async function runCircle(release) {
     APK_ARTIFACT,
     APK_DIGEST,
   } = process.env
-  if (!CIRCLECI_TOKEN || !CIRCLECI_PROJECT_SLUG || !CIRCLECI_PIPELINE_DEFINITION_ID) {
+  if (!CIRCLECI_TOKEN || !CIRCLECI_PROJECT_SLUG) {
     throw new Error('Missing CircleCI configuration')
   }
   const project = `/project/${CIRCLECI_PROJECT_SLUG.split('/').map(encodeURIComponent).join('/')}`
@@ -34,8 +34,25 @@ export async function runCircle(release) {
     return response.json()
   }
 
+  async function definitionId() {
+    if (CIRCLECI_PIPELINE_DEFINITION_ID) return CIRCLECI_PIPELINE_DEFINITION_ID
+    const { id } = await circle(project)
+    const { items } = await circle(`/projects/${encodeURIComponent(id)}/pipeline-definitions`)
+    const repo = process.env.GITHUB_REPOSITORY.toLowerCase()
+    const matches = items.filter(
+      ({ config_source: config, checkout_source: checkout }) =>
+        config?.file_path === '.circleci/config.yml' &&
+        config.repo?.full_name?.toLowerCase() === repo &&
+        checkout?.repo?.full_name?.toLowerCase() === repo,
+    )
+    if (matches.length !== 1 || !matches[0].id) {
+      throw new Error('Set CIRCLECI_PIPELINE_DEFINITION_ID to select the Lightspeed pipeline')
+    }
+    return matches[0].id
+  }
+
   const { id } = await circle(`${project}/pipeline/run`, {
-    definition_id: CIRCLECI_PIPELINE_DEFINITION_ID,
+    definition_id: await definitionId(),
     config: { branch: RELEASE_BRANCH },
     checkout: { branch: RELEASE_BRANCH },
     parameters: {

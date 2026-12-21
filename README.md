@@ -230,7 +230,7 @@ Write user-facing changes under `## Release notes` in the PR description. The re
 
 ### macOS runner fallback
 
-With `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG` and `CIRCLECI_PIPELINE_DEFINITION_ID` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it cancels that request and sends the same revision to CircleCI. A failed build or test stays failed. Fork PRs and repositories without a pipeline definition run directly on GitHub. Enable the definition only after the macOS workflow exists on the default branch.
+With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it cancels that request and sends the same revision to CircleCI. A failed build or test stays failed. The coordinator dispatches the source branch’s workflow. Fork PRs, branches missing the latest base commit and repositories without a project slug run directly on GitHub. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline.
 
 CircleCI retrieves the public Android artifact through nightly.link and verifies its SHA-256 against the Android job before packaging. The Android signing key stays on GitHub. GitHub compares the embedded APK to the original before publishing.
 
