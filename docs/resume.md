@@ -1,0 +1,27 @@
+# Recovering a transfer
+
+Install the matching Android companion and enable sharing. On Mac, connect as usual. On Windows, enter the IP shown by the phone and choose **Connect**. Compare the four digits on the two screens before approving. Trust the computer if you want it to reconnect automatically.
+
+Choose a destination folder on Android and drag files or folders into the Windows window. To copy in the other direction, select Android items and choose **Receive**. Both desktop apps use a 48-segment progress bar for individual files and selections.
+
+## When the connection drops
+
+Leave the partial files in place. Once preparation has finished, the desktop keeps a local queue. With the original trusted phone reachable and sharing enabled, the app can reconnect and resume. The desktop app must be running or reopened. If the phone's IP changes, enter its new address on Windows and choose **Connect**. Mac uses Bonjour discovery for phones with automatic reconnection enabled.
+
+Open **Transfers** to inspect pending and recent transfers. **Pause** keeps the current session open. **Stop** interrupts copying. Use **Resume** to retry a stopped job and **Discard** to delete its partial files. Connect the original phone to discard upload partials. Discarding leaves published files and directories intact. If the source or an existing destination changed, keep the original copy, discard the old job and start a new transfer to a fresh destination.
+
+## Recovery protocol
+
+The desktop stores paths, sizes, SHA-256 digests, the certificate fingerprint and random staging IDs in an atomically replaced JSON journal. Pairing secrets are kept separately. Mac uses one file per selection under `~/Library/Application Support/Lightspeed/Transfers/v1`. Windows keeps one selection in `%LOCALAPPDATA%\Lightspeed\queue.lsresume`. The desktop journal formats are local to each app.
+
+Uploads use `Lightspeed-<UUID>.part` on Android. Downloads use a sibling `.<UUID>.partial`. On retry, the desktop rechecks the source and skips already published files only after verifying their contents. The authenticated Android operation `blocks1` takes a path and a block size from 1 to 8 MiB in the count field. It returns consecutive raw SHA-256 digests including the last short block. The desktop compares both manifests and copies missing or mismatched ranges. This also recovers out-of-order writes and lost acknowledgments. Both sides check the full file before publication.
+
+Preparation hashes the source files and can add noticeable latency for large selections. A failure during initial folder creation or hashing can leave empty folders before the journal exists. Older companions without `blocks1` retain the original Mac transfer behavior. USB-only Mac transfers do not persist a job. Windows requires a Wi-Fi session, including for USB acceleration. The optional Windows USB path uses a matching session marker, tries whole-file USB writes and can alternate USB and network reads. Device support varies. Disable USB and resume over Wi-Fi if a provider rejects writes.
+
+## Development builds
+
+Mac builds need rustc with the host Darwin target, libmtp and libusb. The existing build and test scripts compile the shared planner as a static library. Supply the companion APK before packaging.
+
+Windows uses .NET 10 WPF. Run `apps/windows/build.ps1` on a Windows x64 build host with MSVC and the Rust MSVC toolchain for a native planner build. A managed-only build is available with `dotnet publish apps/windows/Lightspeed.csproj -c Release -r win-x64 --self-contained true` from a clean checkout. Extract the complete publish directory before opening Lightspeed.exe.
+
+For integration tests, package the Android server and Fixture classes into a JAR on the Android build host. Set LIGHTSPEED_FIXTURE_JAR to the absolute JAR path. Run `bash apps/macos/Tests/wireless.sh` and `bash apps/windows/Tests/run.sh` separately. Both start a temporary TLS fixture on loopback port 48371. The Windows protocol tests run on .NET without loading WPF or the Windows credential store.

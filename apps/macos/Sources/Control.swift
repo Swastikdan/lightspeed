@@ -73,6 +73,8 @@ struct CopyProgress {
 final class CopyControl {
   // File workers keep independent rate samples but share pause and stop with the selection.
   private let parent: CopyControl?
+  var recovery: Recovery?
+  var journal: Recovery? { recovery ?? parent?.journal }
   var isFileWorker: Bool { parent != nil }
   init(parent: CopyControl? = nil) { self.parent = parent }
   var copied = 0, skipped = 0, folders = 0
@@ -237,13 +239,18 @@ final class SelectionProgress {
     let wireless = active.reduce(wifi) { $0 + $1.wifi }
     let bytes = min(total, wired + wireless)
     let fraction = total == 0 ? Double(done) / Double(count) : Double(bytes) / Double(total)
+    let shown = done == count ? 1 : min(0.99, fraction)
+    let share = Double(wired) / Double(max(1, bytes))
+    let segments = (0..<CopyProgress.segmentCount).map {
+      ls_segment(UInt32($0), UInt32(CopyProgress.segmentCount), shown, share)
+    }
     let elapsed = now - start
     let rate = elapsed > 0.3 ? Double(bytes) / elapsed / 1e6 : 0
     control.update?(
       CopyProgress(
-        name: title, fraction: done == count ? 1 : min(0.99, fraction),
+        name: title, fraction: shown,
         rate: rate, eta: rate > 0 ? Double(total - bytes) / (rate * 1e6) : nil,
         transferred: bytes, totalBytes: total, fileCount: count, copied: done,
-        skipped: control.skipped, usbBytes: wired, wifiBytes: wireless))
+        skipped: control.skipped, usbBytes: wired, wifiBytes: wireless, segments: segments))
   }
 }

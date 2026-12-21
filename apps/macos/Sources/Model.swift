@@ -766,7 +766,13 @@ final class Browser: ObservableObject {
         if active {
           self.pollMisses = 0
           if self.connection != label { self.connection = label }
-          if !incoming.isEmpty { self.pullSharedFromPhone(incoming) }
+          if !incoming.isEmpty {
+            self.pullSharedFromPhone(incoming)
+          } else if link?.trusted == true,
+            let job = self.waiting.first(where: { $0.automatic && $0.pin == self.currentPin })
+          {
+            self.retry(job)
+          }
         } else if stoppedByHost || link?.alive == false {
           self.pollMisses = 0
           let note =
@@ -1158,6 +1164,52 @@ final class Browser: ObservableObject {
       }
     }
   }
+  @Published var waiting = Recovery.load()
+  @Published var completedTransfers = [Recovery]()
+  private func reportJournalError(_ problem: Error) {
+    DispatchQueue.main.async {
+      self.error = "Could not update saved progress: " + problem.localizedDescription
+    }
+  }
+  func retry(_ job: Recovery) {
+    guard !busy, let key = session, currentPin == job.pin else { return }
+    transfer(key, volume, refreshPhone: job.upload) { device in
+      guard let link = device.wifi, let gate = device.control else {
+        throw CopyInterruption.disconnected
+      }
+      try job.resume(link, gate)
+    }
+  }
+  func discard(_ job: Recovery) {
+    guard !busy else { return }
+    if job.upload {
+      guard let key = session, currentPin == job.pin else { return }
+      transfer(key, volume, refreshPhone: true) { device in
+        guard let link = device.wifi, link.wire.pin == job.pin else {
+          throw CopyInterruption.disconnected
+        }
+        for file in job.files {
+          let id = file.folder.isEmpty ? UInt32.max : link.identifier(file.folder)
+          if let partial = try link.list(id).first(where: {
+            $0.name == "Lightspeed-\(file.id).part" && !$0.directory
+          }) {
+            try link.remove(partial.id)
+          }
+        }
+        try fm.removeItem(at: job.path)
+      }
+    } else {
+      do {
+        for file in job.files where fm.fileExists(atPath: file.temp.path) {
+          guard unlink(file.temp.path) == 0 else {
+            throw Failure("Could not discard partial file.")
+          }
+        }
+        try fm.removeItem(at: job.path)
+        waiting = Recovery.load()
+      } catch { self.error = error.localizedDescription }
+    }
+  }
   private var pending = 0
   private func transfer(
     _ key: UUID, _ id: UInt32, refreshPhone: Bool = false,
@@ -1185,6 +1237,7 @@ final class Browser: ObservableObject {
     let store = volume
     queue.async { [self] in
       phone.control = gate
+      gate.recovery = nil
       let result = Result {
         try gate.checkpoint()
         guard phone.session == key, phone.connected else { throw CopyInterruption.disconnected }
@@ -1199,7 +1252,30 @@ final class Browser: ObservableObject {
         refreshPhone && phone.session == key && stillConnected
         ? try? sorted(phone.list(current)) : nil
       let summary = gate.summary
+      var finished: Recovery?
+      var saved = false
+      if var job = gate.recovery {
+        switch result {
+        case .success:
+          do { try fm.removeItem(at: job.path) } catch { self.reportJournalError(error) }
+          finished = job
+        case .failure(let problem):
+          job.automatic =
+            gate.interruption != .stopped
+            && ((problem as? WireError)?.stopped == false
+              || problem as? CopyInterruption == .disconnected)
+          job.reason = job.automatic ? "Waiting for phone" : problem.localizedDescription
+          do { try job.save(); saved = job.automatic } catch { self.reportJournalError(error) }
+        }
+      }
+      let successful = finished
+      let waitingForPhone = saved
       DispatchQueue.main.async {
+        self.waiting = Recovery.load()
+        if let successful {
+          self.completedTransfers.insert(successful, at: 0)
+          self.completedTransfers = Array(self.completedTransfers.prefix(10))
+        }
         self.pending -= 1
         var failure: Error? = gate.interruption
         if failure == nil, case .failure(let e) = result { failure = e }
@@ -1212,7 +1288,9 @@ final class Browser: ObservableObject {
           self.stopping = false
           self.control = nil
           if let problem = self.batchFailure {
-            if let reason = problem as? CopyInterruption, reason == .stopped {
+            if waitingForPhone {
+              self.message = "Progress saved. Waiting for your phone…"
+            } else if let reason = problem as? CopyInterruption, reason == .stopped {
               self.message = "Transfer stopped"
             } else {
               if problem as? CopyInterruption == .disconnected { self.lostPhone() }

@@ -205,6 +205,7 @@ final class Wireless {
     else {
       throw Failure("Invalid phone response.")
     }
+    alive = true
     trusted = fields[2] == "trusted"
     marker = fields[1]
     return fields[0]
@@ -301,7 +302,7 @@ final class Wireless {
     }
     return fd
   }
-  func send(_ item: Entry, _ parent: UInt32, control: CopyControl?) throws {
+  func send(_ item: Entry, _ parent: UInt32, control: CopyControl?, existing: Entry? = nil) throws {
     if !alive && usb.connected {
       usb.control = control
       defer { usb.control = nil }
@@ -318,14 +319,18 @@ final class Wireless {
     }
     let fd = try openSource(item)
     defer { Darwin.close(fd) }
-    let temp = "Lightspeed-\(UUID()).part"
+    let record = control?.journal?.files.first { $0.url == item.url && $0.name == item.name }
+    let temp = "Lightspeed-\(record?.id ?? UUID()).part"
+    guard existing?.directory != true else { throw Failure("Partial file was replaced.") }
     let staging = try child(parent, temp)
     let dest = try child(parent, item.name)
     var object: UInt32?
-    if usb.connected, item.size >= 2 * 1024 * 1024, let folder = try? usb.folderID(path(parent)) {
+    if existing == nil, usb.connected, item.size >= 2 * 1024 * 1024,
+      let folder = try? usb.folderID(path(parent))
+    {
       object = try? usb.stage(temp, folder, fd, size: item.size)
     }
-    if object == nil {
+    if existing == nil && object == nil {
       do {
         try wire.call("create", staging)
       } catch let error as WireError {
@@ -336,7 +341,7 @@ final class Wireless {
       }
     }
     do {
-      try copy(item, fd, staging, object, true, control)
+      try copy(item, fd, staging, object, true, control, record: record, partial: existing?.size)
       if alive {
         do {
           try wire.call("move", staging, to: dest)
@@ -352,6 +357,7 @@ final class Wireless {
         throw CopyInterruption.disconnected
       }
     } catch {
+      if record != nil && !usb.connected { throw error }
       var removed = false
       if alive && !(error is WireError) {
         if (try? wire.call("remove", staging, timeout: 4)) != nil {
@@ -376,7 +382,7 @@ final class Wireless {
       throw error
     }
   }
-  func receive(_ item: Entry, _ url: URL, control: CopyControl?) throws {
+  func receive(_ item: Entry, _ url: URL, control: CopyControl?, reopening: Bool = false) throws {
     if !alive && usb.connected {
       let source = try path(item.id)
       let folder = try usb.folderID(source.lastIndex(of: "/").map { String(source[..<$0]) } ?? "")
@@ -392,9 +398,14 @@ final class Wireless {
       lastWiFi = 0
       return
     }
-    let fd = open(url.path, O_CREAT | O_EXCL | O_RDWR, 0o600)
+    let record = control?.journal?.files.first { $0.temp == url }
+    let fd = open(
+      url.path, O_RDWR | O_NOFOLLOW | O_NONBLOCK | (reopening ? 0 : O_CREAT | O_EXCL), 0o600)
     guard fd >= 0 else { throw Failure("Cannot create download.") }
     defer { Darwin.close(fd) }
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1
+    else { throw Failure("Invalid partial file.") }
     let source = try path(item.id)
     var object: UInt32?
     if usb.connected, item.size >= 2 * 1024 * 1024 {
@@ -406,7 +417,9 @@ final class Wireless {
       }
     }
     do {
-      try copy(item, fd, source, object, false, control)
+      try copy(
+        item, fd, source, object, false, control, record: record,
+        partial: reopening ? UInt64(info.st_size) : nil)
     } catch let error as WireError {
       guard object == nil, usb.connected, control?.interruption == nil else { throw error }
       // Wi-Fi dropped without a USB object handle; restart cleanly from offset 0 over USB.
@@ -541,6 +554,11 @@ extension Wireless {
         control.folders += 1
       }
     }
+    try Recovery.prepare(
+      try files.map { file in
+        guard let url = file.item.url else { throw Failure("Source unavailable.") }
+        return (url, try child(ids[file.folder], file.item.name), file.item.size)
+      }, upload: true, title: title, link: self, gate: control)
     try runFiles(
       files, title, control, packed: packed,
       single: { worker, file, gate in
@@ -551,7 +569,7 @@ extension Wireless {
       })
   }
 
-  private func supports(_ feature: String) throws -> Bool {
+  func supports(_ feature: String) throws -> Bool {
     let capabilities: Data
     do {
       capabilities = try wire.call("hello")
@@ -573,7 +591,7 @@ extension Wireless {
     try runFiles(
       files, title, control, packed: supports("fetch1"),
       single: { worker, file, gate in
-        let temp = try file.stage { try worker.receive(file.item, $0, control: gate) }
+        let temp = try file.stage(gate.journal) { try worker.receive(file.item, $0, control: gate) }
         try file.publish(temp)
         worker.reportSent(file.item)
       },
@@ -600,6 +618,11 @@ extension Wireless {
       let expected = response[offset..<(offset + 32)]
       offset += 32
       let end = offset + Int(file.item.size)
+      if let record = gate.journal?.files.first(where: { $0.url == file.target }),
+        digest(Data(response[offset..<end])).lowercased() != record.hash
+      {
+        throw Failure("Source changed during download.")
+      }
       let temp = try file.stage { url in
         try response[offset..<end].write(to: url, options: .withoutOverwriting)
         guard SHA256.hash(data: try Data(contentsOf: url)).elementsEqual(expected) else {
@@ -737,6 +760,11 @@ extension Wireless {
         guard n == data.count else { throw Failure("Source file changed.") }
       }
       withUnsafeBytes(of: UInt32(item.size).bigEndian) { frame.append(contentsOf: $0) }
+      if let record = gate.journal?.files.first(where: { $0.url == item.url }),
+        digest(data).lowercased() != record.hash
+      {
+        throw Failure("Source changed during upload.")
+      }
       frame.append(contentsOf: SHA256.hash(data: data))
       frame.append(data)
     }

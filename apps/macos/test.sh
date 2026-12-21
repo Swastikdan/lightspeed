@@ -9,5 +9,6 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 prefix=$(brew --prefix)
-swiftc -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/Control.swift Sources/Cable.swift Sources/Hybrid.swift Sources/LinkTest.swift Sources/Wireless.swift Sources/Stream.swift Sources/Updates.swift Sources/NotchDrop.swift Sources/ShareBar.swift Sources/Engine.swift Sources/Model.swift Sources/Table.swift Tests/main.swift -o "$tmp/test"
+bash core.sh "$tmp/libtransfer.a"
+swiftc "$tmp/libtransfer.a" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/Recovery.swift Sources/Control.swift Sources/Cable.swift Sources/Hybrid.swift Sources/LinkTest.swift Sources/Wireless.swift Sources/Stream.swift Sources/Updates.swift Sources/NotchDrop.swift Sources/ShareBar.swift Sources/Engine.swift Sources/Model.swift Sources/Table.swift Tests/main.swift -o "$tmp/test"
 "$tmp/test"

@@ -93,6 +93,7 @@ struct Home: View {
   @ObservedObject var model: Browser
   var delegate: MacAppDelegate
   @State var search = ""
+  @State private var transfers = false
   @Environment(\.accessibilityReduceMotion) var reduced
   @Environment(\.colorScheme) var scheme
   @Environment(\.openWindow) private var openWindow
@@ -104,6 +105,11 @@ struct Home: View {
           .resizable().interpolation(.high).frame(width: 32, height: 32)
         Text("Lightspeed").font(.system(size: 20, weight: .bold, design: .rounded))
         ConnectionBadge(online: model.online, connection: model.connection)
+        Button {
+          transfers.toggle()
+        } label: {
+          Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
+        }.popover(isPresented: $transfers) { TransferCenter(model: model) }
         Spacer()
         HStack(spacing: 7) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -544,19 +550,8 @@ struct TransferBar: View {
               .frame(minWidth: 34, alignment: .trailing)
           }
         }.font(.callout).monospacedDigit()
-        if p.name.isEmpty && !model.paused && !model.stopping && !reduced {
-          ProgressView().progressViewStyle(.linear)
-        } else if p.fileCount > 0 {
-          ProgressView(value: p.fraction)
-            .progressViewStyle(.linear)
-            .tint(
-              model.paused ? .orange : p.usbBytes > 0 && p.wifiBytes == 0 ? usbColor : wifiColor
-            )
-            .animation(reduced || model.paused ? nil : .linear(duration: 0.14), value: p.fraction)
-        } else {
-          SegmentGrid(segments: p.segments, paused: model.paused)
-            .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.segments)
-        }
+        SegmentGrid(segments: p.segments, paused: model.paused)
+          .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.segments)
         HStack(spacing: 12) {
           if p.usbBytes > 0 {
             legend(usbColor, "USB", formatBytes(p.usbBytes))
@@ -607,5 +602,41 @@ struct TransferBar: View {
       Text(label).foregroundStyle(.secondary)
       Text(amount).foregroundStyle(.primary)
     }
+  }
+}
+
+private struct TransferCenter: View {
+  @ObservedObject var model: Browser
+  @State private var discard: Recovery?
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Transfers").font(.headline)
+        if model.copying { Text("Active · " + model.display.progress.name) }
+        if model.waiting.isEmpty && !model.copying {
+          Text("No pending transfers").foregroundStyle(.secondary)
+        }
+        ForEach(model.waiting) { job in
+          Divider()
+          Text(job.title).bold()
+          Text(job.pin == model.currentPin ? job.reason : "Reconnect the original phone")
+          HStack {
+            Button("Resume") { model.retry(job) }.disabled(model.currentPin != job.pin)
+            Button("Discard…") { discard = job }.disabled(job.upload && model.currentPin != job.pin)
+          }.disabled(model.busy)
+        }
+        if !model.completedTransfers.isEmpty { Text("Completed").font(.headline) }
+        ForEach(model.completedTransfers) { job in
+          Button(job.title) { NSWorkspace.shared.activateFileViewerSelecting(job.files.map(\.url)) }
+        }
+      }.padding().frame(maxWidth: .infinity, alignment: .leading)
+    }.frame(width: 340, height: 300)
+      .confirmationDialog(
+        "Discard saved progress and partial files?",
+        isPresented: Binding(
+          get: { discard != nil }, set: { if !$0 { discard = nil } }), presenting: discard
+      ) { job in
+        Button("Discard", role: .destructive) { model.discard(job) }
+      }
   }
 }

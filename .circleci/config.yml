@@ -44,6 +44,7 @@ jobs:
           name: Install native and workspace dependencies
           command: |
             brew install libmtp libusb openjdk@17
+            command -v rustc >/dev/null || brew install rust
             echo 'export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"' >> "$BASH_ENV"
             echo 'export PATH="$JAVA_HOME/bin:$PATH"' >> "$BASH_ENV"
             corepack enable pnpm

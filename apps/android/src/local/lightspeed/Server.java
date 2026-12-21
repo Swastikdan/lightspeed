@@ -507,6 +507,7 @@ public final class Server implements Closeable {
                 "sentBatch",
                 "list",
                 "read",
+                "blocks1",
                 "hash")
             .contains(a[0])) {
       throw new IOException("Read-only sharing is enabled on the phone.");
@@ -583,7 +584,7 @@ public final class Server implements Closeable {
                     + (listener.isTrusted(hashToken(a[1])) ? "trusted" : "once")));
         return;
       case "hello":
-        reply(out, utf(model + "\n" + marker + "\nbatch1\nfetch1"));
+        reply(out, utf(model + "\n" + marker + "\nbatch1\nfetch1\nblocks1"));
         return;
       case "fetch1":
         sendBatch(in, out, count, state);
@@ -650,6 +651,33 @@ public final class Server implements Closeable {
             remaining -= want;
           }
           reply(out, new byte[0]);
+          return;
+        }
+      case "blocks1":
+        {
+          if (count < 1024 * 1024 || !f.isFile()) throw new IOException("Invalid block request.");
+          state.closeIfMatches(f);
+          long size = f.length();
+          long modified = f.lastModified();
+          if (size / count >= 1000000) throw new IOException("Too many blocks.");
+          MessageDigest sha = MessageDigest.getInstance("SHA-256");
+          ByteArrayOutputStream result = new ByteArrayOutputStream();
+          try (DataInputStream file = new DataInputStream(new FileInputStream(f))) {
+            for (long offset = 0; offset < size; offset += count) {
+              int left = (int) Math.min(count, size - offset);
+              while (left > 0) {
+                if (closed) throw new IOException("Sharing stopped.");
+                int n = Math.min(left, state.buffer.length);
+                file.readFully(state.buffer, 0, n);
+                sha.update(state.buffer, 0, n);
+                left -= n;
+              }
+              result.write(sha.digest());
+            }
+            if (file.read() != -1 || f.lastModified() != modified)
+              throw new IOException("Source changed.");
+          }
+          reply(out, result.toByteArray());
           return;
         }
       case "hash":

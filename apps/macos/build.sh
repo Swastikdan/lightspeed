@@ -14,7 +14,8 @@ target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 compiled="$PWD/.native-build"
 if [ "${1:-}" != package ]; then
   mkdir -p "$compiled"
-  swiftc -O -target "$(uname -m)-apple-macos$target" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/*.swift -o "$compiled/Lightspeed"
+  bash core.sh "$compiled/libtransfer.a"
+  swiftc "$compiled/libtransfer.a" -O -target "$(uname -m)-apple-macos$target" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/*.swift -o "$compiled/Lightspeed"
   swiftc -O -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$compiled/LightspeedShare"
   if [ "${1:-}" = compile ]; then exit 0; fi
 fi

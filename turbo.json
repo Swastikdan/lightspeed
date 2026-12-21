@@ -52,6 +52,8 @@
     "@lightspeed/macos#compile": {
       "inputs": [
         "Sources/**",
+        "core.sh",
+        "$TURBO_ROOT$/apps/core/**",
         "ShareExtension/**",
         "build.sh"
       ],
@@ -131,6 +133,8 @@
     "@lightspeed/macos#lint": {
       "inputs": [
         "Sources/**",
+        "core.sh",
+        "$TURBO_ROOT$/apps/core/**",
         "ShareExtension/**",
         "Tests/**",
         "tools/**",
@@ -144,6 +148,8 @@
     "@lightspeed/macos#format:check": {
       "inputs": [
         "Sources/**",
+        "core.sh",
+        "$TURBO_ROOT$/apps/core/**",
         "ShareExtension/**",
         "Tests/**",
         "tools/**",

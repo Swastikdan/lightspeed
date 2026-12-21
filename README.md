@@ -20,6 +20,8 @@
 
 ---
 
+**Development preview** · [Windows x64 setup and resumable transfers on Mac and Windows](docs/resume.md)
+
 ## What Lightspeed does
 
 Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in two ultra-small native apps (**3.8 MB** `Lightspeed.app`, **67 KB** `Lightspeed.apk`) with zero bloat, zero trackers, and zero cloud servers:
