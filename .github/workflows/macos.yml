@@ -45,6 +45,7 @@ jobs:
         run: |
           brew list libmtp >/dev/null 2>&1 || brew install libmtp libusb
           command -v rustc >/dev/null || brew install rust
+          command -v go >/dev/null || brew install go
           python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || brew install python@3.12
 
       - uses: ./.github/actions/setup-build

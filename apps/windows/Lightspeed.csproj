@@ -3,13 +3,19 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="nearby.exe" CopyToOutputDirectory="PreserveNewest" />
+    <Using Remove="System.Drawing;System.Windows.Forms" />
     <Compile Remove="Tests/**" />
-    <Content Include="transfer.dll" Condition="Exists('transfer.dll')" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="transfer.dll" Condition="Exists('transfer.dll') and '$(IncludeNativePlanner)' != 'False'" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="BuildNearby" BeforeTargets="PrepareForBuild">
+    <Exec WorkingDirectory="../nearby" EnvironmentVariables="GOOS=windows;GOARCH=amd64;CGO_ENABLED=0" Command="go build -trimpath -ldflags=&quot;-s -w&quot; -o ../windows/nearby.exe ." />
+  </Target>
 </Project>

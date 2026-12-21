@@ -326,7 +326,7 @@ shareBrowser.onOpenWindow = { windowOpened = true }
 let queuedFile = root.appendingPathComponent(".empty")
 shareBrowser.shareFiles([queuedFile])
 precondition(windowOpened && shareBrowser.pendingShareURLs == [queuedFile])
-precondition(shareBrowser.message.contains("Waiting for your phone to connect"))
+precondition(shareBrowser.showDevicePicker)
 precondition(!Browser.requiresInteractiveApproval(trusted: true, savedMatches: true))
 precondition(Browser.requiresInteractiveApproval(trusted: false, savedMatches: true))
 precondition(Browser.requiresInteractiveApproval(trusted: true, savedMatches: false))

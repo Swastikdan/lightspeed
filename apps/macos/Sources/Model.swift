@@ -32,6 +32,7 @@ final class TransferDisplay: ObservableObject {
 }
 final class Browser: ObservableObject {
   let display = TransferDisplay()
+  let nearby = Nearby()
   @Published var showWiFi = false
   @Published var wirelessAddress: String?
   @Published var testResult: String?
@@ -199,23 +200,13 @@ final class Browser: ObservableObject {
           address: wirelessAddress, pin: currentPin, mode: connection, nickname: active?.nickname))
     }
     targets = Self.dedupeDevices(targets + savedDevices)
-    if targets.isEmpty {
-      pendingShareURLs = valid
-      let label = valid.count == 1 ? "item" : "items"
-      message = "Waiting for your phone to connect to send \(valid.count) \(label)…"
-      return
-    }
-    if targets.count == 1 {
-      confirmShare(to: targets[0], urls: valid)
-      return
-    }
     pendingShareURLs = valid
     availableTargets = targets
     showDevicePicker = true
   }
   private func flushPendingShareIfReady(connectedPin: String?, clearMismatch: Bool = false) {
     guard !pendingShareURLs.isEmpty, !showDevicePicker else { return }
-    guard pendingSharePin == nil || pendingSharePin == connectedPin else {
+    guard pendingSharePin != nil && pendingSharePin == connectedPin else {
       if clearMismatch {
         pendingShareURLs.removeAll()
         pendingSharePin = nil

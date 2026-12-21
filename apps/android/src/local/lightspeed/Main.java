@@ -455,7 +455,8 @@ public class Main extends Activity implements Server.Listener {
     mainView.setVisibility(View.GONE);
   }
 
-  ImageView accessRow(LinearLayout group, String title, String explanation, Runnable request, boolean[] lastRef) {
+  ImageView accessRow(
+      LinearLayout group, String title, String explanation, Runnable request, boolean[] lastRef) {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
@@ -549,7 +550,13 @@ public class Main extends Activity implements Server.Listener {
     hLp.topMargin = dp(20);
     heading.setLayoutParams(hLp);
 
-    TextView sub = text(topSpacer, "Only file access is required. You can change the rest later.", 14, SECONDARY, false);
+    TextView sub =
+        text(
+            topSpacer,
+            "Only file access is required. You can change the rest later.",
+            14,
+            SECONDARY,
+            false);
     sub.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, -2);
     sLp.topMargin = dp(6);
@@ -578,13 +585,9 @@ public class Main extends Activity implements Server.Listener {
             if (getSharedPreferences("Main", 0).getBoolean("askedNotifications", false)
                 && !shouldShowRequestPermissionRationale(
                     android.Manifest.permission.POST_NOTIFICATIONS)) {
-              openSettings(
-                  Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Settings.ACTION_SETTINGS);
+              openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Settings.ACTION_SETTINGS);
             } else {
-              getSharedPreferences("Main", 0)
-                  .edit()
-                  .putBoolean("askedNotifications", true)
-                  .apply();
+              getSharedPreferences("Main", 0).edit().putBoolean("askedNotifications", true).apply();
               requestPermissions(
                   new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 100);
             }
@@ -633,10 +636,7 @@ public class Main extends Activity implements Server.Listener {
     finishSetup.setTypeface(font(true));
     finishSetup.setTextColor(SURFACE);
     finishSetup.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf(INVERSE_RIPPLE),
-            rounded(INK, 14, 0, 0),
-            null));
+        new RippleDrawable(ColorStateList.valueOf(INVERSE_RIPPLE), rounded(INK, 14, 0, 0), null));
     attachPressFeedback(finishSetup);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
     lp.topMargin = dp(24);
@@ -751,6 +751,35 @@ public class Main extends Activity implements Server.Listener {
           if (sharing) stop();
           else start();
         });
+
+    nearbyStatus = text(hero, "Nearby · Start sharing to discover devices", 13, MUTED, false);
+    nearbyStatus.setPadding(0, dp(12), 0, dp(6));
+    nearbyBar =
+        new View(this) {
+          protected void onDraw(Canvas canvas) {
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            float width = getWidth() / 48f;
+            for (int i = 0; i < 48; i++) {
+              paint.setColor(i < nearbyFraction * 48 ? WIFI_BAR : BORDER);
+              canvas.drawRoundRect(
+                  i * width, 0, (i + 1) * width - dp(1), getHeight(), dp(2), dp(2), paint);
+            }
+          }
+        };
+    hero.addView(nearbyBar, new LinearLayout.LayoutParams(-1, dp(8)));
+    nearbyBar.setVisibility(View.GONE);
+    ghostButton(hero, "Send files", INK)
+        .setOnClickListener(
+            v -> {
+              Intent selection =
+                  new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                      .addCategory(Intent.CATEGORY_OPENABLE)
+                      .setType("*/*")
+                      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+              startActivityForResult(selection, 4837);
+            });
+    ghostButton(hero, "Nearby devices & transfers", INK)
+        .setOnClickListener(v -> chooseNearby(null));
 
     // 2-column Summary tonal tiles (inspired by Threads Post Insights screen)
     LinearLayout summaryRow = new LinearLayout(this);
@@ -1039,24 +1068,301 @@ public class Main extends Activity implements Server.Listener {
     if (ready && Environment.isExternalStorageManager()) handleShareIntent(intent);
   }
 
+  static volatile java.lang.Process nearby;
+  String syncRecipient;
+  static final Map<String, String> syncs = new LinkedHashMap<>();
+  static JSONArray peers = new JSONArray();
+  static final Map<String, String> jobs = new LinkedHashMap<>();
+  TextView nearbyStatus;
+  View nearbyBar;
+  double nearbyFraction;
+  Dialog nearbyDialog;
+  Runnable refreshPicker;
+
+  void startNearby() {
+    if (nearby != null) return;
+    ProcessBuilder pb =
+        new ProcessBuilder(
+            getApplicationInfo().nativeLibraryDir + "/libnearby.so",
+            new File(getFilesDir(), "nearby").getAbsolutePath(),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                .getAbsolutePath(),
+            Build.MODEL);
+    if (readOnly()) pb.environment().put("LIGHTSPEED_READ_ONLY", "1");
+    try {
+      java.lang.Process process = pb.start();
+      nearby = process;
+      nearbyStatus.setText("Nearby · Ready");
+      new Thread(
+              () -> {
+                try (BufferedReader reader =
+                    new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"))) {
+                  String line;
+                  while ((line = reader.readLine()) != null) {
+                    JSONObject ev = new JSONObject(line);
+                    mainHandler.post(
+                        () -> {
+                          if (nearby == process) nearbyEvent(ev);
+                        });
+                  }
+                } catch (Exception ignored) {
+                } finally {
+                  process.destroy();
+                  mainHandler.post(
+                      () -> {
+                        if (nearby != process) return;
+                        nearby = null;
+                        if (activeUI != null)
+                          activeUI.nearbyStatus.setText(
+                              "Nearby stopped. Restart sharing to reconnect.");
+                      });
+                }
+              })
+          .start();
+    } catch (IOException e) {
+      nearbyStatus.setText("Nearby unavailable on this device.");
+    }
+  }
+
+  static void nearbyCommand(String op, String id, JSONArray paths, String ip) {
+    java.lang.Process process = nearby;
+    if (process == null) {
+      if (activeUI != null) activeUI.notice("Start sharing first.");
+      return;
+    }
+    new Thread(
+            () -> {
+              try {
+                String line =
+                    new JSONObject()
+                        .put("Op", op)
+                        .put("ID", id)
+                        .put("Paths", paths)
+                        .put("IP", ip)
+                        .toString();
+                synchronized (process) {
+                  OutputStream out = process.getOutputStream();
+                  out.write((line + "\n").getBytes("UTF-8"));
+                  out.flush();
+                }
+              } catch (Exception e) {
+                mainHandler.post(
+                    () -> {
+                      if (activeUI != null) activeUI.notice("Nearby connection closed.");
+                    });
+              }
+            })
+        .start();
+  }
+
+  static void nearbyEvent(JSONObject ev) {
+    Main ui = activeUI;
+    String type = ev.optString("Type"), id = ev.optString("ID"), message = ev.optString("Text");
+    if (type.equals("sync")) syncs.put(id, message);
+    else if (type.equals("unsync")) syncs.remove(id);
+    else if (type.equals("peers")) {
+      peers = ev.optJSONArray("Peers");
+      if (peers == null) peers = new JSONArray();
+    } else if (type.equals("ask")) {
+      if (ui == null || !ui.resumed) {
+        nearbyCommand("deny", id, null, "");
+        return;
+      }
+      Dialog dialog =
+          ui.showSheet(
+              "Lightspeed Nearby",
+              message,
+              "Accept",
+              () -> nearbyCommand("accept", id, null, ""),
+              null,
+              null,
+              "Decline",
+              () -> nearbyCommand("deny", id, null, ""),
+              false);
+      dialog.setOnCancelListener(d -> nearbyCommand("deny", id, null, ""));
+      mainHandler.postDelayed(dialog::dismiss, 79000);
+      return;
+    } else {
+      if (type.equals("job")) jobs.put(id, message);
+      if (type.equals("complete")) {
+        jobs.remove(id);
+        if (sessionOwner != null && !message.equals("Removed from queue"))
+          sessionOwner.completed(message, !id.isEmpty(), ev.optLong("Total"));
+      }
+      if (ui == null) return;
+      boolean progress = type.equals("progress");
+      ui.nearbyBar.setVisibility(progress ? View.VISIBLE : View.GONE);
+      if (progress) {
+        ui.nearbyFraction = ev.optDouble("Done") / Math.max(1, ev.optDouble("Total"));
+        ui.nearbyBar.invalidate();
+        message += " · " + (int) (ui.nearbyFraction * 100) + "%";
+      }
+      ui.nearbyStatus.setText(message);
+      if (progress) return;
+    }
+    if (ui != null && ui.refreshPicker != null) ui.refreshPicker.run();
+  }
+
+  void chooseNearby(java.util.function.Consumer<String> send) {
+    if (!sharing) {
+      showSheet(
+          "Start sharing?",
+          "Nearby discovery and Android storage sharing will stay on until you stop sharing."
+              + " Previously trusted computers can reconnect.",
+          "Start sharing",
+          () -> {
+            start();
+            if (sharing) chooseNearby(send);
+          },
+          null,
+          null,
+          "Cancel",
+          null,
+          false);
+      return;
+    }
+    if (nearby == null) startNearby();
+    if (nearby == null) return;
+    ScrollView scroll = new ScrollView(this);
+    LinearLayout body = new LinearLayout(this);
+    body.setOrientation(LinearLayout.VERTICAL);
+    body.setPadding(dp(18), dp(10), dp(18), dp(12));
+    scroll.addView(body);
+    LinearLayout rows = new LinearLayout(this);
+    rows.setOrientation(LinearLayout.VERTICAL);
+    body.addView(rows);
+    EditText ip = new EditText(this);
+    ip.setHint("Device IP address");
+    ip.setSingleLine(true);
+    body.addView(ip);
+    ghostButton(body, "Find by IP", INK)
+        .setOnClickListener(v -> nearbyCommand("probe", "", null, ip.getText().toString().trim()));
+    Dialog dialog =
+        new AlertDialog.Builder(this)
+            .setTitle(send == null ? "Nearby devices" : "Send to device")
+            .setView(scroll)
+            .setNegativeButton("Close", null)
+            .create();
+    nearbyDialog = dialog;
+    refreshPicker =
+        () -> {
+          rows.removeAllViews();
+          if (peers.length() == 0)
+            text(rows, "Looking for devices on this Wi-Fi…", 14, MUTED, false);
+          for (int i = 0; i < peers.length(); i++) {
+            JSONObject p = peers.optJSONObject(i);
+            if (p == null) continue;
+            String id = p.optString("ID");
+            String title = p.optString("Name") + " · " + id.substring(0, 6);
+            text(
+                rows,
+                (p.optBoolean("Known") ? "Paired · " : "Nearby · ")
+                    + (p.optBoolean("Online") ? p.optString("IP") : "Offline"),
+                12,
+                MUTED,
+                false);
+            if (send != null)
+              ghostButton(rows, title, INK)
+                  .setOnClickListener(
+                      v -> {
+                        dialog.dismiss();
+                        send.accept(id);
+                      });
+            else {
+              text(rows, title, 15, INK, true);
+              if (p.optBoolean("Known"))
+                ghostButton(rows, "Sync folder to this device", INK)
+                    .setOnClickListener(
+                        v -> {
+                          syncRecipient = id;
+                          dialog.dismiss();
+                          startActivityForResult(
+                              new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4838);
+                        });
+              if (p.optBoolean("Known"))
+                ghostButton(rows, "Forget device", DANGER)
+                    .setOnClickListener(v -> nearbyCommand("forget", id, null, ""));
+            }
+          }
+          for (Map.Entry<String, String> entry : syncs.entrySet()) {
+            text(rows, entry.getValue(), 14, INK, true);
+            ghostButton(rows, "Stop sync", DANGER)
+                .setOnClickListener(v -> nearbyCommand("unsync", entry.getKey(), null, ""));
+          }
+          for (Map.Entry<String, String> entry : jobs.entrySet()) {
+            text(rows, entry.getValue(), 14, INK, true);
+            ghostButton(rows, "Retry", INK)
+                .setOnClickListener(v -> nearbyCommand("retry", entry.getKey(), null, ""));
+            ghostButton(rows, "Remove from queue", DANGER)
+                .setOnClickListener(v -> nearbyCommand("discard", entry.getKey(), null, ""));
+          }
+        };
+    dialog.setOnDismissListener(
+        d -> {
+          refreshPicker = null;
+          nearbyDialog = null;
+        });
+    refreshPicker.run();
+    dialog.show();
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode == 4838
+        && resultCode == RESULT_OK
+        && data != null
+        && data.getData() != null
+        && syncRecipient != null) {
+      Uri tree = data.getData();
+      if (!"com.android.externalstorage.documents".equals(tree.getAuthority())) {
+        notice("Select a folder in internal storage.");
+        return;
+      }
+      String doc = android.provider.DocumentsContract.getTreeDocumentId(tree);
+      if (!doc.startsWith("primary:") || doc.length() <= 8 || doc.contains("..")) {
+        notice("Select a folder in internal storage.");
+        return;
+      }
+      File folder = new File(Environment.getExternalStorageDirectory(), doc.substring(8));
+      String peer = syncRecipient;
+      showSheet(
+          "Sync this folder?",
+          folder.getAbsolutePath()
+              + " and future changes will be sent to the selected device while sharing is on.",
+          "Start one-way sync",
+          () -> nearbyCommand("sync", peer, new JSONArray().put(folder.getAbsolutePath()), ""),
+          null,
+          null,
+          "Cancel",
+          null,
+          false);
+      return;
+    }
+    if (requestCode != 4837 || resultCode != RESULT_OK || data == null || !ready) return;
+    ArrayList<Uri> selected = new ArrayList<>();
+    ClipData clip = data.getClipData();
+    if (clip != null) {
+      for (int i = 0; i < clip.getItemCount(); i++) {
+        Uri item = clip.getItemAt(i).getUri();
+        if (item != null) selected.add(item);
+      }
+    } else if (data.getData() != null) selected.add(data.getData());
+    if (!selected.isEmpty())
+      handleShareIntent(
+          new Intent(Intent.ACTION_SEND_MULTIPLE)
+              .putParcelableArrayListExtra(Intent.EXTRA_STREAM, selected));
+  }
+
   void handleShareIntent(Intent intent) {
     if (intent == null) return;
     String action = intent.getAction();
     if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
     intent.setAction(Intent.ACTION_MAIN);
-    showSheet(
-        "Share with Lightspeed?",
-        "Send these items to a connected computer or queue them for the next connection.",
-        "Share",
-        () -> acceptShare(intent, action),
-        null,
-        null,
-        "Cancel",
-        null,
-        false);
+    chooseNearby(id -> acceptShare(intent, action, id));
   }
 
-  void acceptShare(Intent intent, String action) {
+  void acceptShare(Intent intent, String action, String recipient) {
     ArrayList<Uri> uris = new ArrayList<>();
     if (Intent.ACTION_SEND.equals(action)) {
       Object single = intent.getParcelableExtra(Intent.EXTRA_STREAM);
@@ -1086,7 +1392,7 @@ public class Main extends Activity implements Server.Listener {
     importSheet =
         showSheet(
             "Importing shared files",
-            "Up to 8 GiB per share. Completed files stay in Downloads/Lightspeed.",
+            "Up to 8 GiB. Private copies are removed after delivery or removal from the queue.",
             null,
             null,
             null,
@@ -1095,14 +1401,12 @@ public class Main extends Activity implements Server.Listener {
             cancel::cancel,
             false);
     importSheet.setOnCancelListener(dialog -> cancel.cancel());
-    new Thread(() -> importFiles(uris, cancel)).start();
+    new Thread(() -> importFiles(uris, cancel, recipient)).start();
   }
 
-  void importFiles(List<Uri> uris, CancellationSignal cancel) {
-    File dir =
-        new File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "Lightspeed");
+  void importFiles(List<Uri> uris, CancellationSignal cancel, String recipient) {
+    JSONArray paths = new JSONArray();
+    File dir = new File(getFilesDir(), "nearby/imports/" + UUID.randomUUID());
     int queued = 0;
     long remaining = MAX_SHARE_BYTES;
     String failure = null;
@@ -1156,9 +1460,8 @@ public class Main extends Activity implements Server.Listener {
           cancel.throwIfCanceled();
           File target = uniqueFile(dir, name);
           Files.move(partial.toPath(), target.toPath());
-          changed(target);
-          Server.enqueueShare("Download/Lightspeed/" + target.getName());
-          completed(target.getName(), true, target.length());
+          paths.put(target.getAbsolutePath());
+
           queued++;
         } finally {
           partial.delete();
@@ -1171,22 +1474,30 @@ public class Main extends Activity implements Server.Listener {
     } finally {
       int count = queued;
       String reason = cancel.isCanceled() ? "Import cancelled." : failure;
+      if (reason != null || count == 0 || nearby == null) {
+        for (int i = 0; i < count; i++) new File(paths.optString(i)).delete();
+        dir.delete();
+      }
       mainHandler.post(
           () -> {
             if (shareImport != cancel) return;
             shareImport = null;
             importSheet.dismiss();
             importSheet = null;
-            if (isDestroyed() || isFinishing()) return;
-            String summary = count + (count == 1 ? " item" : " items") + " queued.";
-            if (reason != null) notice(reason + " " + summary);
-            else if (count == 0) notice("Couldn’t read the shared files.");
-            else
-              notice(
-                  summary
-                      + (server == null
-                          ? " Start sharing or connect USB."
-                          : " Sending to your computer."));
+            if (isDestroyed() || isFinishing()) {
+              if (reason == null && count > 0 && nearby != null)
+                nearbyCommand("send", recipient, paths, "");
+              return;
+            }
+            if (reason != null) {
+              notice(reason);
+              return;
+            }
+            if (count == 0) {
+              notice("Couldn’t read the shared files.");
+              return;
+            }
+            nearbyCommand("send", recipient, paths, "");
           });
     }
   }
@@ -1526,7 +1837,7 @@ public class Main extends Activity implements Server.Listener {
       if (ready
           && resumed
           && ip != null
-          && trustedHosts.length() > 0
+          && (trustedHosts.length() > 0 || new File(getFilesDir(), "nearby/identity.json").exists())
           && getSharedPreferences("Main", 0).getBoolean("resumeSharing", true)) start();
       return;
     }
@@ -1572,6 +1883,7 @@ public class Main extends Activity implements Server.Listener {
       return;
     }
     sharing = true;
+    startNearby();
     bindRetries = 0;
     sessionOwner = this;
     getSharedPreferences("Main", 0).edit().putBoolean("resumeSharing", true).apply();
@@ -1665,9 +1977,7 @@ public class Main extends Activity implements Server.Listener {
                             delay);
                         return;
                       }
-                      sharing = false;
-                      sessionOwner = null;
-                      ShareService.stop(ctx);
+                      endSharing(ctx);
                       Main ui = activeUI;
                       if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
                         ui.idle();
@@ -1865,6 +2175,15 @@ public class Main extends Activity implements Server.Listener {
 
   static void endSharing(Context ctx) {
     sharing = false;
+    if (nearby != null) nearby.destroy();
+    nearby = null;
+    peers = new JSONArray();
+    jobs.clear();
+    syncs.clear();
+    if (activeUI != null) {
+      activeUI.nearbyStatus.setText("Nearby stopped");
+      activeUI.nearbyBar.setVisibility(View.GONE);
+    }
     sessionOwner = null;
     closeListener(ctx, true);
     ShareService.stop(ctx);
@@ -1888,6 +2207,7 @@ public class Main extends Activity implements Server.Listener {
       shareImport = null;
       importSheet = null;
     }
+    if (nearbyDialog != null) nearbyDialog.dismiss();
     if (activeUI == this) activeUI = null;
     super.onDestroy();
   }

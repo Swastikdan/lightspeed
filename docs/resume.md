@@ -1,4 +1,6 @@
-# Recovering a transfer
+# Recovering an Android storage transfer
+
+For direct sharing between any two devices, see [Lightspeed Nearby](nearby.md). The storage browser uses a separate connection.
 
 Install the matching Android companion and enable sharing. On Mac, connect as usual. On Windows, enter the IP shown by the phone and choose **Connect**. Compare the four digits on the two screens before approving. Trust the computer if you want it to reconnect automatically.
 
@@ -20,8 +22,10 @@ Preparation hashes the source files and can add noticeable latency for large sel
 
 ## Development builds
 
-Mac builds need rustc with the host Darwin target, libmtp and libusb. The existing build and test scripts compile the shared planner as a static library. Supply the companion APK before packaging.
+All apps require Go 1.25 or later for Nearby. Android builds also require the NDK. Mac builds need rustc with the host Darwin target, libmtp and libusb. The existing build and test scripts compile the shared planner as a static library. Supply the companion APK before packaging.
 
-Windows uses .NET 10 WPF. Run `apps/windows/build.ps1` on a Windows x64 build host with MSVC and the Rust MSVC toolchain for a native planner build. A managed-only build is available with `dotnet publish apps/windows/Lightspeed.csproj -c Release -r win-x64 --self-contained true` from a clean checkout. Extract the complete publish directory before opening Lightspeed.exe.
+Windows uses .NET 10 WPF and Go 1.25 or newer. Run `pwsh -File apps/windows/build.ps1` from the repository root to produce a self-contained ZIP and SHA-256 file in `apps/windows/dist`. Pass `-NativePlanner` on Windows x64 with MSVC and Rust to include the native block planner. The default build uses the managed planner.
+
+The **Windows x64** GitHub Actions workflow runs on relevant PRs, main pushes, version tags and manual dispatch. It tests Nearby and publishes the ZIP and checksum as workflow artifacts. Extract the entire ZIP before launching Lightspeed.exe.
 
 For integration tests, package the Android server and Fixture classes into a JAR on the Android build host. Set LIGHTSPEED_FIXTURE_JAR to the absolute JAR path. Run `bash apps/macos/Tests/wireless.sh` and `bash apps/windows/Tests/run.sh` separately. Both start a temporary TLS fixture on loopback port 48371. The Windows protocol tests run on .NET without loading WPF or the Windows credential store.

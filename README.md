@@ -5,8 +5,8 @@
 <h1 align="center">Lightspeed</h1>
 
 <p align="center">
-  <strong>AirDrop-style wireless file sharing for Mac ↔ Android</strong> — tiny, private, and zero bloat.<br>
-  <strong>67 KB</strong> Android app · <strong>1.4 MB</strong> Mac download · No cloud · No Developer Options · Plug in USB anytime to go even faster.
+  <strong>AirDrop-style wireless file sharing for Mac, Windows and Android</strong><br>
+  No cloud · No account · Optional USB acceleration for Android storage transfers.
 </p>
 
 <p align="center">
@@ -20,20 +20,22 @@
 
 ---
 
-**Development preview** · [Windows x64 setup and resumable transfers on Mac and Windows](docs/resume.md)
+**Development preview** · [Nearby sharing across Mac, Windows and Android](docs/nearby.md) · [Windows x64 setup and resumable transfers on Mac and Windows](docs/resume.md)
 
 ## What Lightspeed does
 
-Lightspeed brings an **AirDrop-like wireless workflow** to Mac and Android in two ultra-small native apps (**3.8 MB** `Lightspeed.app`, **67 KB** `Lightspeed.apk`) with zero bloat, zero trackers, and zero cloud servers:
+**Nearby** lets you send files directly between devices on the same private network. Choose the recipient, compare the six-digit code on first contact, and accept the transfer on the receiving device. Interrupted transfers can resume when the two devices reconnect.
 
-- **Wireless-first, AirDrop-like sharing** — Keep background sharing on over your local Wi-Fi, **trust your Mac once** (no repeat prompts), and send files from anywhere:
-  - **MacBook notch drop tray** — Drag any file toward the top center and drop it straight to your phone.
-  - **Menu bar drop target** — Drop onto the Lightspeed icon with live transfer **%** right beside it.
-  - **Share menus on both devices** — Right-click → **Share → Lightspeed** on Mac, or **Send with Lightspeed** on Android to auto-pull directly into `~/Downloads/`.
+- **Mac** supports the notch and menu bar drop targets, Finder sharing and the Nearby picker.
+- **Windows** supports drag and drop, file and folder selection, and the Nearby picker.
+- **Android** supports the system share sheet and in-app file selection.
+
+The separate Android storage browser supports additional features.
+
 - **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
 - **File preview** — Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
-- **Native apps** — Built in Swift and plain Android views. No Electron, no accounts, no ads, no Java install needed.
-- **Self-updating without clutter** — Both apps download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
+- **Native apps** — Built with SwiftUI, WPF and Android views, with a shared Go helper. No Electron, no accounts, no ads, no Java install needed.
+- **Self-updating without clutter** — Mac and Android download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
 
 ## Screenshots
 
@@ -73,14 +75,15 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | **Private local transfer (no internet)** | **Yes** | Yes | Yes | Yes | No |
 | **End-to-end TLS + SHA-256 verification** | **Yes** | No | Varies | No | Server-side |
 | **Mac notch, menu bar & Share menu** | **Yes** | No | Partial | No | Partial |
-| **Android Share Sheet → auto-pull to Mac** | **Yes** | No | Manual | No | Sync delay |
+| **Android Share Sheet → selected device** | **Yes** | No | Manual | No | Sync delay |
 | **Trusted devices (approve once)** | **Yes** | N/A | Partial | ADB keys | Account |
-| **Android companion size** | **~67 KB** | — | 15–50 MB | — | 100+ MB |
+| **Android companion size** | **~10 MB universal APK** | — | 15–50 MB | — | 100+ MB |
 
 ## Connection modes
 
 | Mode | Setup | Behavior |
 | :--- | :--- | :--- |
+| **Nearby** | Choose a device and compare six digits on first contact | Direct, resumable transfers over the local network. The receiver approves each new selection. |
 | **USB only** | Plug in a data cable and select **File transfer** | Standard wired MTP transfer. No phone app required. |
 | **Wi-Fi only** | Install `Lightspeed.apk`, tap **Start sharing**, enter the address on Mac, and confirm the 4-digit code | Encrypted TLS 1.3/1.2 transfer over your local network. |
 | **USB + Wi-Fi** | Start sharing in the Android app on the same Wi-Fi, then plug in USB (**File transfer**) | Match the displayed code and approve both devices once. Trusted pairs reconnect automatically and split files ≥ 2 MiB across USB + parallel Wi-Fi streams, verified by SHA-256. |
@@ -132,10 +135,12 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 
 ## Security model
 
+[Nearby](docs/nearby.md) uses mutual TLS 1.3, device-specific queues and receiver approval. The Android storage browser has separate controls.
+
 - **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
 - **Trusted Macs** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. A USB receipt links the transports and requires the same approval as Wi-Fi.
 - **Read-only over Wi-Fi** lets a connected Mac browse and download shared storage. Changing the setting stops the sharing session. USB access is controlled separately by Android.
-- **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Cancelling discards the unfinished file and retains completed files.
+- **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Nearby stores outgoing copies privately until delivery or removal from the queue.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.
 - **Protected paths** block remote writes/creates/moves/deletes targeting `Lightspeed-Link-*`, `Lightspeed-USB-*`, `Android/data`, and `Android/obb`.
 

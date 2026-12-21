@@ -10,13 +10,12 @@ using Microsoft.Win32;
 
 namespace Lightspeed;
 
-sealed class Desktop : Window
+sealed partial class Desktop : Window
 {
-    [STAThread]
-    public static void Main() => new Application().Run(new Desktop());
+
 
     readonly TextBox address = new() { Width = 155, Padding = new Thickness(6) };
-    readonly TextBlock status = new() { Text = "Enter the IP shown on Android.", TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock status = new() { Text = "Send to a nearby device, or connect by IP to browse Android storage.", TextWrapping = TextWrapping.Wrap };
     readonly TextBlock location = new() { Text = "Android", FontSize = 17 };
     readonly ListBox entries = new() { SelectionMode = SelectionMode.Extended, FontSize = 15 };
     readonly Grid bar = new() { Height = 10, Margin = new Thickness(0, 10, 0, 10) };
@@ -54,6 +53,7 @@ sealed class Desktop : Window
             button.Click += async (_, _) => await Run(action);
             panel.Children.Add(button);
         }
+        ButtonFor(top,"Nearby", () => Pick());
         top.Children.Add(address);
         ButtonFor(top, "Connect", () => Connect(false));
         ButtonFor(top, "Pair new phone", () => Connect(true));
@@ -66,6 +66,7 @@ sealed class Desktop : Window
         Add(top, Dock.Top);
         location.Margin = new Thickness(0, 12, 0, 12);
         Add(location, Dock.Top);
+        Add(nearbyStatus, Dock.Bottom);
         Add(status, Dock.Bottom);
         Add(bar, Dock.Bottom);
         Add(actions, Dock.Bottom);
@@ -79,12 +80,12 @@ sealed class Desktop : Window
         ButtonFor(actions, "Send files", async () =>
         {
             var dialog = new OpenFileDialog { Multiselect = true };
-            if (dialog.ShowDialog() == true) await Send(dialog.FileNames);
+            if (dialog.ShowDialog() == true) await Pick(dialog.FileNames);
         });
         ButtonFor(actions, "Send folder", async () =>
         {
             var dialog = new OpenFolderDialog();
-            if (dialog.ShowDialog() == true) await Send([dialog.FolderName]);
+            if (dialog.ShowDialog() == true) await Pick([dialog.FolderName]);
         });
         ButtonFor(actions, "Receive", Receive);
         ButtonFor(actions, "Resume", Resume);
@@ -102,10 +103,12 @@ sealed class Desktop : Window
         AllowDrop = true;
         Drop += async (_, args) =>
         {
-            if (args.Data.GetData(DataFormats.FileDrop) is string[] files) await Run(() => Send(files));
+            if (args.Data.GetData(DataFormats.FileDrop) is string[] files) await Run(() => Pick(files));
         };
         Loaded += async (_, _) => await Run(async () =>
         {
+            SetupShell();
+            try { StartNearby(); } catch (System.ComponentModel.Win32Exception ex) { nearbyStatus.Text = ex.Message; }
             if (File.Exists(Job.Journal)) job = JsonSerializer.Deserialize<Job>(File.ReadAllText(Job.Journal));
             if (File.Exists(Settings))
             {
@@ -281,10 +284,7 @@ sealed class Desktop : Window
                 string speed = elapsed.Elapsed.TotalSeconds < 1 || rate == 0 ? "" :
                     $" · {rate / 1e6:F1} MB/s · {Math.Max(0, (total - done - bytes) / rate):N0}s left";
                 status.Text = $"{index + 1} of {job.Files.Count} · {item.Remote} · {fraction:P0}{speed}";
-                for (uint i = 0; i < 48; i++)
-                    ((Border)bar.Children[(int)i]).Background = Core.Segment(i, 48, fraction,
-                        (double)(usb + viaUsb) / Math.Max(1, done + bytes)) switch
-                    { 1 => Brushes.LightBlue, 2 => Brushes.RoyalBlue, 3 => Brushes.DeepSkyBlue, _ => Brushes.Gainsboro };
+                PaintProgress(fraction, (double)(usb + viaUsb) / Math.Max(1, done + bytes));
             }, async () => { while (paused) await Task.Delay(100, Token); }, Token);
             completed.Remove(item.Local);
             completed.Insert(0, item.Local);

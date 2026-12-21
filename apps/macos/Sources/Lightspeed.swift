@@ -94,6 +94,7 @@ struct Home: View {
   var delegate: MacAppDelegate
   @State var search = ""
   @State private var transfers = false
+  @State private var devices = false
   @Environment(\.accessibilityReduceMotion) var reduced
   @Environment(\.colorScheme) var scheme
   @Environment(\.openWindow) private var openWindow
@@ -110,6 +111,23 @@ struct Home: View {
         } label: {
           Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
         }.popover(isPresented: $transfers) { TransferCenter(model: model) }
+        Button {
+          devices.toggle()
+        } label: {
+          Image(systemName: "antenna.radiowaves.left.and.right")
+        }.help("Nearby devices and transfers").popover(isPresented: $devices) {
+          VStack(alignment: .leading, spacing: 12) {
+            Text("Nearby devices").font(.headline)
+            ScrollView { NearbyList(nearby: model.nearby) }.frame(height: 240)
+            Button("Send files or folders…") {
+              devices = false
+              let panel = NSOpenPanel()
+              panel.canChooseDirectories = true
+              panel.allowsMultipleSelection = true
+              if panel.runModal() == .OK { model.shareFiles(panel.urls) }
+            }
+          }.padding(18).frame(width: 400)
+        }
         Spacer()
         HStack(spacing: 7) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -175,6 +193,7 @@ struct Home: View {
           }.disabled(model.busy).help("Keep the edited Mac copy and close")
         }.buttonStyle(LightspeedButton()).padding(10).glassEffect(in: .rect(cornerRadius: 16))
       }
+      NearbyProgress(nearby: model.nearby)
       if model.copying {
         TransferBar(display: model.display, model: model).padding(8)
           .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -638,5 +657,26 @@ private struct TransferCenter: View {
       ) { job in
         Button("Discard", role: .destructive) { model.discard(job) }
       }
+  }
+}
+
+struct NearbyProgress: View {
+  @ObservedObject var nearby: Nearby
+  var body: some View {
+    if !nearby.status.isEmpty {
+      HStack {
+        Text(nearby.status).lineLimit(1).truncationMode(.middle)
+        Spacer()
+        if let fraction = nearby.fraction {
+          SegmentGrid(
+            segments: (0..<48).map { Double($0) < fraction * 48 ? SegmentState.wifi.rawValue : 0 },
+            paused: false
+          ).frame(width: 260)
+          Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+        } else {
+          Button("Dismiss") { nearby.status = "" }
+        }
+      }.padding(.horizontal, 18).padding(.vertical, 6)
+    }
   }
 }

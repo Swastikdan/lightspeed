@@ -28,6 +28,8 @@
         "src/**",
         "res/**",
         "AndroidManifest.xml",
+        "$TURBO_ROOT$/apps/nearby/**",
+        "nearby.sh",
         "build.sh"
       ],
       "outputs": [
@@ -35,6 +37,7 @@
       ],
       "passThroughEnv": [
         "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
         "JAVA_HOME"
       ]
     },
@@ -45,6 +48,7 @@
       "cache": false,
       "passThroughEnv": [
         "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
         "JAVA_HOME",
         "LIGHTSPEED_*"
       ]
@@ -54,6 +58,7 @@
         "Sources/**",
         "core.sh",
         "$TURBO_ROOT$/apps/core/**",
+        "$TURBO_ROOT$/apps/nearby/**",
         "ShareExtension/**",
         "build.sh"
       ],
@@ -116,6 +121,7 @@
       "outputs": [],
       "passThroughEnv": [
         "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
         "JAVA_HOME"
       ]
     },
@@ -135,6 +141,7 @@
         "Sources/**",
         "core.sh",
         "$TURBO_ROOT$/apps/core/**",
+        "$TURBO_ROOT$/apps/nearby/**",
         "ShareExtension/**",
         "Tests/**",
         "tools/**",
@@ -150,6 +157,7 @@
         "Sources/**",
         "core.sh",
         "$TURBO_ROOT$/apps/core/**",
+        "$TURBO_ROOT$/apps/nearby/**",
         "ShareExtension/**",
         "Tests/**",
         "tools/**",

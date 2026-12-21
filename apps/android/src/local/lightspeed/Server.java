@@ -51,13 +51,6 @@ public final class Server implements Closeable {
   static final int MAX_FAILED_ATTEMPTS = 3;
   static final long COOLDOWN_MS = 60_000L;
 
-  static final java.util.concurrent.ConcurrentLinkedQueue<String> pendingInbox =
-      new java.util.concurrent.ConcurrentLinkedQueue<>();
-
-  static void enqueueShare(String relativePath) {
-    if (relativePath != null && !relativePath.isEmpty()) pendingInbox.add(relativePath);
-  }
-
   final File root;
   final String model, marker;
   final SSLServerSocket server;
@@ -561,16 +554,9 @@ public final class Server implements Closeable {
       case "status":
         reply(out, new byte[0]);
         return;
-      case "inbox":
-        {
-          StringBuilder sb = new StringBuilder();
-          String next;
-          while ((next = pendingInbox.poll()) != null) {
-            sb.append(Base64.getEncoder().encodeToString(utf(next))).append("\n");
-          }
-          reply(out, utf(sb.toString()));
-          return;
-        }
+      case "inbox": // Older clients still poll. Nearby delivers only to the selected peer.
+        reply(out, new byte[0]);
+        return;
       case "resume":
       case "pair":
       case "pairUSB":

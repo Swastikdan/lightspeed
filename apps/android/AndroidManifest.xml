@@ -10,7 +10,7 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-<application android:icon="@mipmap/lightspeed" android:roundIcon="@mipmap/lightspeed" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="Lightspeed" android:theme="@style/Lightspeed">
+<application android:extractNativeLibs="true" android:icon="@mipmap/lightspeed" android:roundIcon="@mipmap/lightspeed" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="Lightspeed" android:theme="@style/Lightspeed">
 <activity android:name="local.lightspeed.Main" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
 <intent-filter>
   <action android:name="android.intent.action.MAIN"/>
