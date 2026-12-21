@@ -69,8 +69,7 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             BASE=$(gh release view --json tagName -q .tagName)
-          elif ! git diff --quiet "$BASE" HEAD -- .github/workflows/macos.yml ||
-               ! git merge-base --is-ancestor "$BASE" "${{ github.event.pull_request.head.sha }}"; then
+          elif ! git merge-base --is-ancestor "$BASE" "${{ github.event.pull_request.head.sha }}"; then
             echo "direct=true" >> "$GITHUB_OUTPUT"
           fi
           node createkit/targets.mjs "$BASE"
@@ -158,7 +157,9 @@ jobs:
           fi
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          (cd apps/nearby && go test -race ./...)
 
       - uses: ./.github/actions/setup-build
         with:
@@ -281,7 +282,7 @@ jobs:
 
   macos:
     needs: version
-    if: needs.version.outputs.macos == 'true' && (needs.version.outputs.direct == 'true' || vars.CIRCLECI_PIPELINE_DEFINITION_ID == '' || github.event.pull_request.head.repo.fork)
+    if: needs.version.outputs.macos == 'true' && (needs.version.outputs.direct == 'true' || vars.CIRCLECI_PROJECT_SLUG == '' || github.event.pull_request.head.repo.fork)
     uses: ./.github/workflows/macos.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -295,7 +296,7 @@ jobs:
   handoff:
     name: macOS App & Tests (GitHub or CircleCI)
     needs: version
-    if: needs.version.outputs.macos == 'true' && needs.version.outputs.direct != 'true' && vars.CIRCLECI_PIPELINE_DEFINITION_ID != '' && !github.event.pull_request.head.repo.fork
+    if: needs.version.outputs.macos == 'true' && needs.version.outputs.direct != 'true' && vars.CIRCLECI_PROJECT_SLUG != '' && !github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

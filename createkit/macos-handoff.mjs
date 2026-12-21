@@ -32,7 +32,7 @@ async function github(path, options = {}) {
 async function runGitHub() {
   const result = await github('workflows/macos.yml/dispatches', {
     method: 'POST',
-    body: JSON.stringify({ ref: 'main', inputs }),
+    body: JSON.stringify({ ref: env.RELEASE_BRANCH, inputs }),
   })
   const id = result?.workflow_run_id
   if (!Number.isSafeInteger(id)) throw new Error('Missing dispatched workflow ID')
@@ -47,7 +47,11 @@ async function runGitHub() {
     for (;;) {
       const run = await github(`runs/${id}`)
       if (run.status === 'completed') {
-        if (run.conclusion === 'cancelled' || run.conclusion === 'startup_failure') return false
+        if (run.conclusion === 'startup_failure') return false
+        if (run.conclusion === 'cancelled' && !started) {
+          const { jobs } = await github(`runs/${id}/jobs`)
+          if (!jobs.some((job) => job.runner_id)) return false
+        }
         if (run.conclusion !== 'success') throw new Error(`macOS job: ${run.conclusion}`)
         if (release) {
           await exec('gh', [
@@ -66,7 +70,7 @@ async function runGitHub() {
       }
       if (!started) {
         const { jobs } = await github(`runs/${id}/jobs`)
-        started = jobs.some((job) => job.runner_id || job.status === 'completed')
+        started = jobs.some((job) => job.runner_id)
         if (!started && Date.now() >= deadline) {
           await cancel()
           return false

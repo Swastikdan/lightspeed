@@ -14,7 +14,9 @@ target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 compiled="$PWD/.native-build"
 if [ "${1:-}" != package ]; then
   mkdir -p "$compiled"
-  swiftc -O -target "$(uname -m)-apple-macos$target" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/*.swift -o "$compiled/Lightspeed"
+  (cd ../nearby; go build -trimpath -ldflags="-s -w" -o "$compiled/nearby" .)
+  bash core.sh "$compiled/libtransfer.a"
+  swiftc "$compiled/libtransfer.a" -O -target "$(uname -m)-apple-macos$target" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/*.swift -o "$compiled/Lightspeed"
   swiftc -O -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$compiled/LightspeedShare"
   if [ "${1:-}" = compile ]; then exit 0; fi
 fi
@@ -34,7 +36,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>Lightspeed</string>
 <key>LSMinimumSystemVersion</key><string>$target</string>
 <key>NSBonjourServices</key><array><string>_lightspeed._tcp</string></array>
-<key>NSLocalNetworkUsageDescription</key><string>Connect to your paired Android phone for Wi-Fi file transfers.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Discover nearby devices and transfer files over your local network.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key>
 <array><dict>
@@ -52,7 +54,7 @@ cat > "$app/Info.plist" <<PLIST
 </dict></array>
 </dict></plist>
 PLIST
-cp "$compiled/Lightspeed" "$app/MacOS/"
+cp "$compiled/Lightspeed" "$compiled/nearby" "$app/MacOS/"
 for lib in libmtp.9 libusb-1.0.0; do
     file="$app/Frameworks/$lib.dylib"
     cp -f "$prefix/lib/$lib.dylib" "$file"
@@ -106,6 +108,7 @@ if [ "$sign_identity" != "-" ]; then
   sign_args+=(--options runtime --timestamp)
 fi
 
+codesign "${sign_args[@]}" "$app/MacOS/nearby"
 cp "$compiled/LightspeedShare" "$ext/MacOS/"
 codesign "${sign_args[@]}" --entitlements "$tmp/ext.entitlements" "$app/PlugIns/LightspeedShare.appex"
 

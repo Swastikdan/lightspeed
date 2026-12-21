@@ -89,6 +89,72 @@ func run() throws {
   }
   precondition(revokedResume == nil)
   try fm.removeItem(at: revoked)
+  _ = try trusted.connect(resume: true)
+  do {
+    let root = folderURL.deletingLastPathComponent()
+    let source = root.appendingPathComponent("original")
+    let bytes = Data(repeating: 0x37, count: 4 << 20)
+    try bytes.write(to: source)
+    let file = Recovery.File(
+      id: UUID(), url: source, remote: "restored", size: UInt64(bytes.count),
+      hash: digest(bytes).lowercased())
+    let job = Recovery(id: UUID(), pin: pin, upload: true, title: "Test", files: [file])
+    let part = root.appendingPathComponent(file.part)
+    var damaged = bytes
+    damaged[1 << 20] = 0
+    try damaged.write(to: part)
+    let gate = CopyControl()
+    var initial: UInt64?
+    gate.update = { if initial == nil { initial = $0.transferred } }
+    let decoded = try JSONDecoder().decode(Recovery.self, from: JSONEncoder().encode(job))
+    try decoded.resume(trusted, gate)
+    let published = root.appendingPathComponent("restored")
+    let actual = try Data(contentsOf: published)
+    precondition(initial == 3 << 20 && actual == bytes)
+    try decoded.resume(trusted, CopyControl())
+    try damaged.write(to: source)
+    do {
+      try decoded.resume(trusted, CopyControl()); fatalError("Changed source accepted")
+    } catch let failure as Failure {
+      precondition(failure.localizedDescription.contains("Source changed"))
+    }
+    let target = root.appendingPathComponent("downloaded")
+    let download = Recovery.File(
+      id: UUID(), url: target, remote: "restored", size: file.size, hash: file.hash)
+    try damaged.prefix(3 << 20).write(to: download.temp)
+    initial = nil
+    try Recovery(id: UUID(), pin: pin, upload: false, title: "Test", files: [download]).resume(
+      trusted, gate)
+    let received = try Data(contentsOf: target)
+    precondition(initial == 2 << 20 && received == bytes)
+    for url in [source, published, target] { try fm.removeItem(at: url) }
+    let files = [root.appendingPathComponent("one"), root.appendingPathComponent("two")]
+    for url in files { try bytes.write(to: url) }
+    try trusted.wire.call("mkdir", "nested")
+    let batch = CopyControl()
+    try Recovery.prepare(
+      files.map { ($0, "nested/" + $0.lastPathComponent, file.size) },
+      upload: true, title: "nested", link: trusted, gate: batch)
+    guard let queued = batch.recovery else { fatalError("No journal") }
+    defer { try? fm.removeItem(at: queued.path) }
+    let nested = root.appendingPathComponent("nested")
+    try bytes.write(to: nested.appendingPathComponent("one"))
+    try bytes.prefix(1 << 20).write(to: root.appendingPathComponent(queued.files[1].part))
+    guard let reloaded = Recovery.load().first(where: { $0.id == queued.id }) else {
+      fatalError("Missing journal")
+    }
+    var snapshot = CopyProgress()
+    batch.update = { snapshot = $0 }
+    try reloaded.resume(trusted, batch)
+    let second = try Data(contentsOf: nested.appendingPathComponent("two"))
+    precondition(second == bytes && snapshot.copied == 2 && snapshot.fraction == 1)
+    precondition(snapshot.segments.allSatisfy { $0 == SegmentState.wifi.rawValue })
+    for url in files + [nested] { try fm.removeItem(at: url) }
+    print("PASS persistent folder queue, skip verified files, segmented progress")
+    print(
+      "PASS restored upload and download, damaged and missing blocks, lost acknowledgement and changed source"
+    )
+  }
   print("PASS revocation blocks existing and new connections")
   trusted.close()
   precondition(!fm.fileExists(atPath: fileURL.path))

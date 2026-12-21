@@ -93,7 +93,7 @@ final class Chunks {
   var failure: Error?
   var started = ProcessInfo.processInfo.systemUptime
   func chunkSize(for size: UInt64) -> UInt64 {
-    min(8 * 1024 * 1024, max(1024 * 1024, size / 4))
+    ls_block_size(size)
   }
   private func mark(_ range: Range<UInt64>, total: UInt64, state: SegmentState) {
     guard total > 0 else { return }
@@ -108,14 +108,18 @@ final class Chunks {
       segments[i] = state.rawValue
     }
   }
+  var reuse = [UInt8]()
   func claim(_ size: UInt64) -> Range<UInt64>? {
     lock.withLock {
       let range: Range<UInt64>
       if let retry = retries.popLast() {
         range = retry
       } else {
-        guard next < size else { return nil }
         let step = chunkSize(for: size)
+        while next < size, !reuse.isEmpty, reuse[Int(next / step)] == 1 {
+          next = min(size, next + step)
+        }
+        guard next < size else { return nil }
         let start = next
         next = min(next + step, size)
         range = start..<next
@@ -132,7 +136,15 @@ final class Chunks {
     let step = max(1, chunkSize(for: item.size))
     chunksTotal = item.size == 0 ? 0 : Int((item.size + step - 1) / step)
     segments = [UInt8](repeating: SegmentState.empty.rawValue, count: CopyProgress.segmentCount)
-    control?.publish(item, 0, 0, segments: segments, force: true)
+    for (i, valid) in reuse.enumerated() where valid == 1 {
+      let offset = UInt64(i) * step
+      let end = min(offset + step, item.size)
+      mark(offset..<end, total: item.size, state: .wifi)
+      completed += end - offset
+      chunksDone += 1
+    }
+    wifiBytes = completed
+    control?.publish(item, completed, 0, wifiBytes: wifiBytes, segments: segments, force: true)
     while completed < item.size {
       try control?.checkpoint()
       let active = pool.filter { !dead.contains($0) }
@@ -191,9 +203,12 @@ final class Chunks {
 extension Wireless {
   func copy(
     _ item: Entry, _ fd: Int32, _ remote: String, _ object: UInt32?, _ upload: Bool,
-    _ control: CopyControl?
+    _ control: CopyControl?, record: Recovery.File? = nil, partial: UInt64? = nil
   ) throws {
     let work = Chunks()
+    if let record, let partial {
+      work.reuse = try reusable(record, fd, remote, upload, partial, control)
+    }
     let count = object == nil ? 1 : 2
     let phase = upload ? "send" : "receive"
     // Scale parallel Wi-Fi TLS streams to keep high-bandwidth 5 GHz links saturated.
@@ -317,7 +332,7 @@ extension Wireless {
       }
     }
     try control?.checkpoint()
-    guard other == local else {
+    guard other == local, record == nil || record?.hash == local else {
       throw Failure("Checksum mismatch. The new file was not published.")
     }
     lastUSB = work.usbBytes

@@ -17,6 +17,7 @@ if [ "${1:-}" = fdroid ]; then
   sources=(src/local/lightspeed/{Main,Server,ShareService}.java fdroid/AppUpdates.java)
 fi
 if [ "${1:-}" != package ]; then
+  bash nearby.sh
   rm -rf "$compiled/classes"
   mkdir -p "$compiled/classes" "$tmp/gen"
   aapt2 compile --dir res -o "$compiled/res.zip"
@@ -34,6 +35,7 @@ vname="${LIGHTSPEED_VERSION:-$(tr -d '[:space:]' < ../../VERSION)}"
 vcode="${LIGHTSPEED_BUILD:-2}"
 aapt2 link "$compiled/res.zip" -I "$jar" --manifest "$manifest" --replace-version --version-name "$vname" --version-code "$vcode" -o "$tmp/app.apk"
 cp "$compiled/classes.dex" "$tmp/"
+(cd .native-build; zip -qr "$tmp/app.apk" lib)
 (cd "$tmp"; zip -q app.apk classes.dex)
 zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
 if [ "${1:-}" = fdroid ]; then

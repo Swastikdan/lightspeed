@@ -3,6 +3,35 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 
+export function selectDefinition(items, project, repository, repositoryId) {
+  const repo = repository.toLowerCase()
+  const projectRepo = project.vcs_info?.vcs_url
+    ?.replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase()
+  const projectMatches =
+    projectRepo === repo ||
+    (!projectRepo && `${project.organization_name}/${project.name}`.toLowerCase() === repo)
+  function matches(source, fallback) {
+    const identity = source?.repo
+    if (identity?.external_id && repositoryId) return String(identity.external_id) === repositoryId
+    if (identity?.full_name) return identity.full_name.toLowerCase() === repo
+    return !identity?.external_id && fallback
+  }
+  const candidates = items.filter(({ id, config_source: config, checkout_source: checkout }) => {
+    const file = config?.file_path?.replace(/^(?:\.\/|\/)/, '')
+    if (!id || (file && file !== '.circleci/config.yml')) return false
+    if (!file && items.length !== 1) return false
+    return matches(config, projectMatches) && matches(checkout, projectMatches || !checkout)
+  })
+  if (candidates.length !== 1) {
+    throw new Error(
+      `CircleCI found ${candidates.length} matching pipelines among ${items.length} definitions for ${repository} (.circleci/config.yml). Set CIRCLECI_PIPELINE_DEFINITION_ID to select the Lightspeed pipeline.`,
+    )
+  }
+  return candidates[0].id
+}
+
 export async function runCircle(release) {
   const {
     CIRCLECI_TOKEN,
@@ -15,7 +44,7 @@ export async function runCircle(release) {
     APK_ARTIFACT,
     APK_DIGEST,
   } = process.env
-  if (!CIRCLECI_TOKEN || !CIRCLECI_PROJECT_SLUG || !CIRCLECI_PIPELINE_DEFINITION_ID) {
+  if (!CIRCLECI_TOKEN || !CIRCLECI_PROJECT_SLUG) {
     throw new Error('Missing CircleCI configuration')
   }
   const project = `/project/${CIRCLECI_PROJECT_SLUG.split('/').map(encodeURIComponent).join('/')}`
@@ -34,8 +63,33 @@ export async function runCircle(release) {
     return response.json()
   }
 
+  async function definitionId() {
+    if (CIRCLECI_PIPELINE_DEFINITION_ID) return CIRCLECI_PIPELINE_DEFINITION_ID
+    const metadata = await circle(project)
+    const path = `/projects/${encodeURIComponent(metadata.id)}/pipeline-definitions`
+    const { items } = await circle(path)
+    const definitions = await Promise.all(
+      items.map(async (item) => {
+        if (
+          !item.id ||
+          (item.config_source?.file_path && item.config_source.repo && item.checkout_source?.repo)
+        )
+          return item
+        // A summary may omit the source repositories. Resolve it before selecting.
+        const detail = await circle(`${path}/${encodeURIComponent(item.id)}`, undefined, true)
+        return detail ?? item
+      }),
+    )
+    return selectDefinition(
+      definitions,
+      metadata,
+      process.env.GITHUB_REPOSITORY,
+      process.env.GITHUB_REPOSITORY_ID,
+    )
+  }
+
   const { id } = await circle(`${project}/pipeline/run`, {
-    definition_id: CIRCLECI_PIPELINE_DEFINITION_ID,
+    definition_id: await definitionId(),
     config: { branch: RELEASE_BRANCH },
     checkout: { branch: RELEASE_BRANCH },
     parameters: {

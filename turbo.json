@@ -28,6 +28,8 @@
         "src/**",
         "res/**",
         "AndroidManifest.xml",
+        "$TURBO_ROOT$/apps/nearby/**",
+        "nearby.sh",
         "build.sh"
       ],
       "outputs": [
@@ -35,6 +37,7 @@
       ],
       "passThroughEnv": [
         "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
         "JAVA_HOME"
       ]
     },
@@ -45,6 +48,7 @@
       "cache": false,
       "passThroughEnv": [
         "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
         "JAVA_HOME",
         "LIGHTSPEED_*"
       ]
@@ -52,6 +56,9 @@
     "@lightspeed/macos#compile": {
       "inputs": [
         "Sources/**",
+        "core.sh",
+        "$TURBO_ROOT$/apps/core/**",
+        "$TURBO_ROOT$/apps/nearby/**",
         "ShareExtension/**",
         "build.sh"
       ],
@@ -114,6 +121,7 @@
       "outputs": [],
       "passThroughEnv": [
         "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
         "JAVA_HOME"
       ]
     },
@@ -131,6 +139,9 @@
     "@lightspeed/macos#lint": {
       "inputs": [
         "Sources/**",
+        "core.sh",
+        "$TURBO_ROOT$/apps/core/**",
+        "$TURBO_ROOT$/apps/nearby/**",
         "ShareExtension/**",
         "Tests/**",
         "tools/**",
@@ -144,6 +155,9 @@
     "@lightspeed/macos#format:check": {
       "inputs": [
         "Sources/**",
+        "core.sh",
+        "$TURBO_ROOT$/apps/core/**",
+        "$TURBO_ROOT$/apps/nearby/**",
         "ShareExtension/**",
         "Tests/**",
         "tools/**",

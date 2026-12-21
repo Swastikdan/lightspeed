@@ -91,6 +91,13 @@ func upload(
       ids.append(try device.mkdir(folder.name, ids[folder.parent]))
       batch?.folders += 1
     }
+    if let link = (device as? Phone)?.wifi, let batch, let file = files.first,
+      let url = file.item.url
+    {
+      try Recovery.prepare(
+        [(url, try link.child(ids[file.folder], file.item.name), file.item.size)],
+        upload: true, title: title, link: link, gate: batch)
+    }
     let progress =
       files.count > 1 ? batch.map { SelectionProgress(files, title, $0, workers: 1) } : nil
     let phone = device as? Phone
@@ -200,13 +207,15 @@ struct DownloadFile: PlannedFile {
   let item: Entry
   let target: URL
 
-  func stage(_ receive: (URL) throws -> Void) throws -> URL {
-    let temp = target.deletingLastPathComponent().appendingPathComponent(".\(UUID()).partial")
+  func stage(_ journal: Recovery? = nil, _ receive: (URL) throws -> Void) throws -> URL {
+    let temp =
+      journal?.files.first { $0.url == target }?.temp
+      ?? target.deletingLastPathComponent().appendingPathComponent(".\(UUID()).partial")
     do {
       try receive(temp)
       return temp
     } catch {
-      try? fm.removeItem(at: temp)
+      if journal == nil { try? fm.removeItem(at: temp) }
       throw error
     }
   }
@@ -293,6 +302,11 @@ func downloadFiles(_ selected: [DownloadFile], on device: Storage, batch: CopyCo
   guard !files.isEmpty else { return }
   let title = selected.count == 1 ? selected[0].item.name : "\(selected.count) items"
   let phone = device as? Phone
+  if let batch, let link = phone?.wifi, link.alive {
+    try Recovery.prepare(
+      try files.map { ($0.target, try link.path($0.item.id), $0.item.size) },
+      upload: false, title: title, link: link, gate: batch)
+  }
   if let batch, files.count > 1, let link = phone?.wifi, link.alive {
     try link.receiveFiles(files, title, batch)
     return
@@ -316,7 +330,7 @@ func downloadFiles(_ selected: [DownloadFile], on device: Storage, batch: CopyCo
       let index = i % 2
       phone?.control = gates[index]
       try autoreleasepool {
-        let temp = try file.stage { try device.receive(file.item, $0) }
+        let temp = try file.stage(batch.journal) { try device.receive(file.item, $0) }
         do { try finishPrevious() } catch {
           try? fm.removeItem(at: temp)
           throw error
@@ -330,7 +344,7 @@ func downloadFiles(_ selected: [DownloadFile], on device: Storage, batch: CopyCo
   for file in files {
     try batch?.checkpoint()
     try autoreleasepool {
-      let temp = try file.stage { try device.receive(file.item, $0) }
+      let temp = try file.stage(batch?.journal) { try device.receive(file.item, $0) }
       try file.publish(temp)
       phone?.wifi?.reportSent(file.item)
       batch?.copied += 1
