@@ -157,9 +157,9 @@ jobs:
           fi
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
           (cd apps/nearby && go test -race ./...)
+          bash apps/android/tests/nearby.sh
 
       - uses: ./.github/actions/setup-build
         with:
@@ -204,12 +204,13 @@ jobs:
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
           pnpm run build:android
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs apps/android/dist/Lightspeed.apk | tee "$RUNNER_TEMP/signer.txt"
+          apk=apps/android/dist/Lightspeed.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             grep -Fx 'Signer #1 certificate SHA-256 digest: 50b3657930e4a16902d70270c943b68b2b24ddc96e1544da05d652867eea5a12' "$RUNNER_TEMP/signer.txt"
           fi
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apps/android/dist/Lightspeed.apk | head -n 3
-          ls -lh apps/android/dist/Lightspeed.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" | grep '^package:'
+          ls -lh "$apk"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -218,25 +219,6 @@ jobs:
           path: apps/android/dist/Lightspeed.apk
           if-no-files-found: error
           retention-days: 14
-
-  companion:
-    name: Restore published companion for macOS
-    needs: version
-    if: needs.version.outputs.macos == 'true' && (github.event_name == 'pull_request' || needs.version.outputs.android != 'true')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Verify the latest published APK against its release digest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          asset=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --slurp |
-            jq -ce '[.[][] | select(.draft == false and .prerelease == false) | .assets[] | select(.name == "Lightspeed.apk")][0]')
-          gh api -H 'Accept: application/octet-stream' "$(jq -r .url <<< "$asset")" > Lightspeed.apk
-          jq -er '.digest | select(startswith("sha256:")) | ltrimstr("sha256:") + "  Lightspeed.apk"' <<< "$asset" | sha256sum -c -
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: lightspeed-android
-          path: Lightspeed.apk
 
   scripts:
     needs: version
@@ -254,7 +236,6 @@ jobs:
       - name: Validate CI scripts and macOS fallback routing
         run: |
           (cd createkit && ../apps/web/node_modules/.bin/biome ci .)
-          bash -n createkit/companion.sh
           bash -n createkit/publish-itch.sh
           node --test createkit/*.test.mjs
 
@@ -287,7 +268,6 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       build_number: ${{ needs.version.outputs.build_number }}
-      source_run: ${{ github.run_id }}
       sha: ${{ github.sha }}
       package: ${{ inputs.version != '' }}
     secrets:
@@ -316,20 +296,11 @@ jobs:
           RELEASE_BRANCH: ${{ github.head_ref || github.ref_name }}
           LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
           LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
-          SOURCE_RUN: ${{ github.run_id }}
         run: node createkit/macos-handoff.mjs
-      - name: Restore the original signed APK
-        if: inputs.version != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lightspeed-android
-          path: dist
-      - name: Verify the embedded APK and record checksums
+      - name: Record Mac checksum
         if: inputs.version != ''
         working-directory: dist
-        run: |
-          unzip -p Lightspeed-macOS.zip Lightspeed.app/Contents/Resources/Lightspeed.apk | cmp - Lightspeed.apk
-          sha256sum Lightspeed-macOS.zip Lightspeed.apk > SHA256SUMS.txt
+        run: sha256sum Lightspeed-macOS.zip > SHA256SUMS.txt
       - name: Upload packaged build artifacts
         if: inputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

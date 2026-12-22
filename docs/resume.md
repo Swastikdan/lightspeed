@@ -22,7 +22,7 @@ Preparation hashes the source files and can add noticeable latency for large sel
 
 ## Development builds
 
-All apps require Go 1.25 or later for Nearby. Android builds also require the NDK. Mac builds need rustc with the host Darwin target, libmtp and libusb. The existing build and test scripts compile the shared planner as a static library. Supply the companion APK before packaging.
+Android 12+ uses platform TLS APIs. Mac builds need rustc with the host Darwin target, libmtp and libusb. Mac and Android interoperability tests use Go 1.25 or newer.
 
 Windows uses .NET 10 WPF and Go 1.25 or newer. Run `pwsh -File apps/windows/build.ps1` from the repository root to produce a self-contained ZIP and SHA-256 file in `apps/windows/dist`. Pass `-NativePlanner` on Windows x64 with MSVC and Rust to include the native block planner. The default build uses the managed planner.
 

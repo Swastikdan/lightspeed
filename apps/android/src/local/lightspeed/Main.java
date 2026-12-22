@@ -760,7 +760,7 @@ public class Main extends Activity implements Server.Listener {
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             float width = getWidth() / 48f;
             for (int i = 0; i < 48; i++) {
-              paint.setColor(i < nearbyFraction * 48 ? WIFI_BAR : BORDER);
+              paint.setColor(i < nearbyFraction * 48 ? LIVE : BORDER);
               canvas.drawRoundRect(
                   i * width, 0, (i + 1) * width - dp(1), getHeight(), dp(2), dp(2), paint);
             }
@@ -1068,91 +1068,55 @@ public class Main extends Activity implements Server.Listener {
     if (ready && Environment.isExternalStorageManager()) handleShareIntent(intent);
   }
 
-  static volatile java.lang.Process nearby;
+  static volatile Nearby nativeNearby;
+
+  static boolean nearbyRunning() {
+    return nativeNearby != null;
+  }
+
   String syncRecipient;
   static final Map<String, String> syncs = new LinkedHashMap<>();
   static JSONArray peers = new JSONArray();
   static final Map<String, String> jobs = new LinkedHashMap<>();
-  TextView nearbyStatus;
+  TextView nearbyStatus, pickerStatus;
   View nearbyBar;
   double nearbyFraction;
   Dialog nearbyDialog;
   Runnable refreshPicker;
 
   void startNearby() {
-    if (nearby != null) return;
-    ProcessBuilder pb =
-        new ProcessBuilder(
-            getApplicationInfo().nativeLibraryDir + "/libnearby.so",
-            new File(getFilesDir(), "nearby").getAbsolutePath(),
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                .getAbsolutePath(),
-            Build.MODEL);
-    if (readOnly()) pb.environment().put("LIGHTSPEED_READ_ONLY", "1");
-    try {
-      java.lang.Process process = pb.start();
-      nearby = process;
-      nearbyStatus.setText("Nearby · Ready");
-      new Thread(
-              () -> {
-                try (BufferedReader reader =
-                    new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"))) {
-                  String line;
-                  while ((line = reader.readLine()) != null) {
-                    JSONObject ev = new JSONObject(line);
-                    mainHandler.post(
-                        () -> {
-                          if (nearby == process) nearbyEvent(ev);
-                        });
-                  }
-                } catch (Exception ignored) {
-                } finally {
-                  process.destroy();
-                  mainHandler.post(
-                      () -> {
-                        if (nearby != process) return;
-                        nearby = null;
-                        if (activeUI != null)
-                          activeUI.nearbyStatus.setText(
-                              "Nearby stopped. Restart sharing to reconnect.");
-                      });
-                }
-              })
-          .start();
-    } catch (IOException e) {
-      nearbyStatus.setText("Nearby unavailable on this device.");
-    }
+    if (nearbyRunning()) return;
+    Nearby[] owner = new Nearby[1];
+    owner[0] =
+        new Nearby(
+            new File(getFilesDir(), "nearby"),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            Build.MODEL,
+            readOnly(),
+            socket ->
+                android.net.ssl.SSLSockets.exportKeyingMaterial(socket, NearbyTLS.LABEL, null, 4),
+            event ->
+                mainHandler.post(
+                    () -> {
+                      if (nativeNearby == owner[0]) nearbyEvent(event);
+                    }),
+            () ->
+                mainHandler.post(
+                    () -> {
+                      if (nativeNearby != owner[0]) return;
+                      nativeNearby = null;
+                      if (activeUI != null)
+                        activeUI.nearbyStatus.setText(
+                            "Nearby stopped. Restart sharing to reconnect.");
+                    }));
+    nativeNearby = owner[0];
+    nativeNearby.start();
   }
 
   static void nearbyCommand(String op, String id, JSONArray paths, String ip) {
-    java.lang.Process process = nearby;
-    if (process == null) {
-      if (activeUI != null) activeUI.notice("Start sharing first.");
-      return;
-    }
-    new Thread(
-            () -> {
-              try {
-                String line =
-                    new JSONObject()
-                        .put("Op", op)
-                        .put("ID", id)
-                        .put("Paths", paths)
-                        .put("IP", ip)
-                        .toString();
-                synchronized (process) {
-                  OutputStream out = process.getOutputStream();
-                  out.write((line + "\n").getBytes("UTF-8"));
-                  out.flush();
-                }
-              } catch (Exception e) {
-                mainHandler.post(
-                    () -> {
-                      if (activeUI != null) activeUI.notice("Nearby connection closed.");
-                    });
-              }
-            })
-        .start();
+    Nearby engine = nativeNearby;
+    if (engine != null) engine.command(op, id, paths, ip);
+    else if (activeUI != null) activeUI.notice("Start sharing first.");
   }
 
   static void nearbyEvent(JSONObject ev) {
@@ -1161,8 +1125,11 @@ public class Main extends Activity implements Server.Listener {
     if (type.equals("sync")) syncs.put(id, message);
     else if (type.equals("unsync")) syncs.remove(id);
     else if (type.equals("peers")) {
-      peers = ev.optJSONArray("Peers");
-      if (peers == null) peers = new JSONArray();
+      JSONArray next = ev.optJSONArray("Peers");
+      if (next == null) next = new JSONArray();
+      // Keep focus and scroll position when a discovery heartbeat changes nothing.
+      if (next.toString().equals(peers.toString())) return;
+      peers = next;
     } else if (type.equals("ask")) {
       if (ui == null || !ui.resumed) {
         nearbyCommand("deny", id, null, "");
@@ -1198,6 +1165,7 @@ public class Main extends Activity implements Server.Listener {
         message += " · " + (int) (ui.nearbyFraction * 100) + "%";
       }
       ui.nearbyStatus.setText(message);
+      if (ui.pickerStatus != null) ui.pickerStatus.setText(message);
       if (progress) return;
     }
     if (ui != null && ui.refreshPicker != null) ui.refreshPicker.run();
@@ -1221,22 +1189,56 @@ public class Main extends Activity implements Server.Listener {
           false);
       return;
     }
-    if (nearby == null) startNearby();
-    if (nearby == null) return;
+    if (!nearbyRunning()) startNearby();
+    if (!nearbyRunning()) return;
     ScrollView scroll = new ScrollView(this);
     LinearLayout body = new LinearLayout(this);
     body.setOrientation(LinearLayout.VERTICAL);
     body.setPadding(dp(18), dp(10), dp(18), dp(12));
     scroll.addView(body);
+    pickerStatus = text(body, nearbyStatus.getText().toString(), 14, SECONDARY, false);
     LinearLayout rows = new LinearLayout(this);
     rows.setOrientation(LinearLayout.VERTICAL);
     body.addView(rows);
+    hairline(body, 16, 12);
+    text(body, "Find a device manually", 15, INK, true);
     EditText ip = new EditText(this);
     ip.setHint("Device IP address");
     ip.setSingleLine(true);
+    ip.setTextColor(INK);
+    ip.setHintTextColor(SECONDARY);
+    ip.setMinHeight(dp(48));
+    ip.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    ip.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
     body.addView(ip);
-    ghostButton(body, "Find by IP", INK)
-        .setOnClickListener(v -> nearbyCommand("probe", "", null, ip.getText().toString().trim()));
+    Button find = ghostButton(body, "Find by IP", INK);
+    find.setOnClickListener(
+        v -> {
+          String address = ip.getText().toString().trim();
+          if (!android.util.Patterns.IP_ADDRESS.matcher(address).matches()) {
+            ip.setError("Enter an IPv4 address, like 192.168.1.8");
+            ip.requestFocus();
+            return;
+          }
+          TextView feedback = pickerStatus;
+          String looking = "Looking for " + address + "…";
+          feedback.setText(looking);
+          feedback.postDelayed(
+              () -> {
+                if (feedback == pickerStatus && looking.contentEquals(feedback.getText()))
+                  feedback.setText(nearbyStatus.getText());
+              },
+              4000);
+          nearbyCommand("probe", "", null, address);
+          scroll.smoothScrollTo(0, 0);
+        });
+    ip.setOnEditorActionListener(
+        (v, action, event) -> {
+          if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+          return find.performClick();
+        });
     Dialog dialog =
         new AlertDialog.Builder(this)
             .setTitle(send == null ? "Nearby devices" : "Send to device")
@@ -1248,30 +1250,36 @@ public class Main extends Activity implements Server.Listener {
         () -> {
           rows.removeAllViews();
           if (peers.length() == 0)
-            text(rows, "Looking for devices on this Wi-Fi…", 14, MUTED, false);
+            text(
+                rows,
+                "Open Lightspeed on the other device and connect to the same network.",
+                14,
+                SECONDARY,
+                false);
           for (int i = 0; i < peers.length(); i++) {
             JSONObject p = peers.optJSONObject(i);
             if (p == null) continue;
             String id = p.optString("ID");
             String title = p.optString("Name") + " · " + id.substring(0, 6);
+            LinearLayout device = card(rows, 10);
+            text(device, title, 15, INK, true);
             text(
-                rows,
+                device,
                 (p.optBoolean("Known") ? "Paired · " : "Nearby · ")
                     + (p.optBoolean("Online") ? p.optString("IP") : "Offline"),
                 12,
-                MUTED,
+                SECONDARY,
                 false);
             if (send != null)
-              ghostButton(rows, title, INK)
+              ghostButton(device, p.optBoolean("Online") ? "Send" : "Queue until online", INK)
                   .setOnClickListener(
                       v -> {
                         dialog.dismiss();
                         send.accept(id);
                       });
             else {
-              text(rows, title, 15, INK, true);
               if (p.optBoolean("Known"))
-                ghostButton(rows, "Sync folder to this device", INK)
+                ghostButton(device, "Sync folder to this device", INK)
                     .setOnClickListener(
                         v -> {
                           syncRecipient = id;
@@ -1280,15 +1288,20 @@ public class Main extends Activity implements Server.Listener {
                               new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4838);
                         });
               if (p.optBoolean("Known"))
-                ghostButton(rows, "Forget device", DANGER)
+                ghostButton(device, "Forget device", DANGER)
                     .setOnClickListener(v -> nearbyCommand("forget", id, null, ""));
             }
           }
+          if (send != null) return;
+          if (!syncs.isEmpty())
+            text(rows, "One-way sync", 16, INK, true).setPadding(0, dp(16), 0, dp(6));
           for (Map.Entry<String, String> entry : syncs.entrySet()) {
             text(rows, entry.getValue(), 14, INK, true);
             ghostButton(rows, "Stop sync", DANGER)
                 .setOnClickListener(v -> nearbyCommand("unsync", entry.getKey(), null, ""));
           }
+          if (!jobs.isEmpty())
+            text(rows, "Transfer queue", 16, INK, true).setPadding(0, dp(16), 0, dp(6));
           for (Map.Entry<String, String> entry : jobs.entrySet()) {
             text(rows, entry.getValue(), 14, INK, true);
             ghostButton(rows, "Retry", INK)
@@ -1300,6 +1313,7 @@ public class Main extends Activity implements Server.Listener {
     dialog.setOnDismissListener(
         d -> {
           refreshPicker = null;
+          pickerStatus = null;
           nearbyDialog = null;
         });
     refreshPicker.run();
@@ -1474,7 +1488,7 @@ public class Main extends Activity implements Server.Listener {
     } finally {
       int count = queued;
       String reason = cancel.isCanceled() ? "Import cancelled." : failure;
-      if (reason != null || count == 0 || nearby == null) {
+      if (reason != null || count == 0 || !nearbyRunning()) {
         for (int i = 0; i < count; i++) new File(paths.optString(i)).delete();
         dir.delete();
       }
@@ -1485,7 +1499,7 @@ public class Main extends Activity implements Server.Listener {
             importSheet.dismiss();
             importSheet = null;
             if (isDestroyed() || isFinishing()) {
-              if (reason == null && count > 0 && nearby != null)
+              if (reason == null && count > 0 && nearbyRunning())
                 nearbyCommand("send", recipient, paths, "");
               return;
             }
@@ -2175,12 +2189,13 @@ public class Main extends Activity implements Server.Listener {
 
   static void endSharing(Context ctx) {
     sharing = false;
-    if (nearby != null) nearby.destroy();
-    nearby = null;
+    if (nativeNearby != null) nativeNearby.destroy();
+    nativeNearby = null;
     peers = new JSONArray();
     jobs.clear();
     syncs.clear();
     if (activeUI != null) {
+      if (activeUI.nearbyDialog != null) activeUI.nearbyDialog.dismiss();
       activeUI.nearbyStatus.setText("Nearby stopped");
       activeUI.nearbyBar.setVisibility(View.GONE);
     }

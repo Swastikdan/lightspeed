@@ -121,6 +121,7 @@ func (n *Node) discover() {
 				n.mu.Unlock()
 				continue
 			}
+			returned := p.Known && (time.Since(n.seen[b.ID]) >= 10*time.Second || p.IP != addr.IP.String())
 			if !p.Known {
 				p.Name = label(b.Name)
 			}
@@ -132,7 +133,10 @@ func (n *Node) discover() {
 			if b.Query || !exists {
 				n.announce(addr.IP, false)
 			}
-			if !exists {
+			if returned {
+				n.signal()
+			}
+			if !exists || returned {
 				n.list()
 			}
 		}

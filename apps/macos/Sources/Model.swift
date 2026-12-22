@@ -30,6 +30,23 @@ struct PhoneLocation: Equatable {
 final class TransferDisplay: ObservableObject {
   @Published var progress = CopyProgress()
 }
+struct CopyDetails: Identifiable {
+  var id = UUID()
+  let title: String
+  let destination: String
+  let upload: Bool
+  let urls: [URL]
+}
+
+struct QueuedCopy: Identifiable {
+  let details: CopyDetails
+  var id: UUID { details.id }
+  let session: UUID
+  let volume: UInt32
+  let done: (Error?) -> Void
+  let work: (Phone) throws -> Void
+}
+
 final class Browser: ObservableObject {
   let display = TransferDisplay()
   let nearby = Nearby()
@@ -154,6 +171,7 @@ final class Browser: ObservableObject {
     reconnectPaused = false
     UserDefaults.standard.set(false, forKey: "cablePaused")
     cableSuppressed = false
+    cableFailures = 0
     nextCable = .distantPast
     resetRetries()
   }
@@ -180,8 +198,18 @@ final class Browser: ObservableObject {
       showDevicePicker = false
     }
   }
-  func shareFiles(_ urls: [URL]) {
-    pendingSharePin = nil
+  // Discovery is a hint, never authorization to send. Only the active storage
+  // session can receive a drop without an explicit selection.
+  static func directDrop(connected: Bool, address: String?, peers: [NearbyDevice]) -> Bool {
+    connected && !peers.contains { $0.Online && $0.Known && $0.IP != address }
+  }
+
+  var canDropDirectly: Bool {
+    canAcceptCopy && !showDevicePicker && pendingSharePin == nil
+      && Self.directDrop(connected: online, address: wirelessAddress, peers: nearby.peers)
+  }
+
+  func shareFiles(_ urls: [URL], dropped: Bool = false) {
     let valid = urls.filter {
       $0.isFileURL && ($0.host ?? "").isEmpty && (try? local($0)) != nil
     }
@@ -190,6 +218,18 @@ final class Browser: ObservableObject {
       onOpenWindow()
     } else {
       NSApp.activate(ignoringOtherApps: true)
+    }
+    guard pendingSharePin == nil else {
+      message = "A send is waiting for a connection. Try again when it finishes."
+      return
+    }
+    if showDevicePicker {
+      pendingShareURLs.append(contentsOf: valid)
+      return
+    }
+    if dropped && canDropDirectly {
+      sendToDownloads(valid)
+      return
     }
     var targets = [TargetDevice]()
     if online {
@@ -219,30 +259,47 @@ final class Browser: ObservableObject {
     sendToDownloads(queued)
   }
   func confirmShare(to device: TargetDevice, urls override: [URL]? = nil) {
+    let isConnected = online && device.id == (currentPin ?? "usb")
+    guard isConnected ? canAcceptCopy : !busy && !connecting else { return }
     let urls = override ?? pendingShareURLs
     pendingShareURLs.removeAll()
     showDevicePicker = false
     guard !urls.isEmpty else { return }
-    if online && (device.id == currentPin || (device.id == "usb" && !wireless)) {
+    if isConnected {
       sendToDownloads(urls)
       return
     }
     guard let ip = device.address, let pin = device.pin else { return }
-    guard !busy, !connecting else {
-      message = "Finish the current transfer, then retry sending."; return
+    guard CableOffer.validIP(ip) else {
+      message = "Reconnect the phone before sending."
+      return
     }
     pendingShareURLs = urls
     pendingSharePin = pin
     useWiFi(ip, code: pin)
   }
   private func sendToDownloads(_ urls: [URL]) {
-    guard !busy, !connecting, let key = session, !urls.isEmpty else {
+    guard canAcceptCopy, let key = session, !urls.isEmpty else {
       pendingShareURLs.removeAll()
       message = "Finish the current transfer, then retry sending."
       return
     }
-    transfer(key, volume, refreshPhone: true) { device in
-      let folder = (try? device.folderID("Download")) ?? UInt32.max
+    send(urls, key: key, destination: "Downloads") { device in
+      if let folder = try device.list(.max).first(where: { $0.name == "Download" && $0.directory })
+      {
+        return folder.id
+      }
+      return try device.mkdir("Download", .max)
+    }
+  }
+  private func send(
+    _ urls: [URL], key: UUID, destination: String, parent: @escaping (Phone) throws -> UInt32
+  ) {
+    let details = CopyDetails(
+      title: urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) items",
+      destination: destination, upload: true, urls: urls)
+    transfer(key, volume, refreshPhone: true, details: details) { device in
+      let folder = try parent(device)
       try upload(urls.map(local), to: folder, on: device, batch: device.control)
     }
   }
@@ -474,38 +531,14 @@ final class Browser: ObservableObject {
   @Published var cableStatus = ""
   func retryCable() {
     cableSuppressed = false
+    cableFailures = 0
     nextCable = .distantPast
     tryCable(interactive: true)
   }
   private var nextCable = Date.distantPast
+  private var cableFailures = 0
   @Published var confirmation = ""
   var wireless: Bool { wirelessAddress != nil }
-  var canInstall: Bool { online && !wireless && !busy && !connecting }
-  func installer() {
-    guard canInstall, let key = session,
-      let apk = Bundle.main.url(forResource: "Lightspeed", withExtension: "apk")
-    else { return }
-    showWiFi = false
-    transfer(
-      key, volume, refreshPhone: true,
-      { [weak self] error in
-        if error == nil { self?.message = "Open Lightspeed.apk in Downloads on your phone." }
-      }
-    ) { device in
-      let folder = try device.folderID("Download")
-      var entry = try local(apk)
-      entry.name = "Lightspeed.apk"
-      if let existing = try device.list(folder).first(where: { $0.name == entry.name }),
-        !existing.directory, existing.size == entry.size
-      {
-        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? fm.removeItem(at: temp) }
-        try device.receive(existing, temp)
-        if fm.contentsEqual(atPath: temp.path, andPath: apk.path) { return }
-      }
-      try upload([entry], to: folder, on: device)
-    }
-  }
   func useWiFi(_ address: String, code: String = "") {
     guard !busy, !connecting else { return }
     let ip = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -534,21 +567,25 @@ final class Browser: ObservableObject {
             _ = try link.wire.start()
           } catch {
             DispatchQueue.main.async { self.setupMessage = "Looking for your saved phone…" }
-            let found = DispatchQueue.main.sync { self.discovery.addresses }
-            var candidates = PhoneDiscovery.candidates(found, saved: nil).filter { $0 != ip }
-            if candidates.isEmpty {
-              let ready = DispatchSemaphore(value: 0)
-              DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { ready.signal() }
-              ready.wait()
-              candidates = DispatchQueue.main.sync {
-                PhoneDiscovery.candidates(self.discovery.addresses, saved: nil).filter { $0 != ip }
+            // Wake as soon as Bonjour supplies an alternative to a stale saved IP.
+            let ready = DispatchSemaphore(value: 0)
+            let deadline = DispatchTime.now() + 1.5
+            DispatchQueue.main.sync { self.manualDiscovery = ready }
+            defer { DispatchQueue.main.sync { self.manualDiscovery = nil } }
+            var tried: Set<String> = [ip]
+            var match: Wireless?
+            repeat {
+              let found = DispatchQueue.main.sync { self.discovery.addresses }
+              for candidate in PhoneDiscovery.candidates(found, saved: nil)
+              where tried.insert(candidate).inserted {
+                let phone = Wireless(Wire(candidate, pin, auth))
+                if (try? phone.wire.start()) != nil {
+                  match = phone
+                  break
+                }
               }
-            }
-            guard
-              let match = candidates.lazy.map({ Wireless(Wire($0, pin, auth)) }).first(where: {
-                (try? $0.wire.start()) != nil
-              })
-            else {
+            } while match == nil && ready.wait(timeout: deadline) == .success
+            guard let match else {
               throw Failure(
                 "Couldn’t find the saved phone. Check Start sharing and enter the current address shown on Android."
               )
@@ -575,7 +612,7 @@ final class Browser: ObservableObject {
     let files = try sorted(link.list(.max))
     phone.openWireless(link, name: name, keepUSB: cable)
     link.checkCable()
-    _ = try? link.wire.call("hello", to: link.readyInfo, timeout: 4)
+    try? link.hello(timeout: 4)
     let label = link.usb.connected ? "USB + Wi-Fi" : "Wi-Fi"
     let key = phone.session
     let stores = phone.volumes
@@ -583,6 +620,7 @@ final class Browser: ObservableObject {
       self.discovery.stop()
       self.pollMisses = 0
       self.nextCheck = .distantPast
+      self.browsingLink = link
       self.wirelessAddress = link.wire.ip
       self.session = key
       self.connection = label
@@ -609,6 +647,13 @@ final class Browser: ObservableObject {
         self.title = self.savedDevices.first?.displayName ?? name
       }
       self.flushPendingShareIfReady(connectedPin: link.wire.pin, clearMismatch: true)
+      if link.trusted, !self.busy, !self.testOnConnect,
+        let job = self.waiting.first(where: {
+          $0.automatic && $0.pin == self.currentPin
+        })
+      {
+        self.retry(job)
+      }
       if self.testOnConnect {
         self.testOnConnect = false
         self.runLinkTest(log: true)
@@ -674,7 +719,9 @@ final class Browser: ObservableObject {
             DispatchQueue.main.async {
               self.connecting = false
               if interactive { self.cableStatus = error.localizedDescription }
-              self.nextCable = Date().addingTimeInterval(60)
+              let delay = interactive ? 60 : min(60, Self.retryDelay(self.cableFailures))
+              self.nextCable = Date().addingTimeInterval(delay)
+              if !interactive { self.cableFailures += 1 }
             }
           }
         }
@@ -730,7 +777,7 @@ final class Browser: ObservableObject {
       var active = false
       if let link, link.alive {
         do {
-          try link.wire.call("hello", to: link.readyInfo, timeout: 10)
+          try link.hello(timeout: 4)
           active = true
         } catch let error as WireError where error.stopped {
           link.alive = false
@@ -788,6 +835,7 @@ final class Browser: ObservableObject {
     }
   }
   private let discovery = PhoneDiscovery()
+  private var manualDiscovery: DispatchSemaphore?
   private let networkMonitor = NWPathMonitor()
   private var networkAvailable = false
   private var resuming = false
@@ -798,18 +846,20 @@ final class Browser: ObservableObject {
     !reconnectPaused && savedDevices.contains { $0.pin == pin && $0.autoReconnect == true }
   }
   static func retryDelay(_ count: Int) -> TimeInterval {
-    let delays: [TimeInterval] = [5, 15, 30, 60, 120]
+    let delays: [TimeInterval] = [2, 5, 15, 30, 60, 120]
     return delays[min(count, delays.count - 1)]
   }
   private func resetRetries() {
     retryCount = 0
-    if !online { nextCheck = max(Date(), lastAttempt.addingTimeInterval(3)) }
+    if !online { nextCheck = max(Date(), lastAttempt.addingTimeInterval(1)) }
     if !hasAutoDevices || reconnectPaused { discovery.stop() }
   }
   private func watchNetwork() {
     discovery.onResolved = { [weak self] in
+      self?.manualDiscovery?.signal()
       guard let self, !self.online, self.hasAutoDevices, !self.reconnectPaused else { return }
       self.resetRetries()
+      self.reconnectAutomatically()
     }
     networkMonitor.pathUpdateHandler = { [weak self] path in
       guard let self else { return }
@@ -882,9 +932,22 @@ final class Browser: ObservableObject {
   @Published var macHistory = History<URL>()
   @Published var phoneHistory = History<PhoneLocation>()
   @Published var activeRemote = false
+  private var browsingLink: Wireless?
+  @Published private(set) var readingFolder = false
+  var canBrowsePhone: Bool {
+    online && !connecting && !readingFolder && (!busy || (copying && browsingLink != nil))
+  }
+  func refresh() {
+    browse(folder)
+    if copying {
+      if canBrowsePhone { open(path) }
+    } else {
+      check(force: true)
+    }
+  }
   func canMove(_ remote: Bool, forward: Bool) -> Bool {
     if remote {
-      return online && !busy && !(forward ? phoneHistory.future : phoneHistory.past).isEmpty
+      return canBrowsePhone && !(forward ? phoneHistory.future : phoneHistory.past).isEmpty
     }
     return !(forward ? macHistory.future : macHistory.past).isEmpty
   }
@@ -917,7 +980,6 @@ final class Browser: ObservableObject {
   @Published var editing: EditSession?
   private var control: CopyControl?
   private var presentDevice: (() -> Bool)?
-  private var batchFailure: Error?
   func togglePause() {
     guard copying, !stopping else { return }
     paused.toggle()
@@ -940,9 +1002,11 @@ final class Browser: ObservableObject {
   private func lostPhone() {
     streamServer?.stop()
     streamServer = nil
+    browsingLink = nil
     currentPin = nil
     cableStatus = ""
     session = nil
+    cancelQueue()
     presentDevice = nil
     android = []
     activeRemote = false
@@ -954,15 +1018,23 @@ final class Browser: ObservableObject {
     message = "Phone disconnected"
   }
   private(set) var session: UUID?
-  private let phone = Phone()
+  private let phone: Phone
   private let queue = DispatchQueue(label: "usb.mtp", qos: .userInitiated)
   private var probing = false
   private var nextUSB = Date.distantPast
   private var usbFailures = 0
   private var timer: Timer?
   var online: Bool { session != nil }
-  init(autoConnect: Bool = true) {
-
+  init(autoConnect: Bool = true, phone: Phone = Phone()) {
+    self.phone = phone
+    if let link = phone.wifi {
+      session = phone.session
+      browsingLink = link
+      wirelessAddress = link.wire.ip
+      currentPin = link.wire.pin
+      volume = phone.volume
+      volumes = phone.volumes
+    }
     browse(folder)
     guard autoConnect else { return }
     watchNetwork()
@@ -1037,6 +1109,7 @@ final class Browser: ObservableObject {
         let probe = phone.presenceCheck
         let (key, name, stores, id) = (phone.session, phone.model, phone.volumes, phone.volume)
         DispatchQueue.main.async {
+          self.cableFailures = 0
           self.usbFailures = 0
           self.nextUSB = .distantPast
           self.presentDevice = probe
@@ -1063,6 +1136,7 @@ final class Browser: ObservableObject {
             self.lostPhone()
           }
           if waiting {
+            self.cableFailures = 0
             self.usbFailures = 0
             self.nextUSB = Date().addingTimeInterval(1.5)
           } else {
@@ -1094,20 +1168,29 @@ final class Browser: ObservableObject {
     changePhone(session: session) { phone, parent in try phone.remove(items, parent: parent) }
   }
   func open(_ route: [Entry], volume requested: UInt32? = nil, move: Navigation = .visit) {
-    guard !busy, !connecting, let key = session else { return }
-    busy = true
-    message = "Reading folder…"
+    guard canBrowsePhone, let key = session else { return }
+    let reader = copying ? browsingLink : nil
+    readingFolder = true
+    if reader == nil {
+      busy = true
+      message = "Reading folder…"
+    }
     let id = requested ?? volume
-    queue.async { [self] in
-      do {
+    let worker = reader == nil ? queue : DispatchQueue.global(qos: .userInitiated)
+    worker.async { [self] in
+      let result = Result { () throws -> [Entry] in
+        let parent = route.last?.id ?? UInt32.max
+        if let reader { return try sorted(reader.browse(parent)) }
         guard phone.session == key else { throw Failure("Device changed.") }
         phone.volume = id
-        let files = try sorted(phone.list(route.last?.id ?? .max))
-        DispatchQueue.main.async {
-          guard self.session == key else {
-            self.busy = false
-            return
-          }
+        return try sorted(phone.list(parent))
+      }
+      DispatchQueue.main.async {
+        self.readingFolder = false
+        if reader == nil { self.busy = false; self.message = "" }
+        guard self.session == key else { return }
+        switch result {
+        case .success(let files):
           self.activeRemote = true
           self.phoneHistory.commit(
             from: PhoneLocation(volume: self.volume, path: self.path),
@@ -1115,28 +1198,23 @@ final class Browser: ObservableObject {
           self.android = files
           self.path = route
           self.volume = id
-          self.busy = false
-          self.message = ""
-        }
-      } catch {
-        DispatchQueue.main.async {
-          if self.presentDevice?() == false || self.session == nil {
+        case .failure(let error):
+          if reader == nil && self.presentDevice?() == false {
             self.lostPhone()
             self.error = "Phone disconnected. Reconnect and unlock your phone."
           } else {
             self.error = error.localizedDescription
           }
-          self.busy = false
-          self.message = ""
         }
       }
     }
   }
   func push(_ urls: [URL]) {
-    guard !busy, !connecting, let key = session, !urls.isEmpty else { return }
+    guard canAcceptCopy, let key = session, !urls.isEmpty else { return }
     let parent = path.last?.id ?? UInt32.max
-    transfer(key, volume, refreshPhone: true) { device in
-      try upload(urls.map(local), to: parent, on: device, batch: device.control)
+    let storage = volumes.first { $0.id == volume }?.name ?? "Phone"
+    send(urls, key: key, destination: ([storage] + path.map(\.name)).joined(separator: " / ")) {
+      _ in parent
     }
   }
   func promise(_ items: [Entry], exactURL: Bool = false) -> (URL, @escaping (Error?) -> Void) ->
@@ -1149,22 +1227,62 @@ final class Browser: ObservableObject {
         done(Failure("Device changed."))
         return
       }
-      transfer(key, id, done) { device in
+      guard !items.isEmpty, canAcceptCopy else { done(Failure("Phone is unavailable.")); return }
+      let urls = items.map { exactURL ? destination : destination.appendingPathComponent($0.name) }
+      let details = CopyDetails(
+        title: items.count == 1 ? items[0].name : "\(items.count) items",
+        destination: (exactURL ? destination.deletingLastPathComponent() : destination).path,
+        upload: false, urls: urls)
+      transfer(key, id, details: details, done) { device in
         guard let gate = device.control else { throw CopyInterruption.stopped }
         try downloadSelection(items, to: destination, exactURL: exactURL, on: device, batch: gate)
       }
     }
   }
   @Published var waiting = Recovery.load()
-  @Published var completedTransfers = [Recovery]()
+  @Published var completedTransfers = [CopyDetails]()
+  @Published private(set) var queued = [QueuedCopy]()
+  @Published private(set) var activeCopy: CopyDetails?
+  var canAcceptCopy: Bool { online && !connecting && (!busy || copying) }
+
+  func removeQueued(_ id: UUID) {
+    guard let index = queued.firstIndex(where: { $0.id == id }) else { return }
+    queued.remove(at: index).done(CopyInterruption.stopped)
+  }
+
+  private func cancelQueue() {
+    let abandoned = queued
+    queued.removeAll()
+    if !abandoned.isEmpty {
+      message = "Disconnected. Re-add queued copies after reconnecting."
+    }
+    for item in abandoned { item.done(CopyInterruption.disconnected) }
+  }
+
+  private func startNext() {
+    guard !busy, !queued.isEmpty else { return }
+    guard queued[0].session == session else { cancelQueue(); return }
+    let next = queued.removeFirst()
+    transfer(
+      next.session, next.volume, refreshPhone: next.details.upload,
+      details: next.details, next.done, work: next.work)
+  }
   private func reportJournalError(_ problem: Error) {
     DispatchQueue.main.async {
       self.error = "Could not update saved progress: " + problem.localizedDescription
     }
   }
+  var interrupted: [Recovery] {
+    waiting.filter { job in activeCopy?.id != job.id && !queued.contains { $0.id == job.id } }
+  }
   func retry(_ job: Recovery) {
-    guard !busy, let key = session, currentPin == job.pin else { return }
-    transfer(key, volume, refreshPhone: job.upload) { device in
+    guard canAcceptCopy, let key = session, currentPin == job.pin,
+      interrupted.contains(where: { $0.id == job.id })
+    else { return }
+    let details = CopyDetails(
+      id: job.id, title: job.title, destination: job.upload ? "Phone" : "Mac",
+      upload: job.upload, urls: job.files.map(\.url))
+    transfer(key, volume, refreshPhone: job.upload, details: details) { device in
       guard let link = device.wifi, let gate = device.control else {
         throw CopyInterruption.disconnected
       }
@@ -1172,7 +1290,7 @@ final class Browser: ObservableObject {
     }
   }
   func discard(_ job: Recovery) {
-    guard !busy else { return }
+    guard (!busy || !job.upload), interrupted.contains(where: { $0.id == job.id }) else { return }
     if job.upload {
       guard let key = session, currentPin == job.pin else { return }
       transfer(key, volume, refreshPhone: true) { device in
@@ -1201,27 +1319,37 @@ final class Browser: ObservableObject {
       } catch { self.error = error.localizedDescription }
     }
   }
-  private var pending = 0
   private func transfer(
     _ key: UUID, _ id: UInt32, refreshPhone: Bool = false,
-    _ done: @escaping (Error?) -> Void = { _ in }, work: @escaping (Phone) throws -> Void
+    details: CopyDetails? = nil, _ done: @escaping (Error?) -> Void = { _ in },
+    work: @escaping (Phone) throws -> Void
   ) {
-    if pending == 0 {
-      let batch = CopyControl()
-      display.progress = CopyProgress()
-      batch.update = { [weak self, weak batch] progress in
-        DispatchQueue.main.async {
-          if let self, let batch, self.control === batch { self.display.progress = progress }
+    if copying {
+      guard let details, session == key else { done(Failure("Phone is busy.")); return }
+      queued.append(QueuedCopy(details: details, session: key, volume: id, done: done, work: work))
+      return
+    }
+    activeCopy = details
+    let batch = CopyControl()
+    display.progress = CopyProgress()
+    batch.preparing = { [weak self, weak batch] phase in
+      DispatchQueue.main.async {
+        if let self, let batch, self.control === batch {
+          self.message = phase
+          self.display.progress = CopyProgress()
         }
       }
-      control = batch
-      batchFailure = nil
-      copying = true
-      paused = false
-      stopping = false
     }
-    guard let gate = control else { return }
-    pending += 1
+    batch.update = { [weak self, weak batch] progress in
+      DispatchQueue.main.async {
+        if let self, let batch, self.control === batch { self.display.progress = progress }
+      }
+    }
+    control = batch
+    copying = true
+    paused = false
+    stopping = false
+    let gate = batch
     busy = true
     message = "Preparing transfer…"
     let current = path.last?.id ?? UInt32.max
@@ -1239,9 +1367,6 @@ final class Browser: ObservableObject {
       phone.volume = store
       let stillConnected = phone.connected
       if !stillConnected { gate.stop(.disconnected) }
-      let files =
-        refreshPhone && phone.session == key && stillConnected
-        ? try? sorted(phone.list(current)) : nil
       let summary = gate.summary
       var finished: Recovery?
       var saved = false
@@ -1263,49 +1388,72 @@ final class Browser: ObservableObject {
       let waitingForPhone = saved
       DispatchQueue.main.async {
         self.waiting = Recovery.load()
-        if let successful {
-          self.completedTransfers.insert(successful, at: 0)
-          self.completedTransfers = Array(self.completedTransfers.prefix(10))
-        }
-        self.pending -= 1
         var failure: Error? = gate.interruption
         if failure == nil, case .failure(let e) = result { failure = e }
-        if let failure { self.batchFailure = failure }
-        if let files, self.session == key { self.android = files }
-        if self.pending == 0 {
-          self.busy = false
-          self.copying = false
-          self.paused = false
-          self.stopping = false
-          self.control = nil
-          if let problem = self.batchFailure {
-            if waitingForPhone {
-              self.message = "Progress saved. Waiting for your phone…"
-            } else if let reason = problem as? CopyInterruption, reason == .stopped {
-              self.message = "Transfer stopped"
-            } else {
-              if problem as? CopyInterruption == .disconnected { self.lostPhone() }
-              self.message = self.online ? "Transfer interrupted" : "Phone disconnected"
-              self.error =
-                self.wireless && !self.online
-                ? "Both connections are unavailable. Reconnect USB or Wi-Fi."
-                : problem.localizedDescription
-            }
-          } else {
-            let last = self.display.progress
-            self.message = summary.isEmpty ? "Done" : summary
-            if last.usbBytes > 0 && last.wifiBytes > 0 {
-              self.message += (last.fileCount > 0 ? "  ·  " : "  ·  Last file: ") + last.pathSummary
-            }
+        if failure == nil {
+          var record = details
+          if let successful {
+            record = CopyDetails(
+              title: successful.title,
+              destination: details?.destination ?? (successful.upload ? "Phone" : "Mac"),
+              upload: successful.upload, urls: successful.files.map(\.url))
           }
-          if !refreshPhone { self.browse(self.folder) }
+          if let record, successful != nil || gate.copied > 0 || gate.folders > 0 {
+            self.completedTransfers.insert(record, at: 0)
+            self.completedTransfers = Array(self.completedTransfers.prefix(10))
+          }
+        }
+        self.activeCopy = nil
+        self.busy = false
+        self.copying = false
+        self.paused = false
+        self.stopping = false
+        self.control = nil
+        if let problem = failure {
+          if waitingForPhone {
+            self.message = "Progress saved. Waiting for your phone…"
+          } else if let reason = problem as? CopyInterruption, reason == .stopped {
+            self.message = "Transfer stopped"
+          } else {
+            if problem as? CopyInterruption == .disconnected { self.lostPhone() }
+            self.message = self.online ? "Transfer interrupted" : "Phone disconnected"
+            self.error =
+              self.wireless && !self.online
+              ? "Both connections are unavailable. Reconnect USB or Wi-Fi."
+              : problem.localizedDescription
+          }
+        } else {
+          let last = self.display.progress
+          self.message = summary.isEmpty ? "Done" : summary
+          if last.usbBytes > 0 && last.wifiBytes > 0 {
+            self.message += (last.fileCount > 0 ? "  ·  " : "  ·  Last file: ") + last.pathSummary
+          }
+        }
+        if !refreshPhone { self.browse(self.folder) }
+        done(failure)
+        if !stillConnected || waitingForPhone {
+          self.cancelQueue()
+        }
+        self.startNext()
+        if !self.busy && self.timer != nil {
           self.check()
           if self.wireless {
             self.nextCheck = Date.distantPast
             self.pollWireless()
           }
         }
-        done(failure)
+      }
+      // Listing a large MTP directory can take seconds. Publish the transfer
+      // result first, then refresh on the same serial device queue.
+      if refreshPhone, phone.session == key, stillConnected,
+        let files = try? sorted(phone.list(current))
+      {
+        DispatchQueue.main.async {
+          guard self.session == key, self.volume == store,
+            (self.path.last?.id ?? .max) == current
+          else { return }
+          self.android = files
+        }
       }
     }
   }

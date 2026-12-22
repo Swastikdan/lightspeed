@@ -110,7 +110,7 @@ final class FileTable: NSTableView {
     return super.performKeyEquivalent(with: event)
   }
   override func menu(for event: NSEvent) -> NSMenu? {
-    guard let d = delegate as? Files.Delegate, !d.owner.model.busy else {
+    guard let d = delegate as? Files.Delegate else {
       return nil
     }
     let index = row(at: convert(event.locationInWindow, from: nil))
@@ -121,12 +121,21 @@ final class FileTable: NSTableView {
     d.session = d.owner.model.session
     d.selected = selectedRowIndexes.map { d.owner.rows[$0] }
     let menu = NSMenu()
+    if d.owner.model.canAcceptCopy {
+      let verb = d.owner.model.copying ? "Queue copy to " : "Copy to "
+      menu.addItem(
+        withTitle: verb + (d.owner.remote ? "Mac" : "phone"),
+        action: #selector(Files.Delegate.copySelection), keyEquivalent: ""
+      ).target = d
+    }
+    if d.owner.model.busy && d.owner.remote { return menu.items.isEmpty ? nil : menu }
     if d.selected.count == 1 && !d.selected[0].directory {
       menu.addItem(
         withTitle: "Preview", action: #selector(Files.Delegate.streamFile),
         keyEquivalent: " "
       ).target = d
     }
+    if d.owner.model.busy { return menu.items.isEmpty ? nil : menu }
     if !d.owner.remote {
       menu.addItem(
         withTitle: "Move to Trash", action: #selector(Files.Delegate.deleteFiles),
@@ -232,6 +241,15 @@ struct Files: NSViewRepresentable {
   final class Delegate: NSObject, NSTableViewDelegate, NSTableViewDataSource {
     var session: UUID?
     var selected = [Entry]()
+    @objc func copySelection() {
+      let model = owner.model
+      guard model.canAcceptCopy, model.session == session else { return }
+      if owner.remote {
+        model.promise(selected)(model.folder) { _ in }
+      } else {
+        model.push(selected.compactMap(\.url))
+      }
+    }
     @objc func streamFile() {
       if !owner.remote || session == owner.model.session, let item = selected.first {
         owner.model.preview(item)
@@ -355,7 +373,7 @@ struct Files: NSViewRepresentable {
       _ table: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
       proposedDropOperation op: NSTableView.DropOperation
     ) -> NSDragOperation {
-      guard owner.model.online, !owner.model.busy, (info.draggingSource as? NSTableView) !== table
+      guard owner.model.canAcceptCopy, (info.draggingSource as? NSTableView) !== table
       else { return [] }
       if !owner.remote && !(info.draggingSource is NSTableView) { return [] }
       table.setDropRow(-1, dropOperation: .on)
@@ -366,6 +384,7 @@ struct Files: NSViewRepresentable {
       dropOperation op: NSTableView.DropOperation
     ) -> Bool {
       let m = owner.model
+      guard m.canAcceptCopy else { return false }
       if owner.remote {
         guard
           let urls = info.draggingPasteboard.readObjects(

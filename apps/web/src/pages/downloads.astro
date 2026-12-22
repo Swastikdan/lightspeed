@@ -28,12 +28,12 @@ const files = [
   },
   {
     title: 'Android',
-    system: 'Android 11+',
+    system: 'Android 12+',
     name: 'Lightspeed.apk',
     type: 'APK',
     href: 'https://flux.swastik.workers.dev/games/lightspeed/android/latest',
     instructions:
-      'Open the APK on your phone and follow the installation prompts. Start sharing when you’re ready to pair.',
+      'One APK supports all processor architectures. Open the APK from Files. Allow installation from this source if prompted, then grant All files access to share your files.',
     icon: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18h2',
   },
 ]
@@ -46,10 +46,16 @@ const files = [
   <Header />
   <main class="mx-auto max-w-5xl px-5 py-14 sm:py-20">
     <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Downloads</h1>
-    <p class="mt-3 text-zinc-400">Install Lightspeed on your Mac, Windows PC and Android phone.</p>
+    <p class="mt-3 text-zinc-400">
+      Install Lightspeed on your Mac, Windows PC and Android phone.
+      <a href="/changelog/" class="text-white underline underline-offset-4">See what changed</a>
+    </p>
     <div class="mt-9 grid gap-4 sm:grid-cols-3">
       {files.map((file) => (
-        <article class="flex flex-col rounded-2xl border border-white/10 bg-surface p-6">
+        <article
+          id={file.title.toLowerCase()}
+          class="flex flex-col rounded-2xl border border-white/10 bg-surface p-6"
+        >
           <svg
             aria-hidden="true"
             class="mb-5 size-8"

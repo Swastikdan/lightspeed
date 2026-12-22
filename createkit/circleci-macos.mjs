@@ -41,8 +41,6 @@ export async function runCircle(release) {
     RELEASE_BRANCH,
     LIGHTSPEED_VERSION,
     LIGHTSPEED_BUILD,
-    APK_ARTIFACT,
-    APK_DIGEST,
   } = process.env
   if (!CIRCLECI_TOKEN || !CIRCLECI_PROJECT_SLUG) {
     throw new Error('Missing CircleCI configuration')
@@ -96,8 +94,6 @@ export async function runCircle(release) {
       sha: RELEASE_SHA,
       version: LIGHTSPEED_VERSION,
       build: LIGHTSPEED_BUILD,
-      artifact: APK_ARTIFACT,
-      digest: APK_DIGEST,
     },
   })
   console.log(`CircleCI pipeline ${id} building ${RELEASE_SHA}`)

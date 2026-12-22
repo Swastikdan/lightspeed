@@ -1,0 +1,96 @@
+---
+import Footer from '../components/Footer.astro'
+import Header from '../components/Header.astro'
+import Layout from '../layouts/Layout.astro'
+import { releasesUrl } from '../releases'
+---
+
+<Layout
+  title="Changelog — Lightspeed"
+  description="Release notes for Lightspeed on macOS, Android and Windows."
+>
+  <Header />
+  <main class="mx-auto max-w-3xl px-5 py-14 sm:py-20">
+    <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Changelog</h1>
+    <p class="mt-4 text-zinc-400">
+      Mac, Android and Windows updates ship separately.
+      <a class="text-white underline underline-offset-4" href="/downloads/"
+        >Get the latest downloads</a
+      >
+    </p>
+    <section class="my-10 rounded-2xl border border-white/10 bg-surface p-6 sm:p-8">
+      <h2 class="text-2xl font-semibold tracking-tight">Smaller apps, easier transfers</h2>
+      <ul class="mt-5 space-y-4 leading-relaxed text-zinc-300">
+        <li>
+          <strong class="text-white">Android 12+</strong> · One APK of about 100 KB includes Nearby,
+          encrypted transfers, resume and folder sync. Android now reads and writes in parallel and
+          verifies files before delivery.
+        </li>
+        <li>
+          <strong class="text-white">Mac</strong> · Drop files on the notch or menu bar to send
+          straight to your only connected phone. Hold Option to choose a destination. Add or remove
+          queued files while another transfer is running or paused.
+        </li>
+        <li>
+          <strong class="text-white">Setup</strong> · Choose Get Android app on your Mac and scan
+          the QR code. The Mac download no longer includes an APK. You need internet access for the
+          download. USB transfers still work offline.
+        </li>
+      </ul>
+    </section>
+    <h2 class="text-2xl font-semibold tracking-tight">Release history</h2>
+    <div id="history" class="mt-5 divide-y divide-white/10 border-t border-white/10">
+      <article class="py-6">
+        <a class="font-semibold" href={`${releasesUrl}/tag/v0.0.16`}>v0.0.16 ↗</a>
+        <p class="mt-2 text-zinc-300">Added Windows Alpha and resumable Android transfers.</p>
+      </article>
+      <article class="py-6">
+        <a class="font-semibold" href={`${releasesUrl}/tag/v0.0.15`}>v0.0.15 ↗</a>
+        <p class="mt-2 text-zinc-300">Improved verification of the Mac app’s signing identity.</p>
+      </article>
+    </div>
+    <template id="entry">
+      <article class="grid gap-2 py-6 sm:grid-cols-[9rem_1fr]">
+        <div>
+          <a class="font-semibold hover:underline" href={releasesUrl}>Release details</a>
+          <time class="mt-1 block text-sm text-zinc-400"></time>
+        </div>
+        <p class="whitespace-pre-line leading-relaxed text-zinc-300 [overflow-wrap:anywhere]"></p>
+      </article>
+    </template>
+    <a class="text-sm text-zinc-400 hover:text-white" href={releasesUrl}
+      >All releases and checksums on GitHub ↗</a
+    >
+  </main>
+  <Footer />
+</Layout>
+
+<script>
+import { releasesUrl, stableReleases } from '../releases'
+
+async function showHistory() {
+  const releases = await stableReleases()
+  const template = document.querySelector<HTMLTemplateElement>('#entry')
+  if (!template || !releases.length) return
+  const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
+  const entries = releases.map((release) => {
+    const entry = template.content.cloneNode(true) as DocumentFragment
+    const link = entry.querySelector('a')
+    const time = entry.querySelector('time')
+    const notes = entry.querySelector('p')
+    if (link && time && notes) {
+      link.href = `${releasesUrl}/tag/${release.tag_name}`
+      link.textContent = `${release.tag_name} ↗`
+      time.dateTime = release.published_at
+      time.textContent = date.format(new Date(release.published_at))
+      notes.textContent =
+        release.body?.split('[Pull request #')[0].trim().replace(/^- /gm, '• ') ||
+        'View release details on GitHub.'
+    }
+    return entry
+  })
+  document.querySelector('#history')?.replaceChildren(...entries)
+}
+
+showHistory().catch(() => {})
+</script>

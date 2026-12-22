@@ -239,12 +239,13 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard let button = item.button else { return }
     button.image = Self.makeLightspeedTemplateIcon(size: 17)
     button.imagePosition = .imageOnly
-    button.toolTip = "Drop files here to send with Lightspeed"
+    button.toolTip = "Drop to send to the connected phone. Option-drop to choose a device."
 
     let drop = StatusDropTarget(frame: button.bounds)
     drop.autoresizingMask = [.width, .height]
     drop.onDrop = { [weak self] urls in
-      DispatchQueue.main.async { self?.model?.shareFiles(urls) }
+      let choose = NSEvent.modifierFlags.contains(.option)
+      self?.model?.shareFiles(urls, dropped: !choose)
     }
     drop.onClick = { [weak self] in
       self?.showMenu()
@@ -367,20 +368,20 @@ struct DevicePickerSheet: View {
         VStack(alignment: .leading, spacing: 2) {
           Text("Send to device").font(.title3.bold())
           Text(
-            "\(model.pendingShareURLs.count) \(model.pendingShareURLs.count == 1 ? "item" : "items") ready to copy to Downloads"
+            "\(model.pendingShareURLs.count) \(model.pendingShareURLs.count == 1 ? "item" : "items") selected"
           )
           .font(.caption).foregroundStyle(.secondary)
         }
         Spacer()
       }
-      ScrollView {
+      PanelScroll(limit: 340) {
         NearbyList(nearby: model.nearby) { id in
           model.nearby.command("send", id: id, paths: model.pendingShareURLs)
           model.pendingShareURLs.removeAll()
           model.showDevicePicker = false
         }
         if !model.availableTargets.isEmpty {
-          Divider(); Text("Android storage connections").font(.caption)
+          Divider(); Text("Android storage · Save to Downloads").font(.subheadline.bold())
         }
         VStack(spacing: 8) {
           ForEach(model.availableTargets) { device in
@@ -399,12 +400,13 @@ struct DevicePickerSheet: View {
                     .frame(width: 30, height: 30)
                     .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                   VStack(alignment: .leading, spacing: 2) {
-                    Text(device.displayName).lineLimit(1).font(
+                    Text(device.displayName).fixedSize(horizontal: false, vertical: true).font(
                       .system(size: 13.5, weight: .semibold))
                     Text(
                       [
                         device.nickname == nil ? nil : "\(device.name) · \(device.shortID)",
-                        device.mode, isCurrent ? "Connected" : nil,
+                        device.mode,
+                        isCurrent ? (model.copying ? "Add to queue" : "Connected") : nil,
                       ].compactMap { $0 }.joined(separator: " · ")
                     )
                     .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -417,6 +419,7 @@ struct DevicePickerSheet: View {
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
               }
               .buttonStyle(.plain)
+              .disabled(isCurrent ? !model.canAcceptCopy : model.busy || model.connecting)
               .focusEffectDisabled()
               .pointerStyle(.link)
               if !isCurrent {
@@ -436,7 +439,7 @@ struct DevicePickerSheet: View {
             }
           }
         }
-      }.frame(height: 280)
+      }
       HStack {
         Spacer()
         Button("Cancel") {
@@ -446,6 +449,6 @@ struct DevicePickerSheet: View {
       }
     }
     .padding(22)
-    .frame(width: 410)
+    .frame(width: 450).buttonStyle(.bordered).tint(.primary)
   }
 }

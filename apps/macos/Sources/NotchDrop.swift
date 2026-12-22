@@ -3,6 +3,7 @@ import AppKit
 // Spacious Dynamic-Island-style drop tray anchored below the MacBook notch.
 final class NotchDropView: NSView {
   var onDrop: (([URL]) -> Void)?
+  var destination: (() -> String?)?
   var onHoverChanged: ((Bool) -> Void)?
   private var highlighted = false
   private var statusText: String?
@@ -48,7 +49,9 @@ final class NotchDropView: NSView {
     NSColor.white.withAlphaComponent(highlighted ? 0.55 : 0.18).setStroke()
     zone.stroke()
 
-    let title = statusText ?? (highlighted ? "Release to send" : "Drop to send with Lightspeed")
+    let phone = destination?()
+    let title =
+      statusText ?? (phone.map { "Send to " + String($0.prefix(24)) } ?? "Drop to choose a device")
     let titleAttrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 14.5, weight: .semibold),
       .foregroundColor: NSColor.white.withAlphaComponent(
@@ -57,7 +60,10 @@ final class NotchDropView: NSView {
     let titleStr = NSAttributedString(string: title, attributes: titleAttrs)
     let titleSize = titleStr.size()
 
-    let sub = statusText == nil ? "Copies directly to your phone’s Downloads" : ""
+    let sub =
+      statusText == nil
+      ? (phone == nil ? "Drop files or folders here" : "Downloads · Hold Option to choose a device")
+      : ""
     let subAttrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 11.5, weight: .regular),
       .foregroundColor: NSColor.white.withAlphaComponent(highlighted ? 0.78 : 0.54),
@@ -117,6 +123,7 @@ final class NotchDropView: NSView {
   }
 
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    needsDisplay = true
     return .copy
   }
 
@@ -138,7 +145,7 @@ final class NotchDropView: NSView {
       needsDisplay = true
       return false
     }
-    flashStatus(urls.count == 1 ? "Sending file…" : "Sending \(urls.count) items…")
+    flashStatus(destination?() == nil ? "Choose a device…" : "Sending to Downloads…")
     onDrop?(urls)
     return true
   }
@@ -161,8 +168,18 @@ final class NotchDropController {
 
   func start() {
     let view = NotchDropView(frame: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight))
+    view.destination = { [weak self] in
+      guard let model = self?.model, model.canDropDirectly, !NSEvent.modifierFlags.contains(.option)
+      else { return nil }
+      return model.title
+    }
     view.onDrop = { [weak self] urls in
-      DispatchQueue.main.async { self?.model?.shareFiles(urls) }
+      let choose = NSEvent.modifierFlags.contains(.option)
+      let count = self?.model?.queued.count ?? 0
+      self?.model?.shareFiles(urls, dropped: !choose)
+      if let model = self?.model, model.queued.count > count {
+        self?.dropView?.flashStatus("Added to queue")
+      }
       self?.scheduleHide(after: 0.9)
     }
     view.onHoverChanged = { [weak self] inside in

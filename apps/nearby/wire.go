@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
@@ -176,6 +177,9 @@ func (n *Node) transmit(c net.Conn, j Job, p Peer) error {
 		}
 		done += f.Size
 	}
+	if total >= 2<<20 {
+		n.status("Waiting for confirmation from " + p.Name)
+	}
 	r, e = w.response()
 	if e != nil {
 		return e
@@ -196,16 +200,20 @@ func (n *Node) sendFile(w wire, path string, f Entry, r reply, done, total int64
 	if e != nil || !info.Mode().IsRegular() || info.Size() != f.Size {
 		return stopped("Source changed: " + f.Path)
 	}
-	h, e := hash(file)
-	if e != nil || h != f.Hash {
-		return stopped("Source changed: " + f.Path)
-	}
+	// Snapshot the prefix digest while validating the full source. A resume
+	// must still reject a changed suffix before sending any file data.
 	off := r.Offset
+	h := sha256.New()
 	if off > 0 {
-		prefix, e := hash(io.NewSectionReader(file, 0, off))
-		if e != nil || prefix != r.Hash {
+		if _, e = io.CopyN(h, file, off); e != nil {
+			return stopped("Source changed: " + f.Path)
+		}
+		if fmt.Sprintf("%x", h.Sum(nil)) != r.Hash {
 			off = 0
 		}
+	}
+	if _, e = io.Copy(h, file); e != nil || fmt.Sprintf("%x", h.Sum(nil)) != f.Hash {
+		return stopped("Source changed: " + f.Path)
 	}
 	if e = w.write(reply{State: "data", Offset: off}); e != nil {
 		return e

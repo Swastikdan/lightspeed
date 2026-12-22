@@ -62,8 +62,12 @@ struct Recovery: Codable, Identifiable {
     guard link.trusted, link.alive, gate.journal == nil, !inputs.isEmpty,
       try link.supports("blocks1")
     else { return }
-    let files = try inputs.map { url, remote, size in
+    let files = try inputs.enumerated().map { index, input in
+      let (url, remote, size) = input
       try gate.checkpoint()
+      if index.isMultiple(of: 50) || size >= 16 << 20 {
+        gate.preparing?("Checking source · \(index + 1) of \(inputs.count)")
+      }
       let hash = try upload ? localHash(url, gate) : link.remoteHash(remote, size)
       return File(id: UUID(), url: url, remote: remote, size: size, hash: hash)
     }
@@ -75,6 +79,7 @@ struct Recovery: Codable, Identifiable {
   func resume(_ link: Wireless, _ gate: CopyControl) throws {
     guard link.trusted, link.wire.pin == pin else { throw Failure("Reconnect the original phone.") }
     gate.recovery = self
+    gate.preparing?("Checking saved progress…")
     let entries = files.map { file in
       DownloadFile(
         item: Entry(
@@ -138,9 +143,21 @@ extension Wireless {
   ) throws -> [UInt8] {
     let size = file.size
     guard partial <= size else { throw Failure("Partial file is larger than the source.") }
+    if partial == 0 { return [] }
     let block = ls_block_size(size)
-    let hashes = try wire.call(
-      "blocks1", remote, count: Int(block), timeout: max(30, Double(size) / 15e6))
+    // The phone and Mac can read independently. Always join before returning,
+    // even on cancellation, so the next request owns the wire exclusively.
+    final class Manifest: @unchecked Sendable {
+      var result: Result<Data, Error>?
+    }
+    let manifest = Manifest()
+    let group = DispatchGroup()
+    DispatchQueue.global(qos: .userInitiated).async(group: group) { [wire] in
+      manifest.result = Result {
+        try wire.call("blocks1", remote, count: Int(block), timeout: max(30, Double(size) / 15e6))
+      }
+    }
+    defer { group.wait() }
     let length = upload ? size : partial
     var local = Data()
     var offset: UInt64 = 0
@@ -153,6 +170,8 @@ extension Wireless {
       local.append(contentsOf: SHA256.hash(data: bytes))
       offset += UInt64(n)
     }
+    group.wait()
+    let hashes = try manifest.result!.get()
     return try Self.plan(size, partial, upload ? local : hashes, upload ? hashes : local)
   }
   static func plan(_ size: UInt64, _ partial: UInt64, _ source: Data, _ saved: Data) throws

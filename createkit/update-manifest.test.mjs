@@ -42,6 +42,8 @@ test('partial releases preserve the other platform across legacy and split manif
   assert.equal(second.macos.version, '0.0.2')
   writeFileSync(previous, JSON.stringify(second))
   const third = publish(3, [apk])
+  writeFileSync(previous, JSON.stringify(third))
+  assert.deepEqual(publish(4, [zip]).android, third.android)
   assert.deepEqual(third.macos, second.macos)
   assert.equal(third.android.version, '0.0.3')
   assert.equal(third.android.sha256, '3'.repeat(64))

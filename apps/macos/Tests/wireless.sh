@@ -18,7 +18,7 @@ java -cp "$fixture" local.lightspeed.Fixture "$tmp/key.p12" "$tmp/shared" > "$tm
 pid=$!
 prefix=$(brew --prefix)
 bash core.sh "$tmp/libtransfer.a"
-swiftc "$tmp/libtransfer.a" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/Recovery.swift Sources/Control.swift Sources/Cable.swift Sources/Hybrid.swift Sources/LinkTest.swift Sources/Wireless.swift Sources/Stream.swift Sources/Engine.swift Tests/Wireless/main.swift -o "$tmp/test"
+swiftc "$tmp/libtransfer.a" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/Recovery.swift Sources/Control.swift Sources/Cable.swift Sources/Hybrid.swift Sources/LinkTest.swift Sources/Wireless.swift Sources/Stream.swift Sources/Engine.swift Sources/Updates.swift Sources/NotchDrop.swift Sources/ShareBar.swift Sources/Nearby*.swift Sources/Model.swift Sources/Table.swift Tests/Wireless/main.swift -o "$tmp/test"
 "$tmp/test" "$(head -n 1 "$tmp/pin")" "$tmp/shared" "$(sed -n 2p "$tmp/pin")"
 grep -qx "BOTH 22020747" "$tmp/pin"
 grep -q "^COMPLETED received " "$tmp/pin"

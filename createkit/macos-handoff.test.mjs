@@ -12,7 +12,6 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
       CIRCLECI_PIPELINE_DEFINITION_ID: scenario === 'cancelled' ? '' : 'fixture',
       RELEASE_BRANCH: 'feat/transfer',
       GITHUB_REPOSITORY: 'owner/repo',
-      SOURCE_RUN: '',
       RELEASE_SHA: 'a'.repeat(40),
     }
     t.after(() => {

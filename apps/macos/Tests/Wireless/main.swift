@@ -10,6 +10,13 @@ func run() throws {
   let trusted = Wireless(Wire("127.0.0.1", pin, String(repeating: "b", count: 64)))
   let restored = try trusted.connect(resume: true)
   precondition(restored == "Android fixture" && trusted.trusted)
+  try trusted.hello(timeout: 4)
+  let advertised = try ["batch1", "blocks1", "fetch1", "unknown"].map { try trusted.supports($0) }
+  precondition(advertised == [true, true, true, false])
+  let listing = try trusted.browse(.max)
+  let original = try trusted.list(.max)
+  precondition(listing.map(\.id) == original.map(\.id))
+  print("PASS independent folder reader preserves transfer socket and IDs")
   trusted.close()
   do {
     _ = try Wireless(Wire("127.0.0.1", pin, String(repeating: "c", count: 64))).connect(
@@ -104,13 +111,15 @@ func run() throws {
     damaged[1 << 20] = 0
     try damaged.write(to: part)
     let gate = CopyControl()
+    var preparation = ""
+    gate.preparing = { preparation = $0 }
     var initial: UInt64?
     gate.update = { if initial == nil { initial = $0.transferred } }
     let decoded = try JSONDecoder().decode(Recovery.self, from: JSONEncoder().encode(job))
     try decoded.resume(trusted, gate)
     let published = root.appendingPathComponent("restored")
     let actual = try Data(contentsOf: published)
-    precondition(initial == 3 << 20 && actual == bytes)
+    precondition(!preparation.isEmpty && initial == 3 << 20 && actual == bytes)
     try decoded.resume(trusted, CopyControl())
     try damaged.write(to: source)
     do {
@@ -410,6 +419,8 @@ func run() throws {
   print(
     "PASS localhost HTTP-Range streaming (206 partial, 200 full, 403 bad token, 416 out-of-range)")
 
+  try checkQueue(Wire("127.0.0.1", pin, token), root: root)
+
   // Verify Android explicitly stopping Wi-Fi sharing notifies the connected idle Mac client.
   let idleWire = Wire("127.0.0.1", CommandLine.arguments[1], token)
   let idleLink = Wireless(idleWire)
@@ -433,4 +444,62 @@ func run() throws {
 do { try run() } catch {
   print(error)
   exit(1)
+}
+
+func checkQueue(_ wire: Wire, root: URL) throws {
+  let link = Wireless(wire)
+  let phone = Phone()
+  phone.openWireless(link, name: "Fixture")
+  let browser = Browser(autoConnect: false, phone: phone)
+  browser.onOpenWindow = {}
+  let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: dir) }
+  let files = try ["first.txt", "second.txt", "remove.txt", "last.txt"].map { name in
+    let url = dir.appendingPathComponent(name)
+    try Data(name.utf8).write(to: url)
+    return url
+  }
+  func waitFor(_ predicate: () -> Bool) {
+    let end = Date().addingTimeInterval(12)
+    while !predicate() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    precondition(
+      predicate() && browser.error == nil, browser.error ?? "Timed out waiting for queue")
+  }
+  let folder = Entry(name: "QueueTest", directory: true, id: try link.mkdir("QueueTest", .max))
+  let incoming = root.appendingPathComponent("incoming.txt")
+  try Data("from phone".utf8).write(to: incoming)
+  guard let source = try link.list(.max).first(where: { $0.name == "incoming.txt" }) else {
+    throw Failure("Missing test file")
+  }
+  browser.push([files[0]])
+  browser.push([files[1]])
+  browser.togglePause()
+  browser.push([files[2]])
+  browser.shareFiles([files[3]], dropped: true)
+  precondition(browser.paused && browser.queued.count == 3 && !browser.showDevicePicker)
+  browser.removeQueued(browser.queued[1].id)
+  browser.open([folder])
+  waitFor { !browser.readingFolder }
+  precondition(browser.path == [folder] && browser.paused && browser.queued.count == 2)
+  var received = false
+  browser.promise([source])(dir) { received = $0 == nil }
+  browser.togglePause()
+  waitFor { !browser.busy }
+  let downloaded = try Data(contentsOf: dir.appendingPathComponent(source.name))
+  precondition(received && downloaded == Data("from phone".utf8))
+  precondition(
+    browser.queued.isEmpty
+      && browser.completedTransfers.map(\.title) == [
+        "incoming.txt", "last.txt", "second.txt", "first.txt",
+      ])
+  for path in ["first.txt", "second.txt", "Download/last.txt"] {
+    let url = root.appendingPathComponent(path)
+    let data = try Data(contentsOf: url)
+    precondition(data == Data(url.lastPathComponent.utf8))
+  }
+  precondition(!fm.fileExists(atPath: root.appendingPathComponent("remove.txt").path))
+  print(
+    "PASS queue while running and paused, cancel queued item, browse concurrently and preserve destinations"
+  )
 }
