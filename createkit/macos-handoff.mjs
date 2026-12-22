@@ -14,7 +14,7 @@ const inputs = {
   package: String(release),
 }
 
-async function github(path, options = {}) {
+async function github(path, options = {}, retries = 5) {
   const response = await fetch(`https://api.github.com/repos/${repo}/actions/${path}`, {
     headers: {
       Authorization: `Bearer ${env.GH_TOKEN}`,
@@ -24,6 +24,12 @@ async function github(path, options = {}) {
     signal: AbortSignal.timeout(30000),
     ...options,
   })
+  // A newly dispatched run can take a few seconds to appear in the read API.
+  // Never replay a dispatch or cancellation.
+  if (response.status === 404 && !options.method && retries > 0) {
+    await delay(1000 * 2 ** (5 - retries))
+    return github(path, options, retries - 1)
+  }
   if (!response.ok) throw new Error(`GitHub ${path}: HTTP ${response.status}`)
   return response.status === 204 ? null : response.json()
 }

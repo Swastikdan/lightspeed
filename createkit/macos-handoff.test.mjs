@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 for (const scenario of [
+  'delayed-run',
   'no-pipeline',
   'success',
   'failure',
@@ -26,6 +27,8 @@ for (const scenario of [
     t.after(() => {
       process.env = original
     })
+    let reads = 0
+    let dispatches = 0
     let probed = false
     let cancelled = false
     let fallback = false
@@ -34,6 +37,7 @@ for (const scenario of [
     t.mock.method(globalThis, 'fetch', async (url, options) => {
       const path = new URL(url).pathname
       if (path.endsWith('/dispatches')) {
+        dispatches++
         assert.equal(JSON.parse(options.body).ref, 'feat/transfer')
         return Response.json({ workflow_run_id: 7 })
       }
@@ -52,6 +56,10 @@ for (const scenario of [
           config_source: { repo, file_path: './.circleci/config.yml' },
           checkout_source: { repo },
         })
+      }
+      if (path.endsWith('/runs/7') && scenario === 'delayed-run') {
+        if (++reads === 1) return new Response(null, { status: 404 })
+        return Response.json({ status: 'completed', conclusion: 'success' })
       }
       if (path.endsWith('/runs/7') && scenario === 'no-pipeline')
         return Response.json(
@@ -91,6 +99,8 @@ for (const scenario of [
     if (scenario === 'failure') await assert.rejects(run, /macOS job: failure/)
     else if (scenario === 'running-cancelled') await assert.rejects(run, /macOS job: cancelled/)
     else await run
+    assert.equal(dispatches, 1)
+    if (scenario === 'delayed-run') assert.equal(reads, 2)
     if (scenario === 'no-pipeline') {
       assert.equal(probed, true)
       assert.equal(cancelled, false)
