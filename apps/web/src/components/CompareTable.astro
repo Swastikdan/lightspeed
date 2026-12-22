@@ -6,7 +6,7 @@ const rows = [
   ['No Developer Options required', 'Yes', 'Yes', 'Yes', 'No', 'Yes'],
   ['USB works without phone app', 'Yes', 'Yes', 'No', 'No', 'No'],
   ['Local LAN (no internet)', 'Yes', 'Yes', 'Yes', 'Yes', 'No'],
-  ['TLS pinning + SHA-256 verify', 'Yes', 'No', 'Varies', 'No', 'Server'],
+  ['Wi-Fi device and file checks', 'Yes', 'No', 'Varies', 'No', 'Server'],
   ['Notch, menu bar % & Share menu', 'Yes', 'No', 'No', 'No', 'Partial'],
   ['Android Share → auto-pull', 'Yes', 'No', 'Manual', 'No', 'Delayed'],
   ['Trusted computers (approve once)', 'Yes', '—', 'Partial', 'Keys', 'Account'],
@@ -78,6 +78,26 @@ const rows = [
             ))}
           </tbody>
         </table>
+      </div>
+      <div class="border-t border-white/[0.08] px-5 py-5 text-[14px] leading-relaxed text-zinc-400">
+        <h3 class="font-semibold text-white">How Wi-Fi transfers are protected</h3>
+        <div class="mt-2 grid gap-3 sm:grid-cols-2 sm:gap-8">
+          <p>
+            <strong class="font-medium text-zinc-200">Is it the right device?</strong>
+            Compare the pairing code on both screens before approving. TLS encrypts the connection
+            directly between devices. Certificate pinning lets Lightspeed recognize the same device
+            when it reconnects, even if its IP address changes.
+          </p>
+          <p>
+            <strong class="font-medium text-zinc-200">Did the file arrive intact?</strong>
+            Each device calculates a fingerprint of the file using SHA-256. If even one byte
+            changes, the fingerprints won’t match and Lightspeed rejects the copy.
+          </p>
+        </div>
+        <p class="mt-3 text-[13px]">
+          TLS covers the Wi-Fi portion of a transfer. Standard USB file transfer (MTP) runs outside
+          that encrypted connection. Received files are saved as ordinary files.
+        </p>
       </div>
     </div>
   </div>
