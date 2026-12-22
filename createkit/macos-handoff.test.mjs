@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-cancelled']) {
+for (const scenario of [
+  'no-pipeline',
+  'success',
+  'failure',
+  'capacity',
+  'cancelled',
+  'running-cancelled',
+]) {
   test(`macOS routing: ${scenario}`, async (t) => {
     const original = process.env
     process.env = {
@@ -9,7 +16,9 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
       GITHUB_EVENT_NAME: 'pull_request',
       CIRCLECI_TOKEN: 'fixture',
       CIRCLECI_PROJECT_SLUG: 'fixture',
-      CIRCLECI_PIPELINE_DEFINITION_ID: scenario === 'cancelled' ? '' : 'fixture',
+      CIRCLECI_PIPELINE_DEFINITION_ID: ['no-pipeline', 'cancelled'].includes(scenario)
+        ? ''
+        : 'fixture',
       RELEASE_BRANCH: 'feat/transfer',
       GITHUB_REPOSITORY: 'owner/repo',
       RELEASE_SHA: 'a'.repeat(40),
@@ -17,6 +26,7 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
     t.after(() => {
       process.env = original
     })
+    let probed = false
     let cancelled = false
     let fallback = false
     let now = 0
@@ -29,6 +39,10 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
       }
       if (path.endsWith('/project/fixture')) return Response.json({ id: 'project-id' })
       if (path.endsWith('/projects/project-id/pipeline-definitions')) {
+        if (scenario === 'no-pipeline') {
+          probed = true
+          return Response.json({ items: [] })
+        }
         return Response.json({ items: [{ id: 'resolved' }] })
       }
       if (path.endsWith('/projects/project-id/pipeline-definitions/resolved')) {
@@ -39,6 +53,10 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
           checkout_source: { repo },
         })
       }
+      if (path.endsWith('/runs/7') && scenario === 'no-pipeline')
+        return Response.json(
+          probed ? { status: 'completed', conclusion: 'success' } : { status: 'queued' },
+        )
       if (path.endsWith('/runs/7'))
         return Response.json(
           scenario === 'capacity'
@@ -73,6 +91,10 @@ for (const scenario of ['success', 'failure', 'capacity', 'cancelled', 'running-
     if (scenario === 'failure') await assert.rejects(run, /macOS job: failure/)
     else if (scenario === 'running-cancelled') await assert.rejects(run, /macOS job: cancelled/)
     else await run
+    if (scenario === 'no-pipeline') {
+      assert.equal(probed, true)
+      assert.equal(cancelled, false)
+    }
     assert.equal(fallback, scenario === 'capacity' || scenario === 'cancelled')
   })
 }

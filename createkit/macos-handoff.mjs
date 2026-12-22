@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { runCircle } from './circleci-macos.mjs'
+import { prepareCircle } from './circleci-macos.mjs'
 
 const exec = promisify(execFile)
 const env = process.env
@@ -28,6 +28,7 @@ async function github(path, options = {}) {
   return response.status === 204 ? null : response.json()
 }
 
+let fallback
 async function runGitHub() {
   const result = await github('workflows/macos.yml/dispatches', {
     method: 'POST',
@@ -40,7 +41,7 @@ async function runGitHub() {
   const cleanup = () => cancel().finally(() => process.exit(1))
   process.once('SIGTERM', cleanup)
   process.once('SIGINT', cleanup)
-  const deadline = Date.now() + 5 * 60000
+  let deadline = Date.now() + 5 * 60000
   let started = false
   try {
     for (;;) {
@@ -71,6 +72,19 @@ async function runGitHub() {
         const { jobs } = await github(`runs/${id}/jobs`)
         started = jobs.some((job) => job.runner_id)
         if (!started && Date.now() >= deadline) {
+          try {
+            fallback = await prepareCircle(release)
+          } catch (error) {
+            console.warn(`CircleCI unavailable. Keeping GitHub queued. ${error.message}`)
+            deadline = Infinity
+            continue
+          }
+          // A runner may have picked up the job during pipeline discovery.
+          const latest = await github(`runs/${id}/jobs`)
+          if (latest.jobs.some((job) => job.runner_id)) {
+            started = true
+            continue
+          }
           await cancel()
           return false
         }
@@ -85,5 +99,6 @@ async function runGitHub() {
 
 if (!(await runGitHub())) {
   console.log('GitHub macOS runner unavailable. Starting CircleCI.')
-  await runCircle(release)
+  const runCircle = fallback ?? (await prepareCircle(release))
+  await runCircle()
 }
