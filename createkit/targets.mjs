@@ -19,7 +19,6 @@ const inputs = {
 const ci = ['.github/actions', '.github/workflows/ci.yml', 'createkit/check-tracked.sh']
 const macCI = [
   '.circleci',
-  '.github/workflows/macos.yml',
   'createkit/build.sh',
   'createkit/macos-handoff.mjs',
   'createkit/circleci-macos.mjs',

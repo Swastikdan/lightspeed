@@ -108,7 +108,7 @@ export async function prepareCircle(release) {
         // workflow. Only treat 404 as a hard failure after ten minutes.
         const allowNotFound = Date.now() - start < 10 * 60_000
         const result = await circle(`/pipeline/${id}/workflow`, undefined, allowNotFound)
-        const workflow = result?.items.find(({ name }) => name === 'macos-fallback')
+        const workflow = result?.items.find(({ name }) => name === 'macos')
         if (workflow?.status === 'success') return workflow.id
         if (workflow && !['created', 'queued', 'running'].includes(workflow.status)) {
           throw new Error(

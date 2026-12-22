@@ -21,10 +21,6 @@ const storeNotes = [
     title: 'Homebrew cask',
     body: 'Official homebrew-cask requires notability thresholds and signed apps, so Lightspeed ships a self-hosted cask inside this GitHub repository (Casks/lightspeed.rb) that CI updates on each release.',
   },
-  {
-    title: 'F-Droid',
-    body: 'The F-Droid build uses local.lightspeed and leaves updates to F-Droid. Publication is pending. Use the direct APK for now.',
-  },
 ]
 ---
 
@@ -38,8 +34,7 @@ const storeNotes = [
         Install Lightspeed on both devices.
       </h2>
       <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400 sm:text-[16.5px]">
-        MIT-licensed, open source, and distributed directly from GitHub Releases and Homebrew while
-        store submissions are prepared.
+        MIT-licensed, open source, and distributed directly from GitHub Releases and Homebrew.
       </p>
     </div>
 
@@ -105,7 +100,7 @@ brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
       </article>
     </div>
 
-    <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+    <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
       {storeNotes.map((item) => (
         <article class="rounded-2xl border border-white/[0.08] bg-surface p-6">
           <h3 class="text-[14.5px] font-semibold tracking-[-0.015em] text-white">{item.title}</h3>

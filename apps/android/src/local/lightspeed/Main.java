@@ -202,29 +202,6 @@ public class Main extends Activity implements Server.Listener {
     }
   }
 
-  void styleThreadsSwitch(Switch sw) {
-    GradientDrawable thumb = new GradientDrawable();
-    thumb.setShape(GradientDrawable.OVAL);
-    thumb.setSize(dp(22), dp(22));
-    thumb.setColor(SURFACE);
-    sw.setThumbDrawable(thumb);
-
-    StateListDrawable track = new StateListDrawable();
-    GradientDrawable on = new GradientDrawable();
-    on.setCornerRadius(dp(99));
-    on.setColor(INK);
-    on.setSize(dp(46), dp(28));
-    on.setStroke(dp(3), INK);
-    GradientDrawable off = new GradientDrawable();
-    off.setCornerRadius(dp(99));
-    off.setColor(WIFI_BAR);
-    off.setSize(dp(46), dp(28));
-    off.setStroke(dp(3), WIFI_BAR);
-    track.addState(new int[] {android.R.attr.state_checked}, on);
-    track.addState(new int[] {}, off);
-    sw.setTrackDrawable(track);
-  }
-
   LinearLayout summaryTile(LinearLayout row, String label, boolean first) {
     LinearLayout tile = new LinearLayout(this);
     tile.setOrientation(LinearLayout.VERTICAL);
@@ -848,22 +825,19 @@ public class Main extends Activity implements Server.Listener {
 
     hairline(root, 0, 0);
 
-    // Read-only toggle section (Threads sheet switch style)
     LinearLayout access = new LinearLayout(this);
     access.setOrientation(LinearLayout.VERTICAL);
     access.setPadding(dp(18), dp(12), dp(18), dp(14));
     root.addView(access, new LinearLayout.LayoutParams(-1, -2));
 
     Switch readOnlyMode = new Switch(this);
-    readOnlyMode.setMinHeight(dp(44));
-    readOnlyMode.setSwitchMinWidth(dp(46));
+    readOnlyMode.setMinHeight(dp(48));
     readOnlyMode.setSwitchPadding(dp(16));
     readOnlyMode.setTextSize(15);
     readOnlyMode.setTypeface(font(true));
     readOnlyMode.setText("Read-only over Wi-Fi");
     readOnlyMode.setTextColor(INK);
     readOnlyMode.setChecked(readOnly());
-    styleThreadsSwitch(readOnlyMode);
     readOnlyMode.setOnCheckedChangeListener(
         (button, checked) -> {
           getSharedPreferences("Main", 0).edit().putBoolean("readOnly", checked).apply();
@@ -876,7 +850,8 @@ public class Main extends Activity implements Server.Listener {
     TextView accessHint =
         text(
             access,
-            "Your computer can copy files from this phone but can’t change them over Wi-Fi.",
+            "When enabled, your computer can copy files from this phone but can’t change them"
+                + " over Wi-Fi.",
             13,
             SECONDARY,
             false);

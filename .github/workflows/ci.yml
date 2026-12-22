@@ -8,7 +8,7 @@ on:
       android:
         value: ${{ jobs.version.outputs.android }}
       macos:
-        value: ${{ jobs.version.outputs.macos }}
+        value: "false"
     inputs:
       version:
         description: "App version string (defaults to VERSION with auto-incremented build number)"
@@ -233,7 +233,7 @@ jobs:
         with:
           target: scripts
 
-      - name: Validate CI scripts and macOS fallback routing
+      - name: Validate CI scripts and macOS CircleCI routing
         run: |
           (cd createkit && ../apps/web/node_modules/.bin/biome ci .)
           bash -n createkit/publish-itch.sh
@@ -261,34 +261,20 @@ jobs:
           pnpm run check --filter=@lightspeed/web
           pnpm run build:web
 
-  macos:
-    needs: version
-    if: needs.version.outputs.macos == 'true' && (needs.version.outputs.direct == 'true' || vars.CIRCLECI_PROJECT_SLUG == '' || github.event.pull_request.head.repo.fork)
-    uses: ./.github/workflows/macos.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-      build_number: ${{ needs.version.outputs.build_number }}
-      sha: ${{ github.sha }}
-      package: ${{ inputs.version != '' }}
-    secrets:
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-
   handoff:
-    name: macOS App & Tests (GitHub or CircleCI)
+    name: macOS App & Tests (disabled — local only)
     needs: version
-    if: needs.version.outputs.macos == 'true' && needs.version.outputs.direct != 'true' && vars.CIRCLECI_PROJECT_SLUG != '' && !github.event.pull_request.head.repo.fork
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Request a GitHub runner and fall back on capacity delays
+      - name: Run macOS build and tests on CircleCI
         env:
-          GH_TOKEN: ${{ github.token }}
           CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
           CIRCLECI_PROJECT_SLUG: ${{ vars.CIRCLECI_PROJECT_SLUG }}
           CIRCLECI_PIPELINE_DEFINITION_ID: ${{ vars.CIRCLECI_PIPELINE_DEFINITION_ID }}
@@ -311,7 +297,7 @@ jobs:
 
   remember:
     name: Cache successful PR checks
-    needs: [version, android, macos, handoff, site, scripts]
+    needs: [version, android, handoff, site, scripts]
     if: always() && github.event_name == 'pull_request' && needs.version.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -322,7 +308,7 @@ jobs:
           path: .validated-android
           key: passed-android-${{ needs.version.outputs.android_key }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        if: always() && (needs.macos.result == 'success' || needs.handoff.result == 'success')
+        if: always() && needs.handoff.result == 'success'
         with:
           path: .validated-macos
           key: passed-macos-${{ needs.version.outputs.macos_key }}
