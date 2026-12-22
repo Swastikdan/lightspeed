@@ -36,6 +36,6 @@ Use **Retry** after a declined request or storage failure. If a desktop source c
 
 ## Development
 
-The native apps start the same standard-library Go helper and send JSON commands over private pipes. Go 1.25 or newer is required. Android packaging also requires the NDK (tested with 29.0.14206865). The APK includes PIE executables for arm64-v8a, armeabi-v7a, x86_64 and x86. Windows publishing includes nearby.exe, and Mac packaging signs the helper before the app bundle.
+The Mac app uses Swift, Network.framework and CryptoKit. Its tests use Go 1.25 or newer to run a compatible peer over loopback. Android 12+ uses the platform TLS exporter and Java file APIs. The default APK has no native libraries. Run `bash apps/android/tests/nearby.sh` on Linux for Android protocol tests against the Go peer. Windows uses the Go helper over private pipes and ships nearby.exe. The Mac app keeps existing Nearby identities, receipts, queued jobs and sync rules in Application Support.
 
 Run `go test -race ./...` from `apps/nearby` for loopback tests. For device verification, send in both directions for each pairing, compare the codes, decline a selection, disconnect Wi-Fi mid-file, reconnect with a different address, and compare the received files. Repeat with a second paired receiver online to confirm that only the chosen peer gets the request.

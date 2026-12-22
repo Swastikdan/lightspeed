@@ -10,7 +10,8 @@ for size in [16, 32, 128, 256, 512] {
     let side = CGFloat(size * scale)
     let rep = NSBitmapImageRep(
       bitmapDataPlanes: nil, pixelsWide: Int(side), pixelsHigh: Int(side), bitsPerSample: 8,
-      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      samplesPerPixel: isDark ? 4 : 2, hasAlpha: true, isPlanar: false,
+      colorSpaceName: isDark ? .deviceRGB : .deviceWhite,
       bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let c = NSGraphicsContext.current!.cgContext

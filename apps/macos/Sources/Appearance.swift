@@ -44,7 +44,23 @@ struct WiFiSetup: View {
   @ObservedObject var model: Browser
   @State var address = UserDefaults.standard.string(forKey: "lightspeedIP") ?? ""
 
+  @State private var contentHeight: CGFloat = 360
   var body: some View {
+    ScrollView {
+      content.padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.height
+        } action: {
+          contentHeight = $0
+        }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .frame(width: 540, height: min(contentHeight, 540))
+    .interactiveDismissDisabled(model.connecting)
+  }
+
+  private var content: some View {
     VStack(alignment: .leading, spacing: 16) {
       if model.online && !model.wireless {
         Label("USB connected", systemImage: "cable.connector").font(.title2.bold())
@@ -54,8 +70,8 @@ struct WiFiSetup: View {
         .fixedSize(horizontal: false, vertical: true)
         if !model.cableStatus.isEmpty { Text(model.cableStatus).fontWeight(.medium) }
         HStack {
-          Button("Send installer") { model.installer() }.disabled(!model.canInstall)
-          Button("Pair over USB") { model.retryCable() }.disabled(!model.canInstall)
+          AndroidDownloadButton()
+          Button("Pair over USB") { model.retryCable() }.disabled(model.busy || model.connecting)
           Spacer()
           Button("Check updates") {
             model.showWiFi = false
@@ -71,7 +87,7 @@ struct WiFiSetup: View {
           Button("Test links") {
             model.showWiFi = false
             model.runLinkTest()
-          }
+          }.disabled(model.busy)
           Button("Check updates") {
             model.showWiFi = false
             model.checkUpdates()
@@ -81,6 +97,7 @@ struct WiFiSetup: View {
             model.connecting)
         }.pointerStyle(.link)
       } else {
+        AndroidDownloadButton()
         Label("Connect your Android", systemImage: "wifi").font(.title2.bold())
         Text(
           "Tap Start sharing in Lightspeed on Android. USB File transfer starts pairing. Check the code on both devices. For Wi-Fi alone, enter the phone’s address."
@@ -88,7 +105,7 @@ struct WiFiSetup: View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
           GridRow {
             Text("Wi-Fi address")
-            TextField("192.168.1.8", text: $address)
+            TextField("192.168.1.8", text: $address).accessibilityLabel("Wi-Fi address")
           }
         }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(model.connecting)
         Label(
@@ -111,7 +128,10 @@ struct WiFiSetup: View {
           }.disabled(model.checkingUpdate)
           Spacer()
           Button("Cancel") { model.showWiFi = false }.keyboardShortcut(.cancelAction)
-          Button("Connect") { model.useWiFi(address) }.keyboardShortcut(.defaultAction)
+          Button("Connect") {
+            model.useWiFi(address.trimmingCharacters(in: .whitespacesAndNewlines))
+          }.keyboardShortcut(.defaultAction).disabled(
+            address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }.disabled(model.connecting).pointerStyle(.link)
       }
       if !model.savedDevices.isEmpty {
@@ -135,16 +155,12 @@ struct WiFiSetup: View {
             : "Lightspeed reconnects quietly while it’s in the menu bar and sharing is on. Nicknames stay on this Mac."
         )
         .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
-        ScrollView {
-          VStack(spacing: 10) {
-            ForEach(model.savedDevices) { device in
-              SavedPhoneRow(model: model, device: device)
-            }
-          }.padding(.horizontal, 2)
-        }.frame(height: min(230, CGFloat(model.savedDevices.count) * 106))
-          .disabled(model.connecting || model.busy)
+        ForEach(model.savedDevices) { device in
+          SavedPhoneRow(model: model, device: device)
+            .disabled(model.connecting)
+        }
       }
-    }.padding(24).frame(width: 490).interactiveDismissDisabled(model.connecting)
+    }
   }
 }
 
@@ -161,23 +177,24 @@ private struct SavedPhoneRow: View {
         if model.currentPin == device.pin {
           Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else if let ip = device.address, let pin = device.pin {
-          Button("Reconnect") { model.useWiFi(ip, code: pin) }
+          Button("Reconnect") { model.useWiFi(ip, code: pin) }.disabled(model.busy)
             .help("Reconnect to \(device.displayName)")
         }
       }
       HStack(spacing: 8) {
         TextField("Nickname on this Mac", text: $nickname)
           .textFieldStyle(.roundedBorder)
+          .accessibilityLabel("Nickname for " + device.name)
           .onSubmit { save() }
         Button("Save") { save() }.disabled(nickname == (device.nickname ?? ""))
-        Toggle(
-          "Auto-reconnect",
-          isOn: Binding(
-            get: { device.autoReconnect == true },
-            set: { model.setAutoReconnect(device, enabled: $0) }
-          )
-        ).toggleStyle(.switch).controlSize(.small)
       }
+      Toggle(
+        "Auto-reconnect",
+        isOn: Binding(
+          get: { device.autoReconnect == true },
+          set: { model.setAutoReconnect(device, enabled: $0) }
+        )
+      ).toggleStyle(.switch).controlSize(.small)
     }
     .padding(12)
     .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
@@ -187,5 +204,45 @@ private struct SavedPhoneRow: View {
   private func save() {
     model.renameDevice(device, to: nickname)
     nickname = model.savedDevices.first { $0.id == device.id }?.nickname ?? ""
+  }
+}
+
+struct AndroidDownloadButton: View {
+  static let address = "https://lightspeedapp.vercel.app/downloads/#android"
+  @State private var showing = false
+
+  static func code() -> CGImage? {
+    guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+    filter.setValue(Data(address.utf8), forKey: "inputMessage")
+    filter.setValue("M", forKey: "inputCorrectionLevel")
+    guard let image = filter.outputImage?.transformed(by: .init(scaleX: 10, y: 10)) else {
+      return nil
+    }
+    return CIContext().createCGImage(image, from: image.extent)
+  }
+
+  var body: some View {
+    Button {
+      showing.toggle()
+    } label: {
+      Label("Get Android app", systemImage: "qrcode").padding(.horizontal, 5).frame(minHeight: 24)
+    }.popover(isPresented: $showing) {
+      VStack(spacing: 12) {
+        Text("Lightspeed for Android").font(.headline)
+        if let image = Self.code() {
+          Image(decorative: image, scale: 2).interpolation(.none).padding(24).background(
+            .white, in: RoundedRectangle(cornerRadius: 12))
+        }
+        Text(
+          "Scan with your phone’s camera to download Lightspeed for Android 12 or newer."
+        )
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        Text(Self.address).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+        Button("Copy download link") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(Self.address, forType: .string)
+        }.buttonStyle(.bordered)
+      }.padding(20).frame(width: 340)
+    }
   }
 }

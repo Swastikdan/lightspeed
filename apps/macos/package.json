@@ -2,9 +2,6 @@
   "name": "@lightspeed/macos",
   "version": "0.0.0",
   "private": true,
-  "dependencies": {
-    "@lightspeed/android": "workspace:*"
-  },
   "scripts": {
     "compile": "bash build.sh compile",
     "build": "bash build.sh package",

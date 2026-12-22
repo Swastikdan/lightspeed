@@ -5,7 +5,7 @@ import { appendFileSync } from 'node:fs'
 const git = (...args) => execFileSync('git', args, { maxBuffer: 32 * 1024 * 1024 })
 const shared = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json', 'VERSION']
 const inputs = {
-  android: ['apps/android', 'apps/nearby'],
+  android: ['apps/android', 'apps/nearby', 'apps/macos/Tests/Nearby/interop_test.go'],
   macos: [
     'apps/macos',
     'apps/core',
@@ -23,7 +23,6 @@ const macCI = [
   'createkit/build.sh',
   'createkit/macos-handoff.mjs',
   'createkit/circleci-macos.mjs',
-  'createkit/companion.sh',
 ]
 
 function tree(ref, paths) {
@@ -49,7 +48,6 @@ for (const [target, paths] of Object.entries(inputs)) {
     `:!apps/${target}/check-format.sh`,
     `:!apps/${target}/.swift-format`,
   ]
-  if (target === 'macos' || target === 'android') product.push('apps/nearby')
   if (target === 'macos') product.push('apps/core')
   const scope = release ? product : validation
   const changed = git('diff', '--name-only', '-z', base, 'HEAD', '--', ...scope).length > 0

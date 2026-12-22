@@ -20,7 +20,14 @@
 
 ---
 
-**Development preview** · [Nearby sharing across Mac, Windows and Android](docs/nearby.md) · [Windows x64 setup and resumable transfers on Mac and Windows](docs/resume.md)
+[Changelog](https://lightspeedapp.vercel.app/changelog/) · [Nearby sharing across Mac, Windows and Android](docs/nearby.md) · [Windows x64 setup and resumable transfers on Mac and Windows](docs/resume.md)
+
+## What’s new
+
+- **Smaller downloads.** Nearby now runs directly in Swift on Mac and Java on Android. One APK of about 100 KB supports all CPU architectures on **Android 12 and newer**. Android 11 users can keep their [previous build](https://github.com/Swastikdan/lightspeed/releases/tag/v0.0.16).
+- **Easier setup.** Choose **Get Android app** on Mac and scan the QR code with your phone. The Mac download no longer includes an APK. Downloading the phone app requires internet access. USB transfers still work offline.
+- **Fewer interruptions.** Drop files on the notch or menu bar to send to the only connected phone’s Downloads folder. Hold Option to choose a destination. Queue more files while a transfer is running or paused, remove individual items, and keep browsing over Wi-Fi.
+- **Faster recovery.** Trusted phones reconnect sooner. Android overlaps storage and network operations and checks the received files before marking a transfer complete.
 
 ## What Lightspeed does
 
@@ -34,7 +41,7 @@ The separate Android storage browser supports additional features.
 
 - **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
 - **File preview** — Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
-- **Native apps** — Built with SwiftUI, WPF and Android views, with a shared Go helper. No Electron, no accounts, no ads, no Java install needed.
+- **Native apps** — Built with SwiftUI, WPF and Android views. Nearby runs in Swift on Mac and Java on Android 12+. Windows uses a Go helper. No Electron, no accounts, no ads, no Java install needed.
 - **Self-updating without clutter** — Mac and Android download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
 
 ## Screenshots
@@ -45,7 +52,7 @@ The separate Android storage browser supports additional features.
   <img src="docs/screenshots/macos-home.png" width="820" alt="Lightspeed for macOS transferring 9GB FILE.mkv at 91.5 MB/s across USB and Wi-Fi">
 </p>
 
-### Android companion (`v0.0.2` · monochrome redesign)
+### Android companion (Android 12+)
 
 | Home workspace | First-run setup gate |
 | :---: | :---: |
@@ -77,7 +84,7 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | **Mac notch, menu bar & Share menu** | **Yes** | No | Partial | No | Partial |
 | **Android Share Sheet → selected device** | **Yes** | No | Manual | No | Sync delay |
 | **Trusted devices (approve once)** | **Yes** | N/A | Partial | ADB keys | Account |
-| **Android companion size** | **~10 MB universal APK** | — | 15–50 MB | — | 100+ MB |
+| **Android companion size** | **~100 KB APK** | — | 15–50 MB | — | 100+ MB |
 
 ## Connection modes
 
@@ -85,7 +92,7 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | :--- | :--- | :--- |
 | **Nearby** | Choose a device and compare six digits on first contact | Direct, resumable transfers over the local network. The receiver approves each new selection. |
 | **USB only** | Plug in a data cable and select **File transfer** | Standard wired MTP transfer. No phone app required. |
-| **Wi-Fi only** | Install `Lightspeed.apk`, tap **Start sharing**, enter the address on Mac, and confirm the 4-digit code | Encrypted TLS 1.3/1.2 transfer over your local network. |
+| **Wi-Fi only** | Install the [Android APK](https://lightspeedapp.vercel.app/downloads/#android), tap **Start sharing**, enter the address on Mac, and confirm the 4-digit code | Encrypted TLS 1.3/1.2 transfer over your local network. |
 | **USB + Wi-Fi** | Start sharing in the Android app on the same Wi-Fi, then plug in USB (**File transfer**) | Match the displayed code and approve both devices once. Trusted pairs reconnect automatically and split files ≥ 2 MiB across USB + parallel Wi-Fi streams, verified by SHA-256. |
 
 ### Transferring folders in either direction
@@ -131,7 +138,7 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 ### Flat RAM usage (even on 10–20 GB files)
 
 - **Mac:** streams fixed slices with `autoreleasepool` — measured **89.7 MB RSS** on a 512 MiB upload.
-- **Android:** compiled to native ARM64 via ART (no Java install needed), reuses one **512 KB** buffer per worker (**≤ 4 MB** max across all 8 workers).
+- **Android:** the storage server reuses one 512 KiB buffer per worker. Nearby uses up to two 512 KiB transfer buffers per large transfer so storage and network operations can overlap.
 
 ## Security model
 
@@ -160,7 +167,7 @@ brew install --cask swastikdan/lightspeed/lightspeed
 ### Direct download
 
 - **macOS (`Lightspeed-macOS.dmg`):** Open the disk image, drag Lightspeed to Applications, then eject the image and open Lightspeed from Applications. On a first install you can also double-click the app in the image and choose **Install and Open** if available. The ZIP remains available for automatic updates and Homebrew. Verify checksums against `SHA256SUMS.txt` from the same release (`shasum -a 256 -c SHA256SUMS.txt`). Mac releases are self-signed. If macOS blocks a verified download, use **System Settings → Privacy & Security → Open Anyway**. To enable the Share menu extension, right-click any file → **Share → Edit Extensions…** and enable **Lightspeed**.
-- **Android (`Lightspeed.apk`):** Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications and background activity are optional.
+- **[Android downloads](https://lightspeedapp.vercel.app/downloads/#android)** — Download `Lightspeed.apk` for **Android 12 or newer** on any processor. Install once (if upgrading from an older `1.x` / `2.0.0` test APK, uninstall it once first since `v0.0.1` reset `versionCode` to `1`). Complete setup by granting **All files access**. Notifications and background activity are optional.
 
 ### Signing, notarization & store availability
 
@@ -195,7 +202,9 @@ Install Node.js 22 and pnpm 10.30.3, then run `pnpm install --frozen-lockfile` a
 | `@lightspeed/android` | [Android companion](apps/android/) | `pnpm run build:android` | `apps/android/dist/Lightspeed.apk` |
 | `@lightspeed/macos` | [Swift app, extension and tests](apps/macos/) | `pnpm run build:macos` | `apps/macos/dist/Lightspeed.app` |
 
-The Mac workspace depends on Android. Turbo compiles the native apps in parallel and waits for the signed APK before packaging the Mac app. The web workspace builds independently. CI downloads the Android job’s signed APK and runs the Mac `bundle` task to embed that exact artifact.
+The single APK uses Android 12’s TLS APIs and contains no native libraries. On Mac, choose **Get Android app** and scan the QR code to download directly on your phone. USB file transfer works offline without the Android app.
+
+Mac packaging is independent of Android. The Mac app uses native Swift for Nearby sharing and generates the Android download QR code locally.
 
 ### Prerequisites
 
@@ -222,17 +231,19 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 ## CI/CD & Releases
 
-[PR validation](.github/workflows/ci.yml) selects Android, macOS and web from the diff against the PR base. The jobs run in parallel. Android server and fixture changes also run the Mac TLS tests. Successful workspace checks are cached by input tree within the PR, even when another job fails. A failed check runs again on the next push. PR APKs use a temporary signing key. Mac PR bundles use the latest published APK.
+[PR validation](.github/workflows/ci.yml) selects Android, macOS and web from the diff against the PR base. The jobs run in parallel. Android server and fixture changes also run the Mac TLS tests. Successful workspace checks are cached by input tree within the PR, even when another job fails. A failed check runs again on the next push. PR APKs use a temporary signing key.
 
-[Release](.github/workflows/release.yml) handles merged PRs on `main`. It compares native inputs with the last published release and builds only changed native apps. A Mac release embeds the new signed APK when both apps changed, or the verified previous APK for Mac-only changes. GitHub and itch.io receive the changed binaries and checksums. The shared release tag follows the existing version scheme. Each platform keeps its own last shipped version, notes, URL and checksum in the itch.io update manifest. Web-only merges deploy through Vercel and skip native publication.
+[Release](.github/workflows/release.yml) handles merged PRs on `main`. It compares native inputs with the last published release and builds only changed native apps. GitHub and itch.io receive the changed binaries and checksums. The shared release tag follows the existing version scheme. Each platform keeps its own last shipped version, notes, URL and checksum in the itch.io update manifest. Web-only merges deploy through Vercel and skip native publication.
 
-Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
+For a combined release, the workflow prefers tested local builds when a matching manifest exists. Build the Mac app locally with the release version and build number, then run `bash createkit/build.sh stage`. Build Android on the Android box with the same version and a temporary key. Upload `Lightspeed-macOS.zip` and `Lightspeed.apk` to a draft named `staging-<version>`. Commit their SHA-256 checksums in `.github/staged/<version>.sha256` and the SHA-256 of `git ls-tree HEAD apps/android apps/core apps/nearby apps/macos` in `.github/staged/<version>.tree`. The workflow checks both inputs before re-signing. The signing runner can use Intel hardware because it never runs the Apple Silicon app. Without a matching manifest the hosted build path remains available.
+
+The [website changelog](https://lightspeedapp.vercel.app/changelog/) reads stable GitHub releases automatically. Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
 ### macOS runner fallback
 
-With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it cancels that request and sends the same revision to CircleCI. A failed build or test stays failed. The coordinator dispatches the source branch’s workflow. Fork PRs, branches missing the latest base commit and repositories without a project slug run directly on GitHub. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline.
+With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it checks for a matching CircleCI pipeline before cancelling the GitHub request. If pipeline discovery fails, the request stays in the GitHub queue. If GitHub ends a run before assigning a Mac runner, the coordinator retries the same revision up to twice. A failed build or test stays failed. The coordinator dispatches the source branch’s workflow. Fork PRs, branches missing the latest base commit and repositories without a project slug run directly on GitHub. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline.
 
-CircleCI retrieves the public Android artifact through nightly.link and verifies its SHA-256 against the Android job before packaging. The Android signing key stays on GitHub. GitHub compares the embedded APK to the original before publishing.
+CircleCI packages the Mac app independently. The Android signing key stays on GitHub.
 
 The Mac bundle ID is `local.lightspeed.app` and the Finder extension is `local.lightspeed.app.share`. From 0.0.9 or earlier, quit the app, manually replace it in Applications and enable the new extension. Previous settings and pairings do not transfer.
 

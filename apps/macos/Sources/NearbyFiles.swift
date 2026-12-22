@@ -1,0 +1,240 @@
+import CryptoKit
+import Foundation
+
+func validNearbyID(_ value: String) -> Bool {
+  value.utf8.count == 64
+    && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+}
+
+struct NearbyEntry: Codable, Equatable {
+  let Path, Hash: String
+  let Size: Int64
+  let Directory: Bool
+}
+
+struct NearbyOffer: Codable {
+  var Sync: String?
+  let ID: String
+  var Files: [NearbyEntry]
+
+  func validate() throws -> Int64 {
+    guard validNearbyID(ID), Sync.map(validNearbyID) ?? true, (1...50000).contains(Files.count)
+    else { throw NearbyFailure("Invalid selection") }
+    var seen = Set<String>()
+    var total: Int64 = 0
+    for item in Files {
+      let path = item.Path
+      guard !path.isEmpty, path.utf8.count <= 4096, !path.contains("\\"), !path.contains(":"),
+        !path.contains("\0"),
+        !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
+          $0.isEmpty || $0 == "." || $0 == ".."
+        }),
+        seen.insert(path.lowercased()).inserted,
+        (0...(1 << 50)).contains(item.Size), total <= 1 << 55,
+        item.Directory ? item.Size == 0 && item.Hash.isEmpty : validNearbyID(item.Hash)
+      else { throw NearbyFailure("Invalid or duplicate file in selection") }
+      total += item.Size
+    }
+    return total
+  }
+
+  // The original Go receiver keyed receipts by the exact encoding/json field order.
+  func receipt(_ sender: String) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    func quote(_ path: String) throws -> String {
+      String(decoding: try encoder.encode(path), as: UTF8.self)
+        .replacingOccurrences(of: "&", with: "\\u0026")
+        .replacingOccurrences(of: "<", with: "\\u003c")
+        .replacingOccurrences(of: ">", with: "\\u003e")
+        .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+        .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    }
+    var text = sender + "{"
+    if let Sync { text += "\"Sync\":\"\(Sync)\"," }
+    text += "\"ID\":\"\(ID)\",\"Files\":["
+    for (i, file) in Files.enumerated() {
+      if i > 0 { text += "," }
+      text +=
+        "{\"Path\":\(try quote(file.Path)),\"Hash\":\"\(file.Hash)\",\"Size\":\(file.Size),\"Directory\":\(file.Directory)}"
+    }
+    return nearbyHash(Data((text + "]}").utf8))
+  }
+}
+
+struct NearbyJob: Codable {
+  let Target: NearbyDevice
+  var Offer: NearbyOffer
+  var Sources: [String]
+  var Hold = ""
+
+  static func prepare(_ urls: [URL], for peer: NearbyDevice, rule: NearbyRule? = nil) throws
+    -> NearbyJob?
+  {
+    var job = NearbyJob(
+      Target: peer,
+      Offer: NearbyOffer(Sync: rule?.ID, ID: nearbyHash(Data(UUID().uuidString.utf8)), Files: []),
+      Sources: [])
+    var count = 0
+    func visit(_ url: URL, _ path: String) throws {
+      count += 1
+      guard count <= 50000, path.utf8.count <= 4096 else {
+        throw NearbyFailure("Selection too large")
+      }
+      let item = try local(url)
+      let hash = item.directory ? "" : try NearbyDisk.source(url.path).checksum(Int64(item.size))
+      let entry = NearbyEntry(
+        Path: path, Hash: hash, Size: item.directory ? 0 : Int64(item.size),
+        Directory: item.directory)
+      if rule?.Delivered[path] != entry {
+        job.Offer.Files.append(entry)
+        job.Sources.append(url.path)
+      }
+      if item.directory {
+        for child in try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil).sorted(
+          by: { $0.path < $1.path })
+        {
+          try visit(child, path + "/" + child.lastPathComponent)
+        }
+      }
+    }
+    for url in urls { try visit(url, url.lastPathComponent) }
+    if job.Sources.isEmpty { return nil }
+    _ = try job.Offer.validate()
+    return job
+  }
+}
+
+struct NearbyRule: Codable {
+  let ID, PeerID, Folder: String
+  var Delivered: [String: NearbyEntry] = [:]
+  var Pending = ""
+}
+
+extension FileHandle {
+  func hashBytes(_ length: Int64, into hash: inout SHA256) throws {
+    var left = length
+    while left > 0 {
+      guard let bytes = try read(upToCount: min(Int(left), 1 << 20)), !bytes.isEmpty else {
+        throw NearbyFailure("Source changed while reading")
+      }
+      hash.update(data: bytes)
+      left -= Int64(bytes.count)
+    }
+  }
+  func checksum(_ size: Int64) throws -> String {
+    var hash = SHA256()
+    try hashBytes(size, into: &hash)
+    return hash.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+}
+
+// Keep every receiver operation relative to an open directory descriptor. A
+// symlink in Downloads must never redirect a resumed write or a sync rename.
+final class NearbyDisk {
+  let fd: Int32
+  private init(fd: Int32) { self.fd = fd }
+  deinit { close(fd) }
+  static func downloads(_ url: URL) throws -> NearbyDisk {
+    try fm.createDirectory(at: url, withIntermediateDirectories: true)
+    let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard fd >= 0 else { throw POSIXError(.EACCES) }
+    return NearbyDisk(fd: fd)
+  }
+
+  func directory(_ path: String, create: Bool = true) throws -> NearbyDisk {
+    var dir = self
+    for part in path.split(separator: "/") {
+      let name = String(part)
+      if create && mkdirat(dir.fd, name, 0o700) != 0 && errno != EEXIST {
+        throw POSIXError(.EACCES)
+      }
+      let next = openat(dir.fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard next >= 0 else { throw NearbyFailure("Unsafe or unavailable folder: " + name) }
+      dir = NearbyDisk(fd: next)
+    }
+    return dir
+  }
+
+  func parent(_ path: String, create: Bool = true) throws -> (NearbyDisk, String) {
+    let parts = path.split(separator: "/")
+    guard let name = parts.last else { throw NearbyFailure("Invalid path") }
+    return (try directory(parts.dropLast().joined(separator: "/"), create: create), String(name))
+  }
+
+  func exists(_ name: String) throws -> Bool {
+    var info = stat()
+    if fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 { return true }
+    guard errno == ENOENT else { throw POSIXError(.EACCES) }
+    return false
+  }
+
+  static func source(_ path: String) throws -> FileHandle {
+    let file = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    return try regular(file, singleLink: false)
+  }
+  private static func regular(_ file: Int32, singleLink: Bool) throws -> FileHandle {
+    var info = stat()
+    guard file >= 0, fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      !singleLink || info.st_nlink == 1
+    else {
+      if file >= 0 { close(file) }
+      throw NearbyFailure("File unavailable or unsafe")
+    }
+    return FileHandle(fileDescriptor: file, closeOnDealloc: true)
+  }
+  func file(_ name: String, write: Bool = false) throws -> FileHandle {
+    let flags = (write ? O_RDWR | O_CREAT : O_RDONLY) | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+    return try Self.regular(openat(fd, name, flags, 0o600), singleLink: true)
+  }
+  func move(_ name: String, to dir: NearbyDisk, as target: String) throws {
+    guard renameatx_np(fd, name, dir.fd, target, UInt32(RENAME_EXCL)) == 0 else {
+      throw NearbyFailure("Cannot publish " + name)
+    }
+  }
+
+  func verify(_ offer: NearbyOffer) throws {
+    for item in offer.Files {
+      if item.Directory { _ = try directory(item.Path, create: false); continue }
+      let (parent, name) = try parent(item.Path, create: false)
+      let handle = try parent.file(name)
+      guard try handle.checksum(item.Size) == item.Hash, try handle.seekToEnd() == UInt64(item.Size)
+      else {
+        throw NearbyFailure("File changed during transfer: " + item.Path)
+      }
+    }
+  }
+
+  func publish(_ offer: NearbyOffer, stage: String, folder: String) throws {
+    let scratch = try directory(stage, create: false)
+    try scratch.verify(offer)
+    guard offer.Sync != nil else { try move(stage, to: self, as: folder); return }
+    let output = try directory(folder)
+    for item in offer.Files {
+      if item.Directory { _ = try output.directory(item.Path); continue }
+      let (from, name) = try scratch.parent(item.Path, create: false)
+      let (to, _) = try output.parent(item.Path)
+      if try to.exists(name) {
+        let previous = try to.file(name)
+        let size = try previous.seekToEnd()
+        try previous.seek(toOffset: 0)
+        if size == UInt64(item.Size), try previous.checksum(item.Size) == item.Hash {
+          guard unlinkat(from.fd, name, 0) == 0 else { throw POSIXError(.EACCES) }
+          continue
+        }
+        try to.move(name, to: to, as: name + ".previous-" + UUID().uuidString)
+      }
+      try from.move(name, to: to, as: name)
+    }
+    for item in offer.Files.reversed() {
+      var parts = item.Path.split(separator: "/")
+      if !item.Directory { parts.removeLast() }
+      while let part = parts.popLast() {
+        if let dir = try? scratch.directory(parts.joined(separator: "/"), create: false) {
+          _ = unlinkat(dir.fd, String(part), AT_REMOVEDIR)
+        }
+      }
+    }
+    _ = unlinkat(fd, stage, AT_REMOVEDIR)
+  }
+}

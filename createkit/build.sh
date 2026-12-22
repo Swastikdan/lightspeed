@@ -6,9 +6,9 @@ export LIGHTSPEED_VERSION="${LIGHTSPEED_VERSION:-$(tr -d '[:space:]' < VERSION)}
 export LIGHTSPEED_BUILD="${LIGHTSPEED_BUILD:-2}"
 
 package_assets() {
-  local app=apps/macos/dist/Lightspeed.app apk=apps/android/dist/Lightspeed.apk
+  local app=apps/macos/dist/Lightspeed.app
   codesign --verify --deep --strict "$app"
-  cmp "$apk" "$app/Contents/Resources/Lightspeed.apk"
+  test ! -e "$app/Contents/Resources/Lightspeed.apk"
   mkdir -p dist
   ditto -c -k --keepParent "$app" dist/Lightspeed-macOS.zip
   if [ -n "${MACOS_CODESIGN_IDENTITY:-}" ] && [ "${MACOS_CODESIGN_IDENTITY}" != "-" ]; then
@@ -27,12 +27,15 @@ package_assets() {
     fi
   fi
   # Only the final signer creates the release DMG.
-  local files=(Lightspeed-macOS.zip Lightspeed.apk)
+  local files=(Lightspeed-macOS.zip)
   if [ "${1:-}" != stage ]; then
     bash apps/macos/tools/dmg.sh
     files+=(Lightspeed-macOS.dmg)
   fi
-  cp "$apk" dist/Lightspeed.apk
+  if [ "${1:-}" = all ]; then
+    cp apps/android/dist/Lightspeed.apk dist/
+    files+=(Lightspeed.apk)
+  fi
   (cd dist && shasum -a 256 "${files[@]}" > SHA256SUMS.txt)
   cat dist/SHA256SUMS.txt
 }
@@ -44,7 +47,7 @@ case "${1:-all}" in
   test) pnpm test ;;
   all) pnpm run build ;;
   stage|package) package_assets "$1" ;;
-  release) pnpm run check && pnpm run build && pnpm test && package_assets ;;
+  release) pnpm run check && pnpm run build && pnpm test && package_assets all ;;
   -h|--help|help) echo "Usage: createkit/build.sh [all|android|mac|site|test|stage|package|release]" ;;
   *) echo "Unknown target: $1" >&2; exit 1 ;;
 esac

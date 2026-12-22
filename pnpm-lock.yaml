@@ -14,11 +14,7 @@ importers:
 
   apps/android: {}
 
-  apps/macos:
-    dependencies:
-      '@lightspeed/android':
-        specifier: workspace:*
-        version: link:../android
+  apps/macos: {}
 
   apps/web:
     dependencies:

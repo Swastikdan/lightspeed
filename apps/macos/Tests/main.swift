@@ -309,13 +309,24 @@ precondition(
   Browser.migrateDevices(savedPhones, lastPin: "old-pin", enabled: true)[1].autoReconnect == false)
 migrated[0].setNickname("  ")
 precondition(migrated[0].nickname == nil)
-precondition([0, 1, 2, 3, 4, 100].map(Browser.retryDelay) == [5, 15, 30, 60, 120, 120])
+precondition([0, 1, 2, 3, 4, 5, 100].map(Browser.retryDelay) == [2, 5, 15, 30, 60, 120, 120])
 print("PASS same-model phones, nickname persistence, opt-out migration and reconnect backoff")
 let moved = PhoneDiscovery.candidates(
   ["192.168.1.6", "192.168.1.6", "8.8.8.8", "bad"], saved: "192.168.1.5")
 precondition(moved == ["192.168.1.6", "192.168.1.5"])
 precondition(PhoneDiscovery.candidates(["10.1.0.5"], saved: nil) == ["10.1.0.5"])
 print("PASS rediscovered private addresses precede the last saved IP")
+
+let discovered = NearbyDevice(
+  ID: "other", Name: "Phone", IP: "192.168.1.7", Online: true, Known: false)
+let paired = NearbyDevice(ID: "paired", Name: "Phone", IP: "192.168.1.6", Online: true, Known: true)
+let offline = NearbyDevice(
+  ID: "saved", Name: "Phone", IP: "192.168.1.8", Online: false, Known: true)
+precondition(!Browser.directDrop(connected: false, address: nil, peers: [paired]))
+precondition(Browser.directDrop(connected: true, address: nil, peers: [offline, discovered]))
+precondition(Browser.directDrop(connected: true, address: paired.IP, peers: [paired, discovered]))
+precondition(!Browser.directDrop(connected: true, address: discovered.IP, peers: [paired]))
+print("PASS drop routing for USB, duplicate discovery, offline and multiple paired peers")
 
 let appDelegate = MacAppDelegate()
 precondition(!appDelegate.applicationShouldTerminateAfterLastWindowClosed(app))
@@ -324,7 +335,7 @@ let shareBrowser = Browser(autoConnect: false)
 shareBrowser.savedDevices = []
 shareBrowser.onOpenWindow = { windowOpened = true }
 let queuedFile = root.appendingPathComponent(".empty")
-shareBrowser.shareFiles([queuedFile])
+shareBrowser.shareFiles([queuedFile], dropped: true)
 precondition(windowOpened && shareBrowser.pendingShareURLs == [queuedFile])
 precondition(shareBrowser.showDevicePicker)
 precondition(!Browser.requiresInteractiveApproval(trusted: true, savedMatches: true))
@@ -332,3 +343,14 @@ precondition(Browser.requiresInteractiveApproval(trusted: false, savedMatches: t
 precondition(Browser.requiresInteractiveApproval(trusted: true, savedMatches: false))
 precondition(Browser.requiresInteractiveApproval(trusted: false, savedMatches: false))
 print("PASS background lifecycle, offline share queueing, and interactive approval guard")
+
+try testNearby(base.appendingPathComponent("interop"), helper: CommandLine.arguments[1])
+
+guard let qr = AndroidDownloadButton.code(),
+  let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)
+else { fatalError("QR code unavailable") }
+let features = reader.features(in: CIImage(cgImage: qr))
+precondition(
+  (features.first as? CIQRCodeFeature)?.messageString
+    == "https://lightspeedapp.vercel.app/downloads/#android")
+print("PASS Android QR decodes to the Android downloads page")

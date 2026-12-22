@@ -166,10 +166,12 @@ final class Wire {
 final class Wireless {
   let wire: Wire
   let usb = Phone()
+  private let pathLock = NSLock()
   private var paths: [UInt32: String] = [.max: ""]
   private var ids = [String: UInt32]()
   private var next: UInt32 = 0
   private(set) var trusted = false
+  private var capabilities: Set<String>?
   var marker = ""
   var lastUSB: UInt64 = 0, lastWiFi: UInt64 = 0
   var readyInfo: String { "ready,\(lastUSB),\(lastWiFi),\(usb.connected ? 2:1)" }
@@ -205,6 +207,7 @@ final class Wireless {
     else {
       throw Failure("Invalid phone response.")
     }
+    capabilities = nil
     alive = true
     trusted = fields[2] == "trusted"
     marker = fields[1]
@@ -228,7 +231,9 @@ final class Wireless {
     alive = false
   }
   func path(_ id: UInt32) throws -> String {
-    guard let p = paths[id] else { throw Failure("Folder changed. Refresh and try again.") }
+    guard let p = pathLock.withLock({ paths[id] }) else {
+      throw Failure("Folder changed. Refresh and try again.")
+    }
     return p
   }
   func child(_ parent: UInt32, _ name: String) throws -> String {
@@ -237,6 +242,8 @@ final class Wireless {
     return base.isEmpty ? name : base + "/" + name
   }
   func identifier(_ path: String) -> UInt32 {
+    pathLock.lock()
+    defer { pathLock.unlock() }
     if let id = ids[path] { return id }
     next += 1
     ids[path] = next
@@ -252,7 +259,18 @@ final class Wireless {
         return result
       }
     }
-    let text = String(decoding: try wire.call("list", path(parent)), as: UTF8.self)
+    return try listing(parent, using: wire)
+  }
+
+  // The transfer owns its socket and the USB handle, even when paused.
+  func browse(_ parent: UInt32) throws -> [Entry] {
+    let reader = Wire(wire.ip, wire.pin, wire.token)
+    defer { reader.close() }
+    return try listing(parent, using: reader)
+  }
+
+  private func listing(_ parent: UInt32, using reader: Wire) throws -> [Entry] {
+    let text = String(decoding: try reader.call("list", path(parent)), as: UTF8.self)
     return try text.split(separator: "\n").map { line in
       let row = line.split(separator: " ")
       guard row.count == 3, let size = UInt64(row[1]),
@@ -280,6 +298,8 @@ final class Wireless {
           upTo: source.lastIndex(of: "/").map { source.index(after: $0) } ?? source.startIndex))
       + name
     try wire.call("move", source, to: dest)
+    pathLock.lock()
+    defer { pathLock.unlock() }
     ids[source] = nil
     ids[dest] = id
     paths[id] = dest
@@ -288,6 +308,8 @@ final class Wireless {
     let source = try path(id)
     guard !source.isEmpty else { throw Failure("Cannot delete shared storage.") }
     try wire.call("remove", source)
+    pathLock.lock()
+    defer { pathLock.unlock() }
     paths[id] = nil
     ids[source] = nil
   }
@@ -569,17 +591,23 @@ extension Wireless {
       })
   }
 
+  func hello(timeout: Double) throws {
+    let response = try wire.call("hello", to: readyInfo, timeout: timeout)
+    capabilities = Set(
+      String(decoding: response, as: UTF8.self).components(separatedBy: "\n").dropFirst(2))
+  }
+
   func supports(_ feature: String) throws -> Bool {
-    let capabilities: Data
+    if !alive { return false }
+    if let capabilities { return capabilities.contains(feature) }
     do {
-      capabilities = try wire.call("hello")
+      try hello(timeout: 18)
     } catch let error as WireError {
       guard !error.stopped, usb.connected else { throw error }
       alive = false
-      capabilities = Data()
+      return false
     }
-    return String(decoding: capabilities, as: UTF8.self).split(separator: "\n").contains(
-      Substring(feature))
+    return capabilities?.contains(feature) == true
   }
 
   func reportSent(_ item: Entry) {
@@ -676,7 +704,7 @@ extension Wireless {
       }
     }
     let first = claim()
-    let snapshot = paths
+    let snapshot = pathLock.withLock { paths }
     DispatchQueue.concurrentPerform(iterations: workers) { index in
       let worker: Wireless
       if index == 0 {

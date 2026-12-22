@@ -57,6 +57,9 @@ func (n *Node) saveBatch(w wire, o Offer, key string, total int64) error {
 		done += f.Size
 	}
 	dir.Close()
+	if total >= 2<<20 {
+		n.status("Verifying received files…")
+	}
 	if e = verify(root, stage, o); e != nil {
 		return e
 	}

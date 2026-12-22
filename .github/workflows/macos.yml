@@ -6,14 +6,12 @@ on:
     inputs:
       version: { required: true, type: string }
       build_number: { required: true, type: string }
-      source_run: { required: true, type: string }
       sha: { required: true, type: string }
       package: { required: true, type: boolean }
   workflow_dispatch:
     inputs:
       version: { required: true, type: string }
       build_number: { required: true, type: string }
-      source_run: { required: true, type: string }
       sha: { required: true, type: string }
       package: { required: true, type: boolean }
 
@@ -66,12 +64,6 @@ jobs:
       - name: Run unit and TLS companion tests
         run: pnpm test
 
-      - name: Retrieve companion APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ inputs.source_run }}
-        run: bash createkit/companion.sh
-
       - name: Build macOS app & Share Extension
         env:
           TURBO_TEAM: ${{ vars.TURBO_TEAM }}
@@ -79,7 +71,7 @@ jobs:
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (inputs.package && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
           pnpm exec turbo run bundle --filter=@lightspeed/macos
-          cmp apps/android/dist/Lightspeed.apk apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
+          test ! -e apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
           codesign --verify --deep --strict apps/macos/dist/Lightspeed.app
           codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
 

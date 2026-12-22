@@ -78,13 +78,13 @@ struct LightspeedApp: App {
           Button("Enclosing Folder") { model.up(model.activeRemote) }
             .keyboardShortcut(.upArrow, modifiers: .command)
             .disabled(
-              model.activeRemote ? model.busy || model.path.isEmpty : model.folder.path == "/")
+              model.activeRemote
+                ? !model.canBrowsePhone || model.path.isEmpty : model.folder.path == "/")
         }
         CommandGroup(after: .newItem) {
           Button("Refresh") {
-            model.browse(model.folder)
-            model.check(force: true)
-          }.keyboardShortcut("r").disabled(model.busy)
+            model.refresh()
+          }.keyboardShortcut("r")
         }
       }
   }
@@ -109,24 +109,19 @@ struct Home: View {
         Button {
           transfers.toggle()
         } label: {
-          Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
-        }.popover(isPresented: $transfers) { TransferCenter(model: model) }
+          HStack(spacing: 4) {
+            Image(systemName: "arrow.up.arrow.down.circle")
+            if !model.queued.isEmpty { Text("\(model.queued.count)").monospacedDigit() }
+          }.frame(minWidth: 30, minHeight: 30)
+        }.help("Transfers and queue").accessibilityLabel("Transfers").popover(
+          isPresented: $transfers
+        ) { TransferCenter(model: model, display: model.display) }
         Button {
           devices.toggle()
         } label: {
-          Image(systemName: "antenna.radiowaves.left.and.right")
+          Image(systemName: "antenna.radiowaves.left.and.right").frame(width: 30, height: 30)
         }.help("Nearby devices and transfers").popover(isPresented: $devices) {
-          VStack(alignment: .leading, spacing: 12) {
-            Text("Nearby devices").font(.headline)
-            ScrollView { NearbyList(nearby: model.nearby) }.frame(height: 240)
-            Button("Send files or folders…") {
-              devices = false
-              let panel = NSOpenPanel()
-              panel.canChooseDirectories = true
-              panel.allowsMultipleSelection = true
-              if panel.runModal() == .OK { model.shareFiles(panel.urls) }
-            }
-          }.padding(18).frame(width: 400)
+          NearbyPanel(model: model) { devices = false }
         }
         Spacer()
         HStack(spacing: 7) {
@@ -153,12 +148,12 @@ struct Home: View {
           }.frame(width: 30, height: 30)
         }.help("Check for Updates").disabled(model.checkingUpdate).focusEffectDisabled()
         Button {
-          model.browse(model.folder)
-          model.check(force: true)
+          model.refresh()
         } label: {
           Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .medium)).frame(
             width: 30, height: 30)
-        }.help("Refresh (⌘R)").disabled(model.busy || model.connecting).focusEffectDisabled()
+        }.help(model.copying && !model.canBrowsePhone ? "Refresh Mac files (⌘R)" : "Refresh (⌘R)")
+          .focusEffectDisabled()
         Button {
           model.setupMessage = ""
           model.showWiFi = true
@@ -169,7 +164,7 @@ struct Home: View {
           )
           .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 14).frame(height: 32)
           .foregroundStyle(Color(nsColor: .labelColor))
-        }.buttonStyle(LightspeedButton(glass: true)).disabled(model.busy || model.connecting)
+        }.buttonStyle(LightspeedButton(glass: true)).disabled(model.connecting)
           .focusEffectDisabled()
       }.padding(.horizontal, 20).frame(height: 60)
       Divider()
@@ -231,15 +226,8 @@ struct Home: View {
               .help("Send and read back a temporary 48 MiB file, then delete it")
             Divider().frame(height: 12)
             Button("Disconnect Wi-Fi") { model.useUSB() }.disabled(model.busy || model.connecting)
-          } else if model.canInstall {
-            Button {
-              model.installer()
-            } label: {
-              Label("Send Android installer", systemImage: "arrow.down.to.line").padding(
-                .horizontal, 6
-              ).frame(height: 26)
-            }
-            .help("Copy Lightspeed.apk to the phone’s Download folder")
+          } else {
+            AndroidDownloadButton()
           }
         }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).frame(
           height: 36)
@@ -329,7 +317,8 @@ struct Home: View {
           Menu("Storage") {
             ForEach(model.volumes) { v in Button(v.name) { model.open([], volume: v.id) } }
           }
-          .menuStyle(.borderlessButton).fixedSize().disabled(model.busy).pointerStyle(.link)
+          .menuStyle(.borderlessButton).fixedSize().disabled(!model.canBrowsePhone).pointerStyle(
+            .link)
         }
       }.padding(.horizontal, 18).frame(height: 50)
       if !remote || model.online {
@@ -344,7 +333,7 @@ struct Home: View {
           }
           Arrow(
             symbol: "arrow.up", help: "Enclosing folder (⌘↑)",
-            enabled: remote ? !model.path.isEmpty && !model.busy : model.folder.path != "/"
+            enabled: remote ? !model.path.isEmpty && model.canBrowsePhone : model.folder.path != "/"
           ) { model.up(remote) }
           Divider().frame(height: 18).padding(.horizontal, 3)
           let localPath = model.folder.path(percentEncoded: false)
@@ -494,10 +483,10 @@ struct ConnectionBadge: View {
   }
   private func chip(_ symbol: String, _ label: String, _ tint: Color) -> some View {
     HStack(spacing: 4) {
-      Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+      Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
       Text(label).font(.system(size: 11, weight: .semibold))
     }
-    .foregroundStyle(tint)
+    .foregroundStyle(.primary)
     .padding(.horizontal, 9).frame(height: 24)
     .background(tint.opacity(0.14), in: Capsule())
   }
@@ -544,13 +533,19 @@ struct TransferBar: View {
     let p = display.progress
     HStack(spacing: 16) {
       VStack(alignment: .leading, spacing: 7) {
+        let name = p.name.isEmpty ? model.activeCopy?.title ?? model.message : p.name
+        Text(name).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
+          .help(name)
         HStack(spacing: 10) {
-          Text(
-            model.stopping
-              ? "Stopping…" : model.paused ? "Paused" : p.name.isEmpty ? "Preparing…" : p.name
-          )
-          .fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-          Spacer()
+          if model.stopping {
+            Text("Stopping…")
+          } else if model.paused {
+            Text("Paused")
+          } else if p.name.isEmpty && name != model.message {
+            Text(model.message)
+          }
+          if !model.queued.isEmpty { Text("\(model.queued.count) queued").fontWeight(.semibold) }
+          Spacer(minLength: 0)
           if p.fileCount > 0 {
             Text("\(p.copied) of \(p.fileCount) files").foregroundStyle(.secondary)
           } else if p.copied > 0 {
@@ -561,7 +556,7 @@ struct TransferBar: View {
             Text(String(format: "%.1f MB/s", p.rate)).fontWeight(.semibold)
           }
           if !p.etaText.isEmpty && !model.paused {
-            Text(p.etaText).foregroundStyle(p.verifying ? usbColor : .secondary)
+            Text(p.etaText).foregroundStyle(.secondary)
           }
           if !p.name.isEmpty {
             Text(p.fraction, format: .percent.precision(.fractionLength(0)))
@@ -626,30 +621,88 @@ struct TransferBar: View {
 
 private struct TransferCenter: View {
   @ObservedObject var model: Browser
+  @ObservedObject var display: TransferDisplay
   @State private var discard: Recovery?
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Transfers").font(.headline)
-        if model.copying { Text("Active · " + model.display.progress.name) }
-        if model.waiting.isEmpty && !model.copying {
-          Text("No pending transfers").foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Transfers").font(.headline)
+      PanelScroll(limit: 440) {
+        if model.copying {
+          let p = display.progress
+          VStack(alignment: .leading, spacing: 7) {
+            HStack {
+              Text(
+                model.stopping
+                  ? "Stopping" : model.paused ? "Paused" : p.verifying ? "Verifying" : "In progress"
+              ).fontWeight(.semibold)
+              Spacer()
+              if !p.name.isEmpty {
+                Text(p.fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+              }
+            }
+            Text(p.name.isEmpty ? model.activeCopy?.title ?? model.message : p.name)
+            if let copy = model.activeCopy {
+              Text("To " + copy.destination).font(.callout).foregroundStyle(.secondary)
+            }
+            if p.name.isEmpty {
+              if model.activeCopy != nil { Text(model.message).foregroundStyle(.secondary) }
+            } else {
+              ProgressView(value: min(1, max(0, p.fraction))).tint(.secondary)
+              Text(
+                [
+                  p.sizeSummary,
+                  model.paused || p.verifying || p.rate == 0
+                    ? "" : String(format: "%.1f MB/s", p.rate),
+                  model.paused || p.verifying ? "" : p.etaText,
+                ]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+              ).font(.callout).monospacedDigit()
+            }
+            HStack {
+              Button(model.paused ? "Resume" : "Pause") { model.togglePause() }
+              Button("Stop") { model.stop() }
+            }.disabled(model.stopping)
+          }.fixedSize(horizontal: false, vertical: true)
         }
-        ForEach(model.waiting) { job in
-          Divider()
-          Text(job.title).bold()
-          Text(job.pin == model.currentPin ? job.reason : "Reconnect the original phone")
+        if model.interrupted.isEmpty && model.queued.isEmpty && !model.copying
+          && model.completedTransfers.isEmpty
+        {
+          Text("No transfers yet").foregroundStyle(.secondary)
+        }
+        if !model.queued.isEmpty { Text("Queued (\(model.queued.count))").font(.headline) }
+        ForEach(model.queued) { item in
           HStack {
-            Button("Resume") { model.retry(job) }.disabled(model.currentPin != job.pin)
-            Button("Discard…") { discard = job }.disabled(job.upload && model.currentPin != job.pin)
-          }.disabled(model.busy)
+            copyLabel(item.details)
+            Button("Remove") { model.removeQueued(item.id) }.fixedSize()
+          }
+        }
+        if !model.interrupted.isEmpty { Text("Interrupted").font(.headline) }
+        ForEach(model.interrupted) { job in
+          VStack(alignment: .leading, spacing: 6) {
+            Text(job.title).fontWeight(.medium)
+            Text(job.pin == model.currentPin ? job.reason : "Reconnect the original phone")
+              .foregroundStyle(.secondary)
+            HStack {
+              Button(model.copying ? "Queue resume" : "Resume") { model.retry(job) }.disabled(
+                model.currentPin != job.pin || !model.canAcceptCopy)
+              Button("Discard…") { discard = job }.disabled(
+                job.upload && (model.currentPin != job.pin || model.busy))
+            }
+          }.fixedSize(horizontal: false, vertical: true)
         }
         if !model.completedTransfers.isEmpty { Text("Completed").font(.headline) }
         ForEach(model.completedTransfers) { job in
-          Button(job.title) { NSWorkspace.shared.activateFileViewerSelecting(job.files.map(\.url)) }
+          HStack {
+            copyLabel(job)
+            Button {
+              NSWorkspace.shared.activateFileViewerSelecting(job.urls)
+            } label: {
+              Image(systemName: "magnifyingglass").frame(width: 22, height: 22)
+            }.buttonStyle(.plain).help("Show in Finder").accessibilityLabel("Show in Finder")
+          }
         }
-      }.padding().frame(maxWidth: .infinity, alignment: .leading)
-    }.frame(width: 340, height: 300)
+      }
+    }.padding(16).frame(width: 464).buttonStyle(.bordered).tint(.primary)
       .confirmationDialog(
         "Discard saved progress and partial files?",
         isPresented: Binding(
@@ -658,6 +711,17 @@ private struct TransferCenter: View {
         Button("Discard", role: .destructive) { model.discard(job) }
       }
   }
+  private func copyLabel(_ copy: CopyDetails) -> some View {
+    HStack(alignment: .top, spacing: 9) {
+      Image(systemName: copy.upload ? "arrow.up.circle" : "arrow.down.circle").foregroundStyle(
+        .secondary)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(copy.title).fontWeight(.medium).textSelection(.enabled)
+        Text("To " + copy.destination).font(.callout).foregroundStyle(.secondary)
+      }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
 }
 
 struct NearbyProgress: View {
@@ -665,7 +729,7 @@ struct NearbyProgress: View {
   var body: some View {
     if !nearby.status.isEmpty {
       HStack {
-        Text(nearby.status).lineLimit(1).truncationMode(.middle)
+        Text(nearby.status).fixedSize(horizontal: false, vertical: true)
         Spacer()
         if let fraction = nearby.fraction {
           SegmentGrid(
@@ -678,5 +742,28 @@ struct NearbyProgress: View {
         }
       }.padding(.horizontal, 18).padding(.vertical, 6)
     }
+  }
+}
+
+struct NearbyPanel: View {
+  @ObservedObject var model: Browser
+  let dismiss: () -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Nearby devices").font(.headline)
+      PanelScroll(limit: 340) { NearbyList(nearby: model.nearby) }
+      Divider()
+      Button {
+        dismiss()
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { model.shareFiles(panel.urls) }
+      } label: {
+        Label("Send files or folders", systemImage: "paperplane")
+          .labelStyle(.titleAndIcon).fontWeight(.semibold).fixedSize()
+          .frame(maxWidth: .infinity, minHeight: 30).foregroundStyle(.primary)
+      }.buttonStyle(.bordered).controlSize(.large).tint(.primary).frame(maxWidth: .infinity)
+    }.padding(16).frame(width: 464)
   }
 }

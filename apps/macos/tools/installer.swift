@@ -9,9 +9,14 @@ for scale in [1, 2] {
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
   let c = NSGraphicsContext.current!.cgContext
   c.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
-  let silver = NSColor(srgbRed: 0.82, green: 0.87, blue: 0.94, alpha: 1)
-  NSGradient(starting: silver, ending: .white)!.draw(
-    in: NSRect(x: 0, y: 0, width: 660, height: 370), angle: 80)
+  // Repeated scanlines keep the Retina installer background compressible.
+  for row in 0..<370 {
+    let t = CGFloat(row) / 369
+    c.setFillColor(
+      NSColor(srgbRed: 0.82 + 0.18 * t, green: 0.87 + 0.13 * t, blue: 0.94 + 0.06 * t, alpha: 1)
+        .cgColor)
+    c.fill(CGRect(x: 0, y: CGFloat(row), width: 660, height: 1))
+  }
 
   // Flowing lines echo the wave mark and leave the labels clear.
   for i in 0..<58 {

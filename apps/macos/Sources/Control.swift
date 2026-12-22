@@ -78,6 +78,7 @@ final class CopyControl {
   var isFileWorker: Bool { parent != nil }
   init(parent: CopyControl? = nil) { self.parent = parent }
   var copied = 0, skipped = 0, folders = 0
+  var preparing: ((String) -> Void)?
   var update: ((CopyProgress) -> Void)?
   private var lastUpdate = 0.0
   private var samples = [(Double, UInt64)]()

@@ -14,10 +14,10 @@ target=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}
 compiled="$PWD/.native-build"
 if [ "${1:-}" != package ]; then
   mkdir -p "$compiled"
-  (cd ../nearby; go build -trimpath -ldflags="-s -w" -o "$compiled/nearby" .)
   bash core.sh "$compiled/libtransfer.a"
-  swiftc "$compiled/libtransfer.a" -O -target "$(uname -m)-apple-macos$target" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/*.swift -o "$compiled/Lightspeed"
-  swiftc -O -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$compiled/LightspeedShare"
+  swiftc "$compiled/libtransfer.a" -Osize -whole-module-optimization -Xlinker -dead_strip -target "$(uname -m)-apple-macos$target" -import-objc-header Sources/Bridge.h -I "$prefix/include" -L "$prefix/lib" -lmtp -lusb-1.0 Sources/*.swift -o "$compiled/Lightspeed"
+  swiftc -Osize -Xlinker -dead_strip -target "$(uname -m)-apple-macos$target" -application-extension -parse-as-library ShareExtension/ShareViewController.swift -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$compiled/LightspeedShare"
+  strip -S -x "$compiled/Lightspeed" "$compiled/LightspeedShare"
   if [ "${1:-}" = compile ]; then exit 0; fi
 fi
 app="$PWD/dist/Lightspeed.app/Contents"
@@ -54,11 +54,12 @@ cat > "$app/Info.plist" <<PLIST
 </dict></array>
 </dict></plist>
 PLIST
-cp "$compiled/Lightspeed" "$compiled/nearby" "$app/MacOS/"
+cp "$compiled/Lightspeed" "$app/MacOS/"
 for lib in libmtp.9 libusb-1.0.0; do
     file="$app/Frameworks/$lib.dylib"
     cp -f "$prefix/lib/$lib.dylib" "$file"
     chmod u+w "$file"
+    strip -S -x "$file"
     install_name_tool -id "@executable_path/../Frameworks/$lib.dylib" "$file"
     formula=${lib%%[.-]*}
     cp "$prefix/opt/$formula/COPYING" "$app/Resources/$formula-LICENSE"
@@ -108,15 +109,12 @@ if [ "$sign_identity" != "-" ]; then
   sign_args+=(--options runtime --timestamp)
 fi
 
-codesign "${sign_args[@]}" "$app/MacOS/nearby"
 cp "$compiled/LightspeedShare" "$ext/MacOS/"
 codesign "${sign_args[@]}" --entitlements "$tmp/ext.entitlements" "$app/PlugIns/LightspeedShare.appex"
 
 mkdir "$tmp/Lightspeed.iconset"
 swift tools/icon.swift "$tmp/Lightspeed.iconset"
 iconutil -c icns "$tmp/Lightspeed.iconset" -o "$app/Resources/Lightspeed.icns"
-apk="../android/dist/Lightspeed.apk"
-cp "$apk" "$app/Resources/Lightspeed.apk"
 codesign "${sign_args[@]}" "$app/Frameworks/libusb-1.0.0.dylib"
 codesign "${sign_args[@]}" "$app/Frameworks/libmtp.9.dylib"
 codesign "${sign_args[@]}" "$PWD/dist/Lightspeed.app"

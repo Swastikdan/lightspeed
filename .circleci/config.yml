@@ -3,8 +3,6 @@ parameters:
   sha: { type: string, default: "" }
   version: { type: string, default: "" }
   build: { type: string, default: "" }
-  artifact: { type: string, default: "" }
-  digest: { type: string, default: "" }
 
 functions:
   setup-node: github.com/circleci-functions/setup-node@v0.5.0
@@ -18,25 +16,17 @@ jobs:
       EXPECTED_SHA: << pipeline.parameters.sha >>
       LIGHTSPEED_VERSION: << pipeline.parameters.version >>
       LIGHTSPEED_BUILD: << pipeline.parameters.build >>
-      APK_ARTIFACT: << pipeline.parameters.artifact >>
-      APK_DIGEST: << pipeline.parameters.digest >>
     steps:
       - checkout:
           method: full
       - run:
-          name: Verify requested revision and public APK
+          name: Verify requested revision
           command: |
             [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
             [[ "$LIGHTSPEED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
             [[ "$LIGHTSPEED_BUILD" =~ ^[0-9]+$ ]]
-            [[ "$APK_ARTIFACT" =~ ^[0-9]+$ ]]
-            [[ "$APK_DIGEST" =~ ^[a-f0-9]{64}$ ]]
             git merge-base --is-ancestor "$EXPECTED_SHA" HEAD
             git checkout --detach "$EXPECTED_SHA"
-            mkdir -p apps/android/dist
-            curl --retry 3 -fsSL "https://nightly.link/Swastikdan/lightspeed/actions/artifacts/$APK_ARTIFACT.zip" -o /tmp/android.zip
-            unzip -p /tmp/android.zip Lightspeed.apk > apps/android/dist/Lightspeed.apk
-            echo "$APK_DIGEST  apps/android/dist/Lightspeed.apk" | shasum -a 256 -c -
       - setup-node:
           with:
             node-version: "22"
