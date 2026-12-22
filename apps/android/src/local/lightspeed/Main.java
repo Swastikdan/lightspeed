@@ -850,7 +850,8 @@ public class Main extends Activity implements Server.Listener {
     TextView accessHint =
         text(
             access,
-            "When enabled, your computer can copy files from this phone but can’t change them over Wi-Fi.",
+            "When enabled, your computer can copy files from this phone but can’t change them"
+                + " over Wi-Fi.",
             13,
             SECONDARY,
             false);
