@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 for (const scenario of [
+  'runner-recovered',
+  'runner-exhausted',
   'delayed-run',
   'no-pipeline',
   'success',
@@ -57,6 +59,15 @@ for (const scenario of [
           checkout_source: { repo },
         })
       }
+      if (scenario.startsWith('runner-')) {
+        if (path.endsWith('/runs/7'))
+          return Response.json({
+            status: 'completed',
+            conclusion: scenario === 'runner-recovered' && dispatches === 2 ? 'success' : 'failure',
+          })
+        if (path.endsWith('/jobs'))
+          return Response.json({ jobs: [{ conclusion: 'cancelled', runner_id: 0, steps: null }] })
+      }
       if (path.endsWith('/runs/7') && scenario === 'delayed-run') {
         if (++reads === 1) return new Response(null, { status: 404 })
         return Response.json({ status: 'completed', conclusion: 'success' })
@@ -96,10 +107,14 @@ for (const scenario of [
       throw Error(path)
     })
     const run = import(`./macos-handoff.mjs?${scenario}`)
-    if (scenario === 'failure') await assert.rejects(run, /macOS job: failure/)
+    if (scenario === 'failure' || scenario === 'runner-exhausted')
+      await assert.rejects(run, /macOS job: failure/)
     else if (scenario === 'running-cancelled') await assert.rejects(run, /macOS job: cancelled/)
     else await run
-    assert.equal(dispatches, 1)
+    assert.equal(
+      dispatches,
+      scenario === 'runner-recovered' ? 2 : scenario === 'runner-exhausted' ? 3 : 1,
+    )
     if (scenario === 'delayed-run') assert.equal(reads, 2)
     if (scenario === 'no-pipeline') {
       assert.equal(probed, true)

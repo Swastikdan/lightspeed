@@ -35,7 +35,7 @@ async function github(path, options = {}, retries = 5) {
 }
 
 let fallback
-async function runGitHub() {
+async function runGitHub(retriesLeft) {
   const result = await github('workflows/macos.yml/dispatches', {
     method: 'POST',
     body: JSON.stringify({ ref: env.RELEASE_BRANCH, inputs }),
@@ -57,6 +57,20 @@ async function runGitHub() {
         if (run.conclusion === 'cancelled' && !started) {
           const { jobs } = await github(`runs/${id}/jobs`)
           if (!jobs.some((job) => job.runner_id)) return false
+        }
+        // GitHub reports a failed run with a cancelled, unassigned job
+        // when the hosted runner pool exhausts its acquisition attempts.
+        if (run.conclusion === 'failure' && !started && retriesLeft > 0) {
+          const { jobs } = await github(`runs/${id}/jobs`)
+          if (
+            jobs.length === 1 &&
+            jobs[0].conclusion === 'cancelled' &&
+            !jobs[0].runner_id &&
+            !jobs[0].steps?.length
+          ) {
+            console.warn('No hosted Mac runner assigned. Retrying the same revision.')
+            return runGitHub(retriesLeft - 1)
+          }
         }
         if (run.conclusion !== 'success') throw new Error(`macOS job: ${run.conclusion}`)
         if (release) {
@@ -103,7 +117,7 @@ async function runGitHub() {
   }
 }
 
-if (!(await runGitHub())) {
+if (!(await runGitHub(2))) {
   console.log('GitHub macOS runner unavailable. Starting CircleCI.')
   const runCircle = fallback ?? (await prepareCircle(release))
   await runCircle()

@@ -239,7 +239,7 @@ The [website changelog](https://lightspeedapp.vercel.app/changelog/) reads stabl
 
 ### macOS runner fallback
 
-With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it checks for a matching CircleCI pipeline before cancelling the GitHub request. If pipeline discovery fails, the request stays in the GitHub queue. A failed build or test stays failed. The coordinator dispatches the source branch’s workflow. Fork PRs, branches missing the latest base commit and repositories without a project slug run directly on GitHub. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline.
+With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it checks for a matching CircleCI pipeline before cancelling the GitHub request. If pipeline discovery fails, the request stays in the GitHub queue. If GitHub ends a run before assigning a Mac runner, the coordinator retries the same revision up to twice. A failed build or test stays failed. The coordinator dispatches the source branch’s workflow. Fork PRs, branches missing the latest base commit and repositories without a project slug run directly on GitHub. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline.
 
 CircleCI packages the Mac app independently. The Android signing key stays on GitHub.
 
