@@ -235,6 +235,8 @@ Turbo caches web output and unsigned native compilation. Packaging, signing, tes
 
 [Release](.github/workflows/release.yml) handles merged PRs on `main`. It compares native inputs with the last published release and builds only changed native apps. GitHub and itch.io receive the changed binaries and checksums. The shared release tag follows the existing version scheme. Each platform keeps its own last shipped version, notes, URL and checksum in the itch.io update manifest. Web-only merges deploy through Vercel and skip native publication.
 
+For a combined release, the workflow prefers tested local builds when a matching manifest exists. Build the Mac app locally with the release version and build number, then run `bash createkit/build.sh stage`. Build Android on the Android box with the same version and a temporary key. Upload `Lightspeed-macOS.zip` and `Lightspeed.apk` to a draft named `staging-<version>`. Commit their SHA-256 checksums in `.github/staged/<version>.sha256` and the SHA-256 of `git ls-tree HEAD apps/android apps/core apps/nearby apps/macos` in `.github/staged/<version>.tree`. The workflow checks both inputs before re-signing. The signing runner can use Intel hardware because it never runs the Apple Silicon app. Without a matching manifest the hosted build path remains available.
+
 The [website changelog](https://lightspeedapp.vercel.app/changelog/) reads stable GitHub releases automatically. Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
 ### macOS runner fallback
