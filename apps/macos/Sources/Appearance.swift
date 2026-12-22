@@ -194,7 +194,7 @@ private struct SavedPhoneRow: View {
           get: { device.autoReconnect == true },
           set: { model.setAutoReconnect(device, enabled: $0) }
         )
-      ).toggleStyle(.switch).controlSize(.small)
+      ).toggleStyle(.switch).controlSize(.small).tint(Color(red: 0.012, green: 0.537, blue: 1))
     }
     .padding(12)
     .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))

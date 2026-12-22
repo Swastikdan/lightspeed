@@ -103,10 +103,10 @@ struct NearbyList: View {
     VStack(alignment: .leading, spacing: 10) {
       if send == nil {
         Toggle(
-          "Discoverable and accepting requests",
+          "Discoverable on Wi-Fi",
           isOn: Binding(get: { !nearby.hidden }, set: { nearby.command($0 ? "show" : "hide") })
         )
-        .toggleStyle(.switch).controlSize(.small)
+        .toggleStyle(.switch).controlSize(.small).tint(Color(red: 0.012, green: 0.537, blue: 1))
         if !nearby.local.isEmpty {
           Text("This Mac · " + nearby.local).font(.callout).foregroundStyle(.secondary)
             .textSelection(.enabled)
@@ -114,7 +114,7 @@ struct NearbyList: View {
         Divider()
       }
       if nearby.peers.isEmpty {
-        Text("Looking for devices on your network…").foregroundStyle(.secondary)
+        Text("Looking for nearby devices…").foregroundStyle(.secondary)
       }
       ForEach(nearby.peers, id: \.ID) { device in
         VStack(alignment: .leading, spacing: 9) {
@@ -187,6 +187,6 @@ struct NearbyList: View {
           }
         }
       }
-    }.buttonStyle(.bordered).tint(.primary)
+    }.buttonStyle(.bordered)
   }
 }

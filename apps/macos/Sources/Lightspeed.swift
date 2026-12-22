@@ -678,17 +678,21 @@ private struct TransferCenter: View {
         }
         if !model.interrupted.isEmpty { Text("Interrupted").font(.headline) }
         ForEach(model.interrupted) { job in
-          VStack(alignment: .leading, spacing: 6) {
-            Text(job.title).fontWeight(.medium)
-            Text(job.pin == model.currentPin ? job.reason : "Reconnect the original phone")
-              .foregroundStyle(.secondary)
-            HStack {
-              Button(model.copying ? "Queue resume" : "Resume") { model.retry(job) }.disabled(
-                model.currentPin != job.pin || !model.canAcceptCopy)
-              Button("Discard…") { discard = job }.disabled(
-                job.upload && (model.currentPin != job.pin || model.busy))
-            }
-          }.fixedSize(horizontal: false, vertical: true)
+          let reason = job.pin == model.currentPin ? job.reason : "Reconnect the original phone"
+          let resumeDisabled = model.currentPin != job.pin || !model.canAcceptCopy
+          let discardDisabled = job.upload && (model.currentPin != job.pin || model.busy)
+          HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(job.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+              Text(reason).font(.callout).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+              Button(model.copying ? "Queue" : "Resume") { model.retry(job) }
+                .buttonStyle(.borderedProminent).tint(blue)
+                .disabled(resumeDisabled)
+              Button("Discard…") { discard = job }.disabled(discardDisabled)
+            }.fixedSize()
+          }.padding(.vertical, 2)
         }
         if !model.completedTransfers.isEmpty { Text("Completed").font(.headline) }
         ForEach(model.completedTransfers) { job in

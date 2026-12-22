@@ -247,7 +247,7 @@ public class Main extends Activity implements Server.Listener {
     v.setTextSize(sizeSp);
     v.setTextColor(color);
     v.setTypeface(Typeface.MONOSPACE);
-    v.setLetterSpacing(0.08f);
+    v.setLetterSpacing(0.02f);
     parent.addView(v);
     return v;
   }
@@ -258,44 +258,11 @@ public class Main extends Activity implements Server.Listener {
     chip.setTextSize(10f);
     chip.setTextColor(textColor);
     chip.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-    chip.setLetterSpacing(0.08f);
+    chip.setLetterSpacing(0.02f);
     chip.setPadding(dp(8), dp(4), dp(8), dp(4));
     chip.setBackground(rounded(bgColor, 4, strokeColor, strokeColor == 0 ? 0 : Math.max(1, dp(1))));
     parent.addView(chip, new LinearLayout.LayoutParams(-2, -2));
     return chip;
-  }
-
-  void styleMonochromeSwitch(Switch sw) {
-    GradientDrawable thumbOff = new GradientDrawable();
-    thumbOff.setShape(GradientDrawable.OVAL);
-    thumbOff.setSize(dp(20), dp(20));
-    thumbOff.setColor(SECONDARY);
-    GradientDrawable thumbOn = new GradientDrawable();
-    thumbOn.setShape(GradientDrawable.OVAL);
-    thumbOn.setSize(dp(20), dp(20));
-    thumbOn.setColor(SURFACE);
-    android.graphics.drawable.StateListDrawable thumbStates =
-        new android.graphics.drawable.StateListDrawable();
-    thumbStates.addState(new int[] {android.R.attr.state_checked}, thumbOn);
-    thumbStates.addState(new int[] {}, thumbOff);
-    sw.setThumbDrawable(thumbStates);
-
-    GradientDrawable trackOff = new GradientDrawable();
-    trackOff.setShape(GradientDrawable.RECTANGLE);
-    trackOff.setCornerRadius(dp(99));
-    trackOff.setSize(dp(44), dp(24));
-    trackOff.setColor(SURFACE_MUTED);
-    trackOff.setStroke(Math.max(1, dp(1)), BORDER);
-    GradientDrawable trackOn = new GradientDrawable();
-    trackOn.setShape(GradientDrawable.RECTANGLE);
-    trackOn.setCornerRadius(dp(99));
-    trackOn.setSize(dp(44), dp(24));
-    trackOn.setColor(INK);
-    android.graphics.drawable.StateListDrawable trackStates =
-        new android.graphics.drawable.StateListDrawable();
-    trackStates.addState(new int[] {android.R.attr.state_checked}, trackOn);
-    trackStates.addState(new int[] {}, trackOff);
-    sw.setTrackDrawable(trackStates);
   }
 
   void selectTab(int index) {
@@ -382,8 +349,8 @@ public class Main extends Activity implements Server.Listener {
     int bg = active ? STOP_FILL : INK;
     int stroke = active ? DANGER : 0;
     toggle.setTextColor(foreground);
-    toggle.setAllCaps(true);
-    toggle.setLetterSpacing(0.06f);
+    toggle.setAllCaps(false);
+    toggle.setLetterSpacing(0.01f);
     toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     toggle.setBackground(
         new RippleDrawable(
@@ -661,7 +628,7 @@ public class Main extends Activity implements Server.Listener {
     logoFrame.addView(logo, lgLp);
     topSpacer.addView(logoFrame, new LinearLayout.LayoutParams(dp(64), dp(64)));
 
-    TextView setupChip = monoChip(topSpacer, "SETUP", SECONDARY, SURFACE_MUTED, BORDER);
+    TextView setupChip = monoChip(topSpacer, "Setup", SECONDARY, SURFACE_MUTED, BORDER);
     LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(-2, -2);
     scLp.topMargin = dp(14);
     setupChip.setLayoutParams(scLp);
@@ -829,7 +796,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
     sdLp.rightMargin = dp(6);
     statusLine.addView(statusDot, sdLp);
-    statusDotText = monoLabel(statusLine, "OFF", 10, SECONDARY);
+    statusDotText = monoLabel(statusLine, "Off", 10, SECONDARY);
 
     // Hero beacon card with corner brackets (Screen 1 & Screen 5 style)
     LinearLayout beaconCard = new LinearLayout(this);
@@ -852,7 +819,7 @@ public class Main extends Activity implements Server.Listener {
     beaconCard.addView(bracketWrap, new LinearLayout.LayoutParams(dp(76), dp(76)));
     beaconFrame = bracketWrap;
 
-    TextView beaconCaption = monoLabel(beaconCard, "LOCAL_ENDPOINT", 10, MUTED);
+    TextView beaconCaption = monoLabel(beaconCard, "Local endpoint", 10, MUTED);
     LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-2, -2);
     capLp.topMargin = dp(16);
     beaconCaption.setLayoutParams(capLp);
@@ -891,7 +858,7 @@ public class Main extends Activity implements Server.Listener {
     idRow.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout.LayoutParams idrLp = new LinearLayout.LayoutParams(-1, -2);
     idrLp.topMargin = dp(18);
-    monoLabel(idRow, "DEVICE_ID", 10, MUTED)
+    monoLabel(idRow, "Device ID", 10, MUTED)
         .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
     deviceIdValue = monoLabel(idRow, "—", 11, INK);
     beaconCard.addView(idRow, idrLp);
@@ -900,9 +867,9 @@ public class Main extends Activity implements Server.Listener {
     modeRow.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(-1, -2);
     mrLp.topMargin = dp(10);
-    monoLabel(modeRow, "ACCESS_MODE", 10, MUTED)
+    monoLabel(modeRow, "Access mode", 10, MUTED)
         .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-    modeValue = monoLabel(modeRow, readOnly() ? "READ_ONLY" : "READ_WRITE", 11, INK);
+    modeValue = monoLabel(modeRow, readOnly() ? "Read-only" : "Read-write", 11, INK);
     beaconCard.addView(modeRow, mrLp);
 
     // Primary full-width rectangular CTA
@@ -911,9 +878,9 @@ public class Main extends Activity implements Server.Listener {
     toggle.setElevation(0);
     toggle.setMinimumHeight(dp(50));
     toggle.setPadding(dp(16), dp(12), dp(16), dp(12));
-    toggle.setAllCaps(true);
-    toggle.setTextSize(13);
-    toggle.setLetterSpacing(0.06f);
+    toggle.setAllCaps(false);
+    toggle.setTextSize(14);
+    toggle.setLetterSpacing(0.01f);
     toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     attachPressFeedback(toggle);
     LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, -2);
@@ -933,10 +900,10 @@ public class Main extends Activity implements Server.Listener {
     share.addView(actionRow, arLp);
 
     Button sendFilesBtn = new Button(this, null, android.R.attr.borderlessButtonStyle);
-    sendFilesBtn.setText("SEND FILES");
-    sendFilesBtn.setAllCaps(true);
-    sendFilesBtn.setTextSize(12);
-    sendFilesBtn.setLetterSpacing(0.06f);
+    sendFilesBtn.setText("Send files");
+    sendFilesBtn.setAllCaps(false);
+    sendFilesBtn.setTextSize(13);
+    sendFilesBtn.setLetterSpacing(0.01f);
     sendFilesBtn.setTextColor(INK);
     sendFilesBtn.setTypeface(font(true));
     sendFilesBtn.setStateListAnimator(null);
@@ -961,10 +928,10 @@ public class Main extends Activity implements Server.Listener {
         });
 
     Button nearbyBtn = new Button(this, null, android.R.attr.borderlessButtonStyle);
-    nearbyBtn.setText("NEARBY");
-    nearbyBtn.setAllCaps(true);
-    nearbyBtn.setTextSize(12);
-    nearbyBtn.setLetterSpacing(0.06f);
+    nearbyBtn.setText("Nearby");
+    nearbyBtn.setAllCaps(false);
+    nearbyBtn.setTextSize(13);
+    nearbyBtn.setLetterSpacing(0.01f);
     nearbyBtn.setTextColor(INK);
     nearbyBtn.setTypeface(font(true));
     nearbyBtn.setStateListAnimator(null);
@@ -988,7 +955,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout.LayoutParams nbxLp = new LinearLayout.LayoutParams(-1, -2);
     nbxLp.topMargin = dp(12);
     share.addView(nearbyBox, nbxLp);
-    monoLabel(nearbyBox, "NEARBY_DISCOVERY", 10, MUTED);
+    monoLabel(nearbyBox, "Nearby discovery", 10, MUTED);
     nearbyStatus = text(nearbyBox, "Start sharing to discover devices", 13, SECONDARY, false);
     nearbyStatus.setPadding(0, dp(4), 0, dp(2));
     nearbyBar =
@@ -1015,7 +982,7 @@ public class Main extends Activity implements Server.Listener {
     sumLp.topMargin = dp(12);
     share.addView(summaryRow, sumLp);
 
-    LinearLayout trustedTile = summaryTile(summaryRow, "TRUSTED", true);
+    LinearLayout trustedTile = summaryTile(summaryRow, "Trusted", true);
     trustedTile.setBackground(rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))));
     trustedTile.setOnClickListener(v -> selectTab(2));
     trustedCountValue = text(trustedTile, "0", 22, INK, true);
@@ -1023,7 +990,7 @@ public class Main extends Activity implements Server.Listener {
     trustedCountValue.setLetterSpacing(-0.02f);
     trustedCountValue.setPadding(0, dp(4), 0, 0);
 
-    LinearLayout transfersTile = summaryTile(summaryRow, "TRANSFERS", false);
+    LinearLayout transfersTile = summaryTile(summaryRow, "Transfers", false);
     transfersTile.setBackground(rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))));
     transfersTile.setOnClickListener(v -> selectTab(1));
     transfersCountValue = text(transfersTile, "0", 22, INK, true);
@@ -1035,7 +1002,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout live = card(share, 12);
     live.setBackground(rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))));
     live.setVisibility(View.GONE);
-    monoLabel(live, "ACTIVE_TRANSFER", 10, MUTED);
+    monoLabel(live, "Active transfer", 10, MUTED);
     liveTitle = text(live, "", 16, INK, true);
     liveTitle.setLetterSpacing(-0.015f);
     LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(-1, -2);
@@ -1165,11 +1132,11 @@ public class Main extends Activity implements Server.Listener {
 
     TextView setTitle = text(setRoot, "Settings", 26, INK, true);
     setTitle.setLetterSpacing(-0.03f);
-    TextView setSub = monoLabel(setRoot, "VERSION " + version + "_BUILD_2", 10, MUTED);
+    TextView setSub = monoLabel(setRoot, "Version " + version + " · Build 2", 10, MUTED);
     setSub.setPadding(0, dp(4), 0, dp(18));
 
     // Section: CONNECTION ENGINE
-    monoLabel(setRoot, "CONNECTION ENGINE", 10, SECONDARY);
+    monoLabel(setRoot, "Connection engine", 10, SECONDARY);
     LinearLayout engineCard = new LinearLayout(this);
     engineCard.setOrientation(LinearLayout.VERTICAL);
     engineCard.setBackground(rounded(SURFACE, 10, BORDER, Math.max(1, dp(1))));
@@ -1190,17 +1157,19 @@ public class Main extends Activity implements Server.Listener {
 
     LinearLayout roText = new LinearLayout(this);
     roText.setOrientation(LinearLayout.VERTICAL);
-    roRow.addView(roText, new LinearLayout.LayoutParams(0, -2, 1f));
+    LinearLayout.LayoutParams rotLp = new LinearLayout.LayoutParams(0, -2, 1f);
+    rotLp.rightMargin = dp(12);
+    roRow.addView(roText, rotLp);
     text(roText, "Read-only over Wi-Fi", 14, INK, true);
     text(roText, "Block file changes from computers over Wi-Fi", 12, SECONDARY, false);
 
     Switch readOnlyMode = new Switch(this);
+    readOnlyMode.setMinHeight(dp(48));
     readOnlyMode.setChecked(readOnly());
-    styleMonochromeSwitch(readOnlyMode);
     readOnlyMode.setOnCheckedChangeListener(
         (button, checked) -> {
           getSharedPreferences("Main", 0).edit().putBoolean("readOnly", checked).apply();
-          if (modeValue != null) modeValue.setText(checked ? "READ_ONLY" : "READ_WRITE");
+          if (modeValue != null) modeValue.setText(checked ? "Read-only" : "Read-write");
           if (sharing) {
             stop();
             notice("Sharing stopped. Start again to use the new access setting.");
@@ -1226,7 +1195,7 @@ public class Main extends Activity implements Server.Listener {
     batRow.addView(batText, new LinearLayout.LayoutParams(0, -2, 1f));
     text(batText, "Background activity", 14, INK, true);
     text(batText, "Allow unrestricted battery use", 12, SECONDARY, false);
-    batteryStateValue = monoLabel(batRow, "ALLOW", 10, INK);
+    batteryStateValue = monoLabel(batRow, "Allow", 10, INK);
     ImageView batChev = new ImageView(this);
     batChev.setImageDrawable(symbol(R.drawable.ic_chevron, MUTED));
     LinearLayout.LayoutParams bcChLp = new LinearLayout.LayoutParams(dp(16), dp(16));
@@ -1239,7 +1208,7 @@ public class Main extends Activity implements Server.Listener {
     LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(-1, -2);
     thLp.topMargin = dp(22);
     setRoot.addView(trustHeader, thLp);
-    monoLabel(trustHeader, "TRUSTED TERMINALS", 10, SECONDARY)
+    monoLabel(trustHeader, "Trusted terminals", 10, SECONDARY)
         .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
     revokeAll = ghostButton(trustHeader, "Revoke all", DANGER);
     revokeAll.setMinimumHeight(dp(32));
@@ -1275,7 +1244,7 @@ public class Main extends Activity implements Server.Listener {
     showTrusted();
 
     // Section: TERMINAL
-    monoLabel(setRoot, "TERMINAL", 10, SECONDARY).setPadding(0, dp(22), 0, dp(8));
+    monoLabel(setRoot, "Terminal", 10, SECONDARY).setPadding(0, dp(22), 0, dp(8));
     LinearLayout termCard = new LinearLayout(this);
     termCard.setOrientation(LinearLayout.VERTICAL);
     termCard.setBackground(rounded(SURFACE, 10, BORDER, Math.max(1, dp(1))));
@@ -1412,7 +1381,7 @@ public class Main extends Activity implements Server.Listener {
     if (batteryRow == null || batteryStateValue == null) return;
     PowerManager pm = getSystemService(PowerManager.class);
     boolean unrestricted = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-    batteryStateValue.setText(unrestricted ? "ALLOWED" : "ALLOW");
+    batteryStateValue.setText(unrestricted ? "Allowed" : "Allow");
     batteryStateValue.setTextColor(unrestricted ? SECONDARY : INK);
   }
 
@@ -2102,12 +2071,12 @@ public class Main extends Activity implements Server.Listener {
       String section;
       if (cal.get(Calendar.YEAR) == today.get(Calendar.YEAR)
           && cal.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)) {
-        section = "TODAY";
+        section = "Today";
       } else if (cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR)
           && cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)) {
-        section = "YESTERDAY";
+        section = "Yesterday";
       } else {
-        section = "EARLIER";
+        section = "Earlier";
       }
       if (!section.equals(lastSection)) {
         TextView secLabel = monoLabel(records, section, 10, MUTED);
@@ -2172,7 +2141,7 @@ public class Main extends Activity implements Server.Listener {
   void showRunningState() {
     String ip = activeIP != null ? activeIP : "";
     statusDot.setBackground(rounded(INK, 99, 0, 0));
-    statusDotText.setText("ACTIVE");
+    statusDotText.setText("Active");
     statusDotText.setTextColor(INK);
     if (beaconFrame != null) beaconFrame.setBackground(bracketFrame(INK, 2, 14, SURFACE_MUTED));
     if (beaconIcon != null) beaconIcon.setImageDrawable(symbol(R.drawable.ic_wifi, INK));
@@ -2185,7 +2154,7 @@ public class Main extends Activity implements Server.Listener {
     if (deviceIdValue != null) {
       deviceIdValue.setText(pin == null ? "—" : pin.substring(pin.length() - 6));
     }
-    if (modeValue != null) modeValue.setText(readOnly() ? "READ_ONLY" : "READ_WRITE");
+    if (modeValue != null) modeValue.setText(readOnly() ? "Read-only" : "Read-write");
     details.setText("Trusted computers can connect in the background.");
   }
 
@@ -2193,13 +2162,13 @@ public class Main extends Activity implements Server.Listener {
     liveCard.setVisibility(View.GONE);
     ipLine.setVisibility(View.GONE);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
-    statusDotText.setText("OFF");
+    statusDotText.setText("Off");
     statusDotText.setTextColor(SECONDARY);
     if (beaconFrame != null)
       beaconFrame.setBackground(bracketFrame(WIFI_BAR, 2, 14, SURFACE_MUTED));
     if (beaconIcon != null) beaconIcon.setImageDrawable(symbol(R.drawable.ic_wifi, SECONDARY));
     if (deviceIdValue != null) deviceIdValue.setText("—");
-    if (modeValue != null) modeValue.setText(readOnly() ? "READ_ONLY" : "READ_WRITE");
+    if (modeValue != null) modeValue.setText(readOnly() ? "Read-only" : "Read-write");
     toggle.setEnabled(true);
     stylePrimaryButton(false);
     status.setText("Connect your computer");
@@ -2266,7 +2235,7 @@ public class Main extends Activity implements Server.Listener {
     idle();
     stylePrimaryButton(true);
     status.setText(starting ? "Starting…" : "Waiting for Wi-Fi");
-    statusDotText.setText("PAUSED");
+    statusDotText.setText("Paused");
     details.setText("Sharing resumes when a private Wi-Fi connection is available.");
   }
 
@@ -2445,7 +2414,7 @@ public class Main extends Activity implements Server.Listener {
           if (ctx != null) ShareService.update(ctx, "USB + Wi-Fi paired");
           Main ui = activeUI;
           if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
-            ui.statusDotText.setText("USB + WI-FI");
+            ui.statusDotText.setText("USB + Wi-Fi");
             ui.status.setText("Paired over USB");
           }
         });
@@ -2554,7 +2523,7 @@ public class Main extends Activity implements Server.Listener {
           }
           Main ui = activeUI;
           if (ui == null || ui.isDestroyed() || ui.isFinishing()) return;
-          ui.statusDotText.setText(hasUSB ? "USB + WI-FI" : "ACTIVE");
+          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi" : "Active");
           if (phase.equals("ready")) {
             mainHandler.removeCallbacks(ui.hideLive);
             mainHandler.postDelayed(ui.hideLive, 1500);
