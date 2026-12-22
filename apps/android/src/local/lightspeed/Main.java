@@ -81,11 +81,17 @@ public class Main extends Activity implements Server.Listener {
   static volatile Set<String> trustedHashes = Collections.emptySet();
   JSONArray trustedHosts;
   TextView statusDotText, status, details, ipLine;
+  TextView deviceIdValue, modeValue;
   TextView trustedCountValue, transfersCountValue;
-  View statusDot, liveCard, batteryRow, usbBar, wifiBar;
-  TextView liveTitle, liveMeta, usbStat, wifiStat;
+  View statusDot, liveCard, batteryRow, usbBar, wifiBar, beaconFrame;
+  ImageView beaconIcon;
+  TextView batteryStateValue;
   LinearLayout records, trustedList;
-  Button toggle, clear, more, revokeAll;
+  Button toggle, more, revokeAll;
+  View clear;
+  View tabShare, tabHistory, tabSettings;
+  ImageView navScanIcon, navHistoryIcon, navSettingsIcon;
+  int activeTab;
   final AppUpdates updates = new AppUpdates(this);
   CancellationSignal shareImport;
   Dialog importSheet;
@@ -190,6 +196,131 @@ public class Main extends Activity implements Server.Listener {
     return b;
   }
 
+  TextView liveTitle, liveMeta, usbStat, wifiStat;
+
+  Drawable bracketFrame(int color, int strokeDp, int lenDp, int fillColor) {
+    final float stroke = Math.max(1.5f, dp(strokeDp));
+    final float len = dp(lenDp);
+    final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    p.setColor(color);
+    p.setStyle(Paint.Style.STROKE);
+    p.setStrokeWidth(stroke);
+    p.setStrokeCap(Paint.Cap.SQUARE);
+    final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+    bg.setColor(fillColor);
+    bg.setStyle(Paint.Style.FILL);
+    return new Drawable() {
+      public void draw(Canvas canvas) {
+        Rect b = getBounds();
+        float l = b.left + stroke / 2f;
+        float t = b.top + stroke / 2f;
+        float r = b.right - stroke / 2f;
+        float bo = b.bottom - stroke / 2f;
+        if (fillColor != 0) canvas.drawRect(b, bg);
+        canvas.drawLine(l, t, l + len, t, p);
+        canvas.drawLine(l, t, l, t + len, p);
+        canvas.drawLine(r - len, t, r, t, p);
+        canvas.drawLine(r, t, r, t + len, p);
+        canvas.drawLine(l, bo - len, l, bo, p);
+        canvas.drawLine(l, bo, l + len, bo, p);
+        canvas.drawLine(r - len, bo, r, bo, p);
+        canvas.drawLine(r, bo - len, r, bo, p);
+      }
+
+      public void setAlpha(int alpha) {
+        p.setAlpha(alpha);
+      }
+
+      public void setColorFilter(ColorFilter cf) {
+        p.setColorFilter(cf);
+      }
+
+      public int getOpacity() {
+        return PixelFormat.TRANSLUCENT;
+      }
+    };
+  }
+
+  TextView monoLabel(ViewGroup parent, String value, int sizeSp, int color) {
+    TextView v = new TextView(this);
+    v.setText(value);
+    v.setTextSize(sizeSp);
+    v.setTextColor(color);
+    v.setTypeface(Typeface.MONOSPACE);
+    v.setLetterSpacing(0.08f);
+    parent.addView(v);
+    return v;
+  }
+
+  TextView monoChip(ViewGroup parent, String value, int textColor, int bgColor, int strokeColor) {
+    TextView chip = new TextView(this);
+    chip.setText(value);
+    chip.setTextSize(10f);
+    chip.setTextColor(textColor);
+    chip.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+    chip.setLetterSpacing(0.08f);
+    chip.setPadding(dp(8), dp(4), dp(8), dp(4));
+    chip.setBackground(rounded(bgColor, 4, strokeColor, strokeColor == 0 ? 0 : Math.max(1, dp(1))));
+    parent.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+    return chip;
+  }
+
+  void styleMonochromeSwitch(Switch sw) {
+    GradientDrawable thumbOff = new GradientDrawable();
+    thumbOff.setShape(GradientDrawable.OVAL);
+    thumbOff.setSize(dp(20), dp(20));
+    thumbOff.setColor(SECONDARY);
+    GradientDrawable thumbOn = new GradientDrawable();
+    thumbOn.setShape(GradientDrawable.OVAL);
+    thumbOn.setSize(dp(20), dp(20));
+    thumbOn.setColor(SURFACE);
+    android.graphics.drawable.StateListDrawable thumbStates =
+        new android.graphics.drawable.StateListDrawable();
+    thumbStates.addState(new int[] {android.R.attr.state_checked}, thumbOn);
+    thumbStates.addState(new int[] {}, thumbOff);
+    sw.setThumbDrawable(thumbStates);
+
+    GradientDrawable trackOff = new GradientDrawable();
+    trackOff.setShape(GradientDrawable.RECTANGLE);
+    trackOff.setCornerRadius(dp(99));
+    trackOff.setSize(dp(44), dp(24));
+    trackOff.setColor(SURFACE_MUTED);
+    trackOff.setStroke(Math.max(1, dp(1)), BORDER);
+    GradientDrawable trackOn = new GradientDrawable();
+    trackOn.setShape(GradientDrawable.RECTANGLE);
+    trackOn.setCornerRadius(dp(99));
+    trackOn.setSize(dp(44), dp(24));
+    trackOn.setColor(INK);
+    android.graphics.drawable.StateListDrawable trackStates =
+        new android.graphics.drawable.StateListDrawable();
+    trackStates.addState(new int[] {android.R.attr.state_checked}, trackOn);
+    trackStates.addState(new int[] {}, trackOff);
+    sw.setTrackDrawable(trackStates);
+  }
+
+  void selectTab(int index) {
+    activeTab = index;
+    if (tabShare != null) tabShare.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
+    if (tabHistory != null) tabHistory.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+    if (tabSettings != null) tabSettings.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+    if (navScanIcon != null) {
+      navScanIcon.setImageDrawable(symbol(R.drawable.ic_nav_scan, index == 0 ? INK : MUTED));
+      ((View) navScanIcon.getParent())
+          .setBackground(index == 0 ? rounded(SURFACE_MUTED, 10, BORDER, 1) : null);
+    }
+    if (navHistoryIcon != null) {
+      navHistoryIcon.setImageDrawable(symbol(R.drawable.ic_nav_history, index == 1 ? INK : MUTED));
+      ((View) navHistoryIcon.getParent())
+          .setBackground(index == 1 ? rounded(SURFACE_MUTED, 10, BORDER, 1) : null);
+    }
+    if (navSettingsIcon != null) {
+      navSettingsIcon.setImageDrawable(
+          symbol(R.drawable.ic_nav_settings, index == 2 ? INK : MUTED));
+      ((View) navSettingsIcon.getParent())
+          .setBackground(index == 2 ? rounded(SURFACE_MUTED, 10, BORDER, 1) : null);
+    }
+  }
+
   void styleCheckBadge(ImageView badge, boolean granted) {
     if (granted) {
       badge.setBackground(rounded(INK, 99, 0, 0));
@@ -248,17 +379,22 @@ public class Main extends Activity implements Server.Listener {
 
   void stylePrimaryButton(boolean active) {
     int foreground = active ? DANGER : SURFACE;
+    int bg = active ? STOP_FILL : INK;
+    int stroke = active ? DANGER : 0;
     toggle.setTextColor(foreground);
+    toggle.setAllCaps(true);
+    toggle.setLetterSpacing(0.06f);
+    toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     toggle.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(active ? RIPPLE : INVERSE_RIPPLE),
-            rounded(active ? STOP_FILL : INK, 14, 0, 0),
+            rounded(bg, 6, stroke, stroke == 0 ? 0 : Math.max(1, dp(1))),
             null));
     Drawable icon = symbol(active ? R.drawable.ic_stop : R.drawable.ic_play, foreground);
     int size = Math.round(toggle.getTextSize());
     icon.setBounds(0, 0, size, size);
     android.text.SpannableString label =
-        new android.text.SpannableString(active ? "  Stop sharing" : "  Start sharing");
+        new android.text.SpannableString(active ? "  STOP SHARING" : "  START SHARING");
     label.setSpan(
         new android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, 0);
     toggle.setText(label);
@@ -509,22 +645,32 @@ public class Main extends Activity implements Server.Listener {
     topSpacer.setGravity(Gravity.CENTER_HORIZONTAL);
     gate.addView(topSpacer, new LinearLayout.LayoutParams(-1, -2));
 
+    FrameLayout logoFrame = new FrameLayout(this);
+    logoFrame.setBackground(bracketFrame(WIFI_BAR, 2, 12, SURFACE_MUTED));
     ImageView logo = new ImageView(this);
     logo.setImageResource(R.mipmap.lightspeed);
     logo.setClipToOutline(true);
     logo.setOutlineProvider(
         new ViewOutlineProvider() {
           public void getOutline(View view, Outline outline) {
-            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(12));
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
           }
         });
-    topSpacer.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
+    FrameLayout.LayoutParams lgLp = new FrameLayout.LayoutParams(dp(42), dp(42));
+    lgLp.gravity = Gravity.CENTER;
+    logoFrame.addView(logo, lgLp);
+    topSpacer.addView(logoFrame, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
+    TextView setupChip = monoChip(topSpacer, "SETUP", SECONDARY, SURFACE_MUTED, BORDER);
+    LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(-2, -2);
+    scLp.topMargin = dp(14);
+    setupChip.setLayoutParams(scLp);
 
     TextView heading = text(topSpacer, "Set up your experience", 26, INK, true);
     heading.setLetterSpacing(-0.03f);
     heading.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(-1, -2);
-    hLp.topMargin = dp(20);
+    hLp.topMargin = dp(10);
     heading.setLayoutParams(hLp);
 
     TextView sub =
@@ -631,22 +777,30 @@ public class Main extends Activity implements Server.Listener {
   }
 
   View buildWorkspace() {
-    ScrollView scroll = new ScrollView(this);
-    scroll.setBackgroundColor(BG);
-    scroll.setVerticalScrollBarEnabled(false);
-    scroll.setFillViewport(true);
+    LinearLayout shell = new LinearLayout(this);
+    shell.setOrientation(LinearLayout.VERTICAL);
+    shell.setBackgroundColor(BG);
 
-    LinearLayout root = new LinearLayout(this);
-    root.setOrientation(LinearLayout.VERTICAL);
-    root.setLayoutTransition(new LayoutTransition());
-    root.setPadding(0, 0, 0, dp(28));
-    scroll.addView(root);
+    FrameLayout pages = new FrameLayout(this);
+    pages.setLayoutTransition(new LayoutTransition());
+    shell.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-    // Centered minimal header bar — Threads iOS aesthetic
-    LinearLayout header = new LinearLayout(this);
-    header.setGravity(Gravity.CENTER_VERTICAL);
-    header.setPadding(dp(18), dp(14), dp(18), dp(12));
-    root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+    // =========================================================================
+    // TAB 0 — SHARE (Scanline viewfinder / radar layout, monochrome theme)
+    // =========================================================================
+    ScrollView shareScroll = new ScrollView(this);
+    shareScroll.setBackgroundColor(BG);
+    shareScroll.setVerticalScrollBarEnabled(false);
+    shareScroll.setFillViewport(true);
+    LinearLayout share = new LinearLayout(this);
+    share.setOrientation(LinearLayout.VERTICAL);
+    share.setPadding(dp(18), dp(14), dp(18), dp(22));
+    shareScroll.addView(share);
+
+    // Top bar: brand + status chip
+    LinearLayout shareHeader = new LinearLayout(this);
+    shareHeader.setGravity(Gravity.CENTER_VERTICAL);
+    share.addView(shareHeader, new LinearLayout.LayoutParams(-1, -2));
 
     ImageView logo = new ImageView(this);
     logo.setImageResource(R.mipmap.lightspeed);
@@ -654,41 +808,64 @@ public class Main extends Activity implements Server.Listener {
     logo.setOutlineProvider(
         new ViewOutlineProvider() {
           public void getOutline(View view, Outline outline) {
-            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(9));
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(8));
           }
         });
-    LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+    LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(28), dp(28));
     logoLp.rightMargin = dp(10);
-    header.addView(logo, logoLp);
+    shareHeader.addView(logo, logoLp);
 
-    TextView brand = text(header, "Lightspeed", 20, INK, true);
+    TextView brand = text(shareHeader, "Lightspeed", 19, INK, true);
     brand.setLetterSpacing(-0.03f);
-    brand.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    brand.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
 
     LinearLayout statusLine = new LinearLayout(this);
     statusLine.setGravity(Gravity.CENTER_VERTICAL);
     statusLine.setPadding(dp(10), dp(5), dp(10), dp(5));
-    statusLine.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
-    header.addView(statusLine);
+    statusLine.setBackground(rounded(SURFACE_MUTED, 4, BORDER, Math.max(1, dp(1))));
+    shareHeader.addView(statusLine);
     statusDot = new View(this);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
     LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
     sdLp.rightMargin = dp(6);
     statusLine.addView(statusDot, sdLp);
-    statusDotText = text(statusLine, "Off", 12, SECONDARY, true);
+    statusDotText = monoLabel(statusLine, "OFF", 10, SECONDARY);
 
-    hairline(root, 0, 0);
+    // Hero beacon card with corner brackets (Screen 1 & Screen 5 style)
+    LinearLayout beaconCard = new LinearLayout(this);
+    beaconCard.setOrientation(LinearLayout.VERTICAL);
+    beaconCard.setGravity(Gravity.CENTER_HORIZONTAL);
+    beaconCard.setPadding(dp(20), dp(24), dp(20), dp(22));
+    beaconCard.setBackground(rounded(SURFACE, 12, BORDER, Math.max(1, dp(1))));
+    LinearLayout.LayoutParams bcLp = new LinearLayout.LayoutParams(-1, -2);
+    bcLp.topMargin = dp(16);
+    share.addView(beaconCard, bcLp);
 
-    // Hero status section directly on pure white canvas (airy Threads profile feel)
-    LinearLayout hero = new LinearLayout(this);
-    hero.setOrientation(LinearLayout.VERTICAL);
-    hero.setPadding(dp(18), dp(20), dp(18), dp(18));
-    root.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+    FrameLayout bracketWrap = new FrameLayout(this);
+    bracketWrap.setBackground(bracketFrame(WIFI_BAR, 2, 14, SURFACE_MUTED));
+    beaconIcon = new ImageView(this);
+    beaconIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    beaconIcon.setImageDrawable(symbol(R.drawable.ic_wifi, SECONDARY));
+    FrameLayout.LayoutParams biLp = new FrameLayout.LayoutParams(dp(34), dp(34));
+    biLp.gravity = Gravity.CENTER;
+    bracketWrap.addView(beaconIcon, biLp);
+    beaconCard.addView(bracketWrap, new LinearLayout.LayoutParams(dp(76), dp(76)));
+    beaconFrame = bracketWrap;
 
-    status = text(hero, "", 26, INK, true);
+    TextView beaconCaption = monoLabel(beaconCard, "LOCAL_ENDPOINT", 10, MUTED);
+    LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-2, -2);
+    capLp.topMargin = dp(16);
+    beaconCaption.setLayoutParams(capLp);
+
+    status = text(beaconCard, "", 24, INK, true);
     status.setLetterSpacing(-0.03f);
+    status.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-1, -2);
+    stLp.topMargin = dp(4);
+    status.setLayoutParams(stLp);
 
-    details = text(hero, "", 14, SECONDARY, false);
+    details = text(beaconCard, "", 13, SECONDARY, false);
+    details.setGravity(Gravity.CENTER);
     details.setLineSpacing(dp(3), 1f);
     LinearLayout.LayoutParams detLp = new LinearLayout.LayoutParams(-1, -2);
     detLp.topMargin = dp(6);
@@ -700,87 +877,165 @@ public class Main extends Activity implements Server.Listener {
     ipLine.setTypeface(Typeface.MONOSPACE);
     ipLine.setTextIsSelectable(true);
     ipLine.setPadding(dp(12), dp(8), dp(12), dp(8));
-    ipLine.setBackground(rounded(SURFACE_MUTED, 10, 0, 0));
+    ipLine.setBackground(rounded(SURFACE_MUTED, 6, BORDER, Math.max(1, dp(1))));
     ipLine.setCompoundDrawablesRelativeWithIntrinsicBounds(
         symbol(R.drawable.ic_wifi, SECONDARY), null, null, null);
     ipLine.setCompoundDrawablePadding(dp(8));
-
     LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(-2, -2);
-    ipLp.topMargin = dp(12);
-    hero.addView(ipLine, ipLp);
+    ipLp.topMargin = dp(14);
+    beaconCard.addView(ipLine, ipLp);
     ipLine.setVisibility(View.GONE);
 
+    // Spec rows inside beacon card (no horizontal divider lines)
+    LinearLayout idRow = new LinearLayout(this);
+    idRow.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams idrLp = new LinearLayout.LayoutParams(-1, -2);
+    idrLp.topMargin = dp(18);
+    monoLabel(idRow, "DEVICE_ID", 10, MUTED)
+        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+    deviceIdValue = monoLabel(idRow, "—", 11, INK);
+    beaconCard.addView(idRow, idrLp);
+
+    LinearLayout modeRow = new LinearLayout(this);
+    modeRow.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(-1, -2);
+    mrLp.topMargin = dp(10);
+    monoLabel(modeRow, "ACCESS_MODE", 10, MUTED)
+        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+    modeValue = monoLabel(modeRow, readOnly() ? "READ_ONLY" : "READ_WRITE", 11, INK);
+    beaconCard.addView(modeRow, mrLp);
+
+    // Primary full-width rectangular CTA
     toggle = new Button(this);
     toggle.setStateListAnimator(null);
     toggle.setElevation(0);
-    toggle.setMinimumHeight(dp(48));
+    toggle.setMinimumHeight(dp(50));
     toggle.setPadding(dp(16), dp(12), dp(16), dp(12));
-    toggle.setAllCaps(false);
-    toggle.setTextSize(15);
-    toggle.setLetterSpacing(-0.01f);
-    toggle.setTypeface(font(true));
+    toggle.setAllCaps(true);
+    toggle.setTextSize(13);
+    toggle.setLetterSpacing(0.06f);
+    toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     attachPressFeedback(toggle);
     LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, -2);
-    tgLp.topMargin = dp(18);
-    hero.addView(toggle, tgLp);
+    tgLp.topMargin = dp(14);
+    share.addView(toggle, tgLp);
     toggle.setOnClickListener(
         v -> {
           if (sharing) stop();
           else start();
         });
 
-    nearbyStatus = text(hero, "Nearby · Start sharing to discover devices", 13, MUTED, false);
-    nearbyStatus.setPadding(0, dp(12), 0, dp(6));
+    // Split secondary outlined buttons (matching COPY | SHARE in Screen 2)
+    LinearLayout actionRow = new LinearLayout(this);
+    actionRow.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(-1, -2);
+    arLp.topMargin = dp(10);
+    share.addView(actionRow, arLp);
+
+    Button sendFilesBtn = new Button(this, null, android.R.attr.borderlessButtonStyle);
+    sendFilesBtn.setText("SEND FILES");
+    sendFilesBtn.setAllCaps(true);
+    sendFilesBtn.setTextSize(12);
+    sendFilesBtn.setLetterSpacing(0.06f);
+    sendFilesBtn.setTextColor(INK);
+    sendFilesBtn.setTypeface(font(true));
+    sendFilesBtn.setStateListAnimator(null);
+    sendFilesBtn.setMinimumHeight(dp(44));
+    sendFilesBtn.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(RIPPLE),
+            rounded(SURFACE, 6, BORDER, Math.max(1, dp(1))),
+            rounded(Color.WHITE, 6, 0, 0)));
+    attachPressFeedback(sendFilesBtn);
+    LinearLayout.LayoutParams sfLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+    sfLp.rightMargin = dp(5);
+    actionRow.addView(sendFilesBtn, sfLp);
+    sendFilesBtn.setOnClickListener(
+        v -> {
+          Intent selection =
+              new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                  .addCategory(Intent.CATEGORY_OPENABLE)
+                  .setType("*/*")
+                  .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+          startActivityForResult(selection, 4837);
+        });
+
+    Button nearbyBtn = new Button(this, null, android.R.attr.borderlessButtonStyle);
+    nearbyBtn.setText("NEARBY");
+    nearbyBtn.setAllCaps(true);
+    nearbyBtn.setTextSize(12);
+    nearbyBtn.setLetterSpacing(0.06f);
+    nearbyBtn.setTextColor(INK);
+    nearbyBtn.setTypeface(font(true));
+    nearbyBtn.setStateListAnimator(null);
+    nearbyBtn.setMinimumHeight(dp(44));
+    nearbyBtn.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(RIPPLE),
+            rounded(SURFACE, 6, BORDER, Math.max(1, dp(1))),
+            rounded(Color.WHITE, 6, 0, 0)));
+    attachPressFeedback(nearbyBtn);
+    LinearLayout.LayoutParams nbLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+    nbLp.leftMargin = dp(5);
+    actionRow.addView(nearbyBtn, nbLp);
+    nearbyBtn.setOnClickListener(v -> chooseNearby(null));
+
+    // Nearby status & monochrome segmented progress bar
+    LinearLayout nearbyBox = new LinearLayout(this);
+    nearbyBox.setOrientation(LinearLayout.VERTICAL);
+    nearbyBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+    nearbyBox.setBackground(rounded(SURFACE_MUTED, 8, BORDER, Math.max(1, dp(1))));
+    LinearLayout.LayoutParams nbxLp = new LinearLayout.LayoutParams(-1, -2);
+    nbxLp.topMargin = dp(12);
+    share.addView(nearbyBox, nbxLp);
+    monoLabel(nearbyBox, "NEARBY_DISCOVERY", 10, MUTED);
+    nearbyStatus = text(nearbyBox, "Start sharing to discover devices", 13, SECONDARY, false);
+    nearbyStatus.setPadding(0, dp(4), 0, dp(2));
     nearbyBar =
         new View(this) {
           protected void onDraw(Canvas canvas) {
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             float width = getWidth() / 48f;
             for (int i = 0; i < 48; i++) {
-              paint.setColor(i < nearbyFraction * 48 ? LIVE : BORDER);
+              paint.setColor(i < nearbyFraction * 48 ? INK : BORDER);
               canvas.drawRoundRect(
-                  i * width, 0, (i + 1) * width - dp(1), getHeight(), dp(2), dp(2), paint);
+                  i * width, 0, (i + 1) * width - dp(1), getHeight(), dp(1), dp(1), paint);
             }
           }
         };
-    hero.addView(nearbyBar, new LinearLayout.LayoutParams(-1, dp(8)));
+    LinearLayout.LayoutParams barSegLp = new LinearLayout.LayoutParams(-1, dp(6));
+    barSegLp.topMargin = dp(8);
+    nearbyBox.addView(nearbyBar, barSegLp);
     nearbyBar.setVisibility(View.GONE);
-    ghostButton(hero, "Send files", INK)
-        .setOnClickListener(
-            v -> {
-              Intent selection =
-                  new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                      .addCategory(Intent.CATEGORY_OPENABLE)
-                      .setType("*/*")
-                      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-              startActivityForResult(selection, 4837);
-            });
-    ghostButton(hero, "Nearby devices & transfers", INK)
-        .setOnClickListener(v -> chooseNearby(null));
 
-    // 2-column Summary tonal tiles (inspired by Threads Post Insights screen)
+    // 2-column summary tiles
     LinearLayout summaryRow = new LinearLayout(this);
     summaryRow.setOrientation(LinearLayout.HORIZONTAL);
     LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(-1, -2);
-    sumLp.topMargin = dp(14);
-    hero.addView(summaryRow, sumLp);
+    sumLp.topMargin = dp(12);
+    share.addView(summaryRow, sumLp);
 
-    LinearLayout trustedTile = summaryTile(summaryRow, "Trusted computers", true);
+    LinearLayout trustedTile = summaryTile(summaryRow, "TRUSTED", true);
+    trustedTile.setBackground(rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))));
+    trustedTile.setOnClickListener(v -> selectTab(2));
     trustedCountValue = text(trustedTile, "0", 22, INK, true);
     trustedCountValue.setFontFeatureSettings("tnum");
     trustedCountValue.setLetterSpacing(-0.02f);
     trustedCountValue.setPadding(0, dp(4), 0, 0);
 
-    LinearLayout transfersTile = summaryTile(summaryRow, "Transfers", false);
+    LinearLayout transfersTile = summaryTile(summaryRow, "TRANSFERS", false);
+    transfersTile.setBackground(rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))));
+    transfersTile.setOnClickListener(v -> selectTab(1));
     transfersCountValue = text(transfersTile, "0", 22, INK, true);
     transfersCountValue.setFontFeatureSettings("tnum");
     transfersCountValue.setLetterSpacing(-0.02f);
     transfersCountValue.setPadding(0, dp(4), 0, 0);
 
     // Live active transfer block (visible strictly during active transfers)
-    LinearLayout live = card(hero, 14);
+    LinearLayout live = card(share, 12);
+    live.setBackground(rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))));
     live.setVisibility(View.GONE);
-    text(live, "Active transfer", 12, MUTED, true).setLetterSpacing(0.02f);
+    monoLabel(live, "ACTIVE_TRANSFER", 10, MUTED);
     liveTitle = text(live, "", 16, INK, true);
     liveTitle.setLetterSpacing(-0.015f);
     LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(-1, -2);
@@ -823,81 +1078,171 @@ public class Main extends Activity implements Server.Listener {
     wifiStat.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
     liveCard = live;
 
-    hairline(root, 0, 0);
+    tabShare = shareScroll;
+    pages.addView(tabShare, new FrameLayout.LayoutParams(-1, -1));
 
-    LinearLayout access = new LinearLayout(this);
-    access.setOrientation(LinearLayout.VERTICAL);
-    access.setPadding(dp(18), dp(12), dp(18), dp(14));
-    root.addView(access, new LinearLayout.LayoutParams(-1, -2));
+    // =========================================================================
+    // TAB 1 — HISTORY (Scanline grouped history feed with bracket thumbnails)
+    // =========================================================================
+    ScrollView histScroll = new ScrollView(this);
+    histScroll.setBackgroundColor(BG);
+    histScroll.setVerticalScrollBarEnabled(false);
+    histScroll.setFillViewport(true);
+    LinearLayout histRoot = new LinearLayout(this);
+    histRoot.setOrientation(LinearLayout.VERTICAL);
+    histRoot.setPadding(dp(18), dp(18), dp(18), dp(22));
+    histScroll.addView(histRoot);
+
+    LinearLayout histHeader = new LinearLayout(this);
+    histHeader.setGravity(Gravity.CENTER_VERTICAL);
+    histRoot.addView(histHeader, new LinearLayout.LayoutParams(-1, -2));
+    TextView histTitle = text(histHeader, "History", 26, INK, true);
+    histTitle.setLetterSpacing(-0.03f);
+    histTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+
+    ImageButton clearBtn = new ImageButton(this);
+    clearBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    clearBtn.setImageDrawable(symbol(R.drawable.ic_trash, SECONDARY));
+    clearBtn.setPadding(dp(9), dp(9), dp(9), dp(9));
+    clearBtn.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(RIPPLE),
+            rounded(SURFACE_MUTED, 8, BORDER, Math.max(1, dp(1))),
+            rounded(Color.WHITE, 8, 0, 0)));
+    clearBtn.setContentDescription("Clear transfer history");
+    attachPressFeedback(clearBtn);
+    clearBtn.setOnClickListener(
+        v ->
+            showSheet(
+                "Clear transfer history?",
+                "Clears the list only. Your files stay untouched on both devices.",
+                "Clear history",
+                () -> {
+                  entries = new JSONArray();
+                  getSharedPreferences("Main", 0).edit().remove("history").apply();
+                  showHistory();
+                },
+                null,
+                null,
+                "Cancel",
+                null,
+                true));
+    histHeader.addView(clearBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+    clear = clearBtn;
+
+    records = new LinearLayout(this);
+    records.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(-1, -2);
+    recLp.topMargin = dp(8);
+    histRoot.addView(records, recLp);
+
+    more = softPillButton(histRoot, "Show all", INK);
+    LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(-2, -2);
+    moreLp.topMargin = dp(12);
+    moreLp.bottomMargin = dp(4);
+    moreLp.gravity = Gravity.CENTER_HORIZONTAL;
+    more.setLayoutParams(moreLp);
+    more.setOnClickListener(
+        v -> {
+          expanded = !expanded;
+          showHistory();
+        });
+
+    tabHistory = histScroll;
+    pages.addView(tabHistory, new FrameLayout.LayoutParams(-1, -1));
+
+    // =========================================================================
+    // TAB 2 — SETTINGS (Scanline grouped sections & monochrome pill switches)
+    // =========================================================================
+    ScrollView setScroll = new ScrollView(this);
+    setScroll.setBackgroundColor(BG);
+    setScroll.setVerticalScrollBarEnabled(false);
+    setScroll.setFillViewport(true);
+    LinearLayout setRoot = new LinearLayout(this);
+    setRoot.setOrientation(LinearLayout.VERTICAL);
+    setRoot.setPadding(dp(18), dp(18), dp(18), dp(24));
+    setScroll.addView(setRoot);
+
+    TextView setTitle = text(setRoot, "Settings", 26, INK, true);
+    setTitle.setLetterSpacing(-0.03f);
+    TextView setSub = monoLabel(setRoot, "VERSION " + version + "_BUILD_2", 10, MUTED);
+    setSub.setPadding(0, dp(4), 0, dp(18));
+
+    // Section: CONNECTION ENGINE
+    monoLabel(setRoot, "CONNECTION ENGINE", 10, SECONDARY);
+    LinearLayout engineCard = new LinearLayout(this);
+    engineCard.setOrientation(LinearLayout.VERTICAL);
+    engineCard.setBackground(rounded(SURFACE, 10, BORDER, Math.max(1, dp(1))));
+    LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(-1, -2);
+    ecLp.topMargin = dp(8);
+    setRoot.addView(engineCard, ecLp);
+
+    LinearLayout roRow = new LinearLayout(this);
+    roRow.setGravity(Gravity.CENTER_VERTICAL);
+    roRow.setPadding(dp(14), dp(12), dp(14), dp(12));
+    engineCard.addView(roRow, new LinearLayout.LayoutParams(-1, -2));
+
+    ImageView roIcon = new ImageView(this);
+    roIcon.setImageDrawable(symbol(R.drawable.ic_shield, SECONDARY));
+    LinearLayout.LayoutParams roiLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+    roiLp.rightMargin = dp(12);
+    roRow.addView(roIcon, roiLp);
+
+    LinearLayout roText = new LinearLayout(this);
+    roText.setOrientation(LinearLayout.VERTICAL);
+    roRow.addView(roText, new LinearLayout.LayoutParams(0, -2, 1f));
+    text(roText, "Read-only over Wi-Fi", 14, INK, true);
+    text(roText, "Block file changes from computers over Wi-Fi", 12, SECONDARY, false);
 
     Switch readOnlyMode = new Switch(this);
-    readOnlyMode.setMinHeight(dp(48));
-    readOnlyMode.setSwitchPadding(dp(16));
-    readOnlyMode.setTextSize(15);
-    readOnlyMode.setTypeface(font(true));
-    readOnlyMode.setText("Read-only over Wi-Fi");
-    readOnlyMode.setTextColor(INK);
     readOnlyMode.setChecked(readOnly());
+    styleMonochromeSwitch(readOnlyMode);
     readOnlyMode.setOnCheckedChangeListener(
         (button, checked) -> {
           getSharedPreferences("Main", 0).edit().putBoolean("readOnly", checked).apply();
+          if (modeValue != null) modeValue.setText(checked ? "READ_ONLY" : "READ_WRITE");
           if (sharing) {
             stop();
             notice("Sharing stopped. Start again to use the new access setting.");
           }
         });
-    access.addView(readOnlyMode, new LinearLayout.LayoutParams(-1, -2));
-    TextView accessHint =
-        text(
-            access,
-            "When enabled, your computer can copy files from this phone but can’t change them"
-                + " over Wi-Fi.",
-            13,
-            SECONDARY,
-            false);
-    accessHint.setLineSpacing(dp(2), 1f);
+    roRow.addView(readOnlyMode, new LinearLayout.LayoutParams(-2, -2));
 
-    // Subtle background battery exemption row (only shown when battery optimization is still on)
-    LinearLayout bat = new LinearLayout(this);
-    bat.setOrientation(LinearLayout.VERTICAL);
-    bat.setPadding(dp(18), 0, dp(18), dp(14));
-    LinearLayout batInner = new LinearLayout(this);
-    batInner.setGravity(Gravity.CENTER_VERTICAL);
-    batInner.setPadding(dp(14), dp(12), dp(12), dp(12));
-    batInner.setBackground(rounded(SURFACE_MUTED, 14, 0, 0));
-    bat.addView(batInner, new LinearLayout.LayoutParams(-1, -2));
-    LinearLayout batText = new LinearLayout(this);
-    batText.setOrientation(LinearLayout.VERTICAL);
-    batInner.addView(batText, new LinearLayout.LayoutParams(0, -2, 1));
-    text(batText, "Keep active in background", 14, INK, true);
-    text(batText, "Allow unrestricted battery use", 12, SECONDARY, false);
-    Button batBtn = ghostButton(batInner, "Allow", INK);
-    batBtn.setBackground(
+    // Background activity row (no harsh divider line)
+    LinearLayout batRow = new LinearLayout(this);
+    batRow.setGravity(Gravity.CENTER_VERTICAL);
+    batRow.setPadding(dp(14), dp(14), dp(14), dp(14));
+    batRow.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(RIPPLE),
-            rounded(SURFACE, 10, BORDER, Math.max(1, dp(1))),
-            rounded(Color.WHITE, 10, 0, 0)));
-    batBtn.setMinimumHeight(dp(36));
-    batBtn.setPadding(dp(14), dp(4), dp(14), dp(4));
-    batBtn.setOnClickListener(v -> requestBackground());
-    root.addView(bat, new LinearLayout.LayoutParams(-1, -2));
-    batteryRow = bat;
+            new ColorDrawable(Color.TRANSPARENT),
+            new ColorDrawable(Color.WHITE)));
+    batRow.setOnClickListener(v -> requestBackground());
+    engineCard.addView(batRow, new LinearLayout.LayoutParams(-1, -2));
+    batteryRow = batRow;
 
-    hairline(root, 0, 0);
+    LinearLayout batText = new LinearLayout(this);
+    batText.setOrientation(LinearLayout.VERTICAL);
+    batRow.addView(batText, new LinearLayout.LayoutParams(0, -2, 1f));
+    text(batText, "Background activity", 14, INK, true);
+    text(batText, "Allow unrestricted battery use", 12, SECONDARY, false);
+    batteryStateValue = monoLabel(batRow, "ALLOW", 10, INK);
+    ImageView batChev = new ImageView(this);
+    batChev.setImageDrawable(symbol(R.drawable.ic_chevron, MUTED));
+    LinearLayout.LayoutParams bcChLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+    bcChLp.leftMargin = dp(6);
+    batRow.addView(batChev, bcChLp);
 
-    // Trusted computers section
-    LinearLayout trustSection = new LinearLayout(this);
-    trustSection.setOrientation(LinearLayout.VERTICAL);
-    trustSection.setPadding(dp(18), dp(14), dp(18), dp(8));
-    root.addView(trustSection, new LinearLayout.LayoutParams(-1, -2));
-
+    // Section: TRUSTED TERMINALS
     LinearLayout trustHeader = new LinearLayout(this);
     trustHeader.setGravity(Gravity.CENTER_VERTICAL);
-    trustSection.addView(trustHeader, new LinearLayout.LayoutParams(-1, -2));
-    TextView trustTitle = text(trustHeader, "Trusted computers", 16, INK, true);
-    trustTitle.setLetterSpacing(-0.02f);
-    trustTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(-1, -2);
+    thLp.topMargin = dp(22);
+    setRoot.addView(trustHeader, thLp);
+    monoLabel(trustHeader, "TRUSTED TERMINALS", 10, SECONDARY)
+        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
     revokeAll = ghostButton(trustHeader, "Revoke all", DANGER);
+    revokeAll.setMinimumHeight(dp(32));
     revokeAll.setOnClickListener(
         v ->
             showSheet(
@@ -916,27 +1261,35 @@ public class Main extends Activity implements Server.Listener {
                 "Cancel",
                 null,
                 true));
+
+    LinearLayout trustCard = new LinearLayout(this);
+    trustCard.setOrientation(LinearLayout.VERTICAL);
+    trustCard.setPadding(dp(14), dp(8), dp(14), dp(8));
+    trustCard.setBackground(rounded(SURFACE, 10, BORDER, Math.max(1, dp(1))));
+    LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(-1, -2);
+    tcLp.topMargin = dp(8);
+    setRoot.addView(trustCard, tcLp);
     trustedList = new LinearLayout(this);
     trustedList.setOrientation(LinearLayout.VERTICAL);
-    trustSection.addView(trustedList, new LinearLayout.LayoutParams(-1, -2));
+    trustCard.addView(trustedList, new LinearLayout.LayoutParams(-1, -2));
     showTrusted();
 
-    hairline(root, 6, 0);
+    // Section: TERMINAL
+    monoLabel(setRoot, "TERMINAL", 10, SECONDARY).setPadding(0, dp(22), 0, dp(8));
+    LinearLayout termCard = new LinearLayout(this);
+    termCard.setOrientation(LinearLayout.VERTICAL);
+    termCard.setBackground(rounded(SURFACE, 10, BORDER, Math.max(1, dp(1))));
+    setRoot.addView(termCard, new LinearLayout.LayoutParams(-1, -2));
 
-    // Recent transfers feed section (Threads feed rhythm)
-    LinearLayout history = new LinearLayout(this);
-    history.setOrientation(LinearLayout.VERTICAL);
-    history.setPadding(dp(18), dp(14), dp(18), dp(8));
-    root.addView(history, new LinearLayout.LayoutParams(-1, -2));
-
-    LinearLayout histHeader = new LinearLayout(this);
-    histHeader.setGravity(Gravity.CENTER_VERTICAL);
-    history.addView(histHeader, new LinearLayout.LayoutParams(-1, -2));
-    TextView histTitle = text(histHeader, "Recent transfers", 16, INK, true);
-    histTitle.setLetterSpacing(-0.02f);
-    histTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    clear = ghostButton(histHeader, "Clear", SECONDARY);
-    clear.setOnClickListener(
+    LinearLayout clearHistRow = new LinearLayout(this);
+    clearHistRow.setGravity(Gravity.CENTER_VERTICAL);
+    clearHistRow.setPadding(dp(14), dp(14), dp(14), dp(14));
+    clearHistRow.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(RIPPLE),
+            new ColorDrawable(Color.TRANSPARENT),
+            new ColorDrawable(Color.WHITE)));
+    clearHistRow.setOnClickListener(
         v ->
             showSheet(
                 "Clear transfer history?",
@@ -952,22 +1305,39 @@ public class Main extends Activity implements Server.Listener {
                 "Cancel",
                 null,
                 true));
+    termCard.addView(clearHistRow, new LinearLayout.LayoutParams(-1, -2));
+    ImageView trIcon = new ImageView(this);
+    trIcon.setImageDrawable(symbol(R.drawable.ic_trash, DANGER));
+    LinearLayout.LayoutParams triLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+    triLp.rightMargin = dp(12);
+    clearHistRow.addView(trIcon, triLp);
+    text(clearHistRow, "Clear Transfer History", 14, DANGER, true);
 
-    records = new LinearLayout(this);
-    records.setOrientation(LinearLayout.VERTICAL);
-    history.addView(records, new LinearLayout.LayoutParams(-1, -2));
+    // Update footer
+    LinearLayout footer = new LinearLayout(this);
+    footer.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
+    fLp.topMargin = dp(20);
+    setRoot.addView(footer, fLp);
+    TextView ver = text(footer, updates.footer(footer), 12, MUTED, false);
+    ver.setFontFeatureSettings("tnum");
+    ver.setPadding(dp(4), 0, 0, 0);
 
-    more = softPillButton(history, "Show all", INK);
-    LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(-2, -2);
-    moreLp.topMargin = dp(10);
-    moreLp.bottomMargin = dp(4);
-    moreLp.gravity = Gravity.CENTER_HORIZONTAL;
-    more.setLayoutParams(moreLp);
-    more.setOnClickListener(
-        v -> {
-          expanded = !expanded;
-          showHistory();
-        });
+    tabSettings = setScroll;
+    pages.addView(tabSettings, new FrameLayout.LayoutParams(-1, -1));
+
+    // =========================================================================
+    // BOTTOM NAVIGATION BAR (3 icons — no top divider line)
+    // =========================================================================
+    LinearLayout bottomNav = new LinearLayout(this);
+    bottomNav.setOrientation(LinearLayout.HORIZONTAL);
+    bottomNav.setBackgroundColor(SURFACE);
+    bottomNav.setPadding(dp(16), dp(8), dp(16), dp(8));
+    shell.addView(bottomNav, new LinearLayout.LayoutParams(-1, -2));
+
+    navScanIcon = addNavItem(bottomNav, R.drawable.ic_nav_scan, "Share", 0);
+    navHistoryIcon = addNavItem(bottomNav, R.drawable.ic_nav_history, "History", 1);
+    navSettingsIcon = addNavItem(bottomNav, R.drawable.ic_nav_settings, "Settings", 2);
 
     try {
       entries = new JSONArray(getSharedPreferences("Main", 0).getString("history", "[]"));
@@ -975,23 +1345,31 @@ public class Main extends Activity implements Server.Listener {
       entries = new JSONArray();
     }
     showHistory();
+    selectTab(0);
+    return shell;
+  }
 
-    // Minimal footer
-    LinearLayout footer = new LinearLayout(this);
-    footer.setGravity(Gravity.CENTER);
-    LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
-    fLp.topMargin = dp(18);
-    root.addView(footer, fLp);
-    TextView ver = text(footer, updates.footer(footer), 12, MUTED, false);
-    ver.setFontFeatureSettings("tnum");
-    ver.setPadding(dp(4), 0, 0, 0);
-
-    return scroll;
+  ImageView addNavItem(LinearLayout bar, int iconRes, String desc, int index) {
+    FrameLayout slot = new FrameLayout(this);
+    slot.setContentDescription(desc);
+    slot.setOnClickListener(v -> selectTab(index));
+    LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+    slotLp.leftMargin = dp(6);
+    slotLp.rightMargin = dp(6);
+    bar.addView(slot, slotLp);
+    ImageView icon = new ImageView(this);
+    icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    icon.setImageDrawable(symbol(iconRes, MUTED));
+    FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+    icLp.gravity = Gravity.CENTER;
+    slot.addView(icon, icLp);
+    attachPressFeedback(slot);
+    return icon;
   }
 
   void accessState(Button button, ImageView badge, boolean granted) {
     button.setText(granted ? "Allowed" : "Allow");
-    button.setTextColor(granted ? LIVE : INK);
+    button.setTextColor(granted ? SECONDARY : INK);
     button.setEnabled(!granted);
     if (badge != null) styleCheckBadge(badge, granted);
   }
@@ -1031,10 +1409,11 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void updateBatteryRow() {
-    if (batteryRow == null) return;
+    if (batteryRow == null || batteryStateValue == null) return;
     PowerManager pm = getSystemService(PowerManager.class);
     boolean unrestricted = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-    batteryRow.setVisibility(unrestricted ? View.GONE : View.VISIBLE);
+    batteryStateValue.setText(unrestricted ? "ALLOWED" : "ALLOW");
+    batteryStateValue.setTextColor(unrestricted ? SECONDARY : INK);
   }
 
   protected void onNewIntent(Intent intent) {
@@ -1580,7 +1959,7 @@ public class Main extends Activity implements Server.Listener {
     if (count == 0) {
       TextView empty =
           text(trustedList, "Approve a computer over Wi-Fi to add it here.", 13, MUTED, false);
-      empty.setPadding(0, dp(2), 0, dp(10));
+      empty.setPadding(0, dp(8), 0, dp(8));
       return;
     }
     for (int i = 0; i < count; i++) {
@@ -1589,14 +1968,18 @@ public class Main extends Activity implements Server.Listener {
       final int idx = i;
       LinearLayout row = new LinearLayout(this);
       row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setPadding(0, dp(6), 0, dp(6));
+      row.setPadding(0, dp(8), 0, dp(8));
+      FrameLayout macBox = new FrameLayout(this);
+      macBox.setBackground(bracketFrame(WIFI_BAR, 1, 7, SURFACE_MUTED));
       ImageView mac = new ImageView(this);
+      mac.setScaleType(ImageView.ScaleType.FIT_CENTER);
       mac.setImageDrawable(symbol(R.drawable.ic_mac, INK));
-      mac.setPadding(dp(7), dp(7), dp(7), dp(7));
-      mac.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
-      LinearLayout.LayoutParams macLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+      FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(dp(18), dp(18));
+      mp.gravity = Gravity.CENTER;
+      macBox.addView(mac, mp);
+      LinearLayout.LayoutParams macLp = new LinearLayout.LayoutParams(dp(36), dp(36));
       macLp.rightMargin = dp(12);
-      row.addView(mac, macLp);
+      row.addView(macBox, macLp);
       trustedList.addView(row);
       TextView name = text(row, item.optString("name", "computer"), 14, INK, true);
       name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1651,6 +2034,45 @@ public class Main extends Activity implements Server.Listener {
         });
   }
 
+  void openHistoryFile(String rawName) {
+    if (rawName == null || rawName.isEmpty()) return;
+    String leaf = new File(rawName).getName();
+    Uri contentUri = null;
+    try (Cursor cursor =
+        getContentResolver()
+            .query(
+                android.provider.MediaStore.Files.getContentUri("external"),
+                new String[] {android.provider.MediaStore.MediaColumns._ID},
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                new String[] {leaf},
+                android.provider.MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+      if (cursor != null && cursor.moveToFirst()) {
+        long id = cursor.getLong(0);
+        contentUri =
+            ContentUris.withAppendedId(
+                android.provider.MediaStore.Files.getContentUri("external"), id);
+      }
+    } catch (Exception ignored) {
+    }
+    if (contentUri == null) {
+      notice("File not found on this device.");
+      return;
+    }
+    try {
+      String mime =
+          android.webkit.MimeTypeMap.getSingleton()
+              .getMimeTypeFromExtension(
+                  android.webkit.MimeTypeMap.getFileExtensionFromUrl(leaf).toLowerCase(Locale.US));
+      if (mime == null || mime.isEmpty()) mime = "*/*";
+      Intent open = new Intent(Intent.ACTION_VIEW);
+      open.setDataAndType(contentUri, mime);
+      open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(Intent.createChooser(open, "Open " + leaf));
+    } catch (Exception e) {
+      notice("No app available to open this file.");
+    }
+  }
+
   void showHistory() {
     records.removeAllViews();
     int count = entries.length();
@@ -1660,57 +2082,82 @@ public class Main extends Activity implements Server.Listener {
     more.setText(expanded ? "Show less" : "Show all (" + count + ")");
     if (count == 0) {
       TextView empty = text(records, "Completed transfers will appear here.", 13, MUTED, false);
-      empty.setPadding(0, dp(2), 0, dp(10));
+      empty.setPadding(0, dp(16), 0, dp(16));
       return;
     }
-    java.text.DateFormat date =
-        java.text.DateFormat.getDateTimeInstance(
-            java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+    java.text.DateFormat timeFmt = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
+    Calendar today = Calendar.getInstance();
+    Calendar yesterday = Calendar.getInstance();
+    yesterday.add(Calendar.DAY_OF_YEAR, -1);
+    String lastSection = "";
     int start = Math.max(0, count - (expanded ? 100 : 5));
     for (int i = count - 1; i >= start; i--) {
       JSONArray item = entries.optJSONArray(i);
       if (item == null) continue;
+      final String fileName = item.optString(0);
       boolean sent = item.optBoolean(1);
+      long ts = item.optLong(3);
+      Calendar cal = Calendar.getInstance();
+      cal.setTimeInMillis(ts);
+      String section;
+      if (cal.get(Calendar.YEAR) == today.get(Calendar.YEAR)
+          && cal.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)) {
+        section = "TODAY";
+      } else if (cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR)
+          && cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)) {
+        section = "YESTERDAY";
+      } else {
+        section = "EARLIER";
+      }
+      if (!section.equals(lastSection)) {
+        TextView secLabel = monoLabel(records, section, 10, MUTED);
+        secLabel.setPadding(0, lastSection.isEmpty() ? dp(6) : dp(16), 0, dp(6));
+        lastSection = section;
+      }
+
       LinearLayout row = new LinearLayout(this);
       row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setPadding(0, dp(12), 0, dp(12));
-      records.addView(row);
+      row.setPadding(dp(10), dp(9), dp(12), dp(9));
+      row.setBackground(
+          new RippleDrawable(
+              ColorStateList.valueOf(RIPPLE),
+              rounded(SURFACE, 8, BORDER, Math.max(1, dp(1))),
+              rounded(Color.WHITE, 8, 0, 0)));
+      row.setOnClickListener(v -> openHistoryFile(fileName));
+      LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+      rLp.bottomMargin = dp(6);
+      records.addView(row, rLp);
 
+      FrameLayout thumb = new FrameLayout(this);
+      thumb.setBackground(bracketFrame(sent ? INK : WIFI_BAR, 1, 7, SURFACE_MUTED));
       ImageView icon = new ImageView(this);
-      icon.setImageDrawable(symbol(R.drawable.ic_arrow, sent ? INK : LIVE));
+      icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      icon.setImageDrawable(symbol(R.drawable.ic_arrow, sent ? INK : SECONDARY));
       icon.setRotation(sent ? 45 : 225);
-      icon.setPadding(dp(7), dp(7), dp(7), dp(7));
-      icon.setBackground(rounded(SURFACE_MUTED, 99, 0, 0));
-      LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-      icLp.rightMargin = dp(12);
-      row.addView(icon, icLp);
+      FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(dp(16), dp(16));
+      icLp.gravity = Gravity.CENTER;
+      thumb.addView(icon, icLp);
+      LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+      thLp.rightMargin = dp(10);
+      row.addView(thumb, thLp);
 
-      LinearLayout col = new LinearLayout(this);
-      col.setOrientation(LinearLayout.VERTICAL);
-      row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-
-      TextView name = text(col, item.optString(0), 14, INK, true);
+      TextView name = text(row, fileName, 14, INK, true);
       name.setSingleLine();
       name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-      TextView meta =
-          text(
-              col,
-              (sent ? "Sent" : "Received")
-                  + "  ·  "
-                  + amount(item.optLong(2))
-                  + "  ·  "
-                  + date.format(new Date(item.optLong(3))),
-              12,
-              SECONDARY,
-              false);
-      meta.setFontFeatureSettings("tnum");
-      meta.setPadding(0, dp(2), 0, 0);
+      name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
 
-      if (i > start) {
-        View divider = new View(this);
-        divider.setBackgroundColor(BORDER);
-        records.addView(divider, new LinearLayout.LayoutParams(-1, 1));
-      }
+      LinearLayout metaCol = new LinearLayout(this);
+      metaCol.setOrientation(LinearLayout.VERTICAL);
+      metaCol.setGravity(Gravity.END);
+      LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(-2, -2);
+      mcLp.leftMargin = dp(10);
+      row.addView(metaCol, mcLp);
+
+      TextView size = monoLabel(metaCol, amount(item.optLong(2)), 10, INK);
+      size.setGravity(Gravity.END);
+      TextView timeView = monoLabel(metaCol, timeFmt.format(new Date(ts)), 9, MUTED);
+      timeView.setGravity(Gravity.END);
+      timeView.setPadding(0, dp(2), 0, 0);
     }
   }
 
@@ -1724,23 +2171,35 @@ public class Main extends Activity implements Server.Listener {
 
   void showRunningState() {
     String ip = activeIP != null ? activeIP : "";
-    statusDot.setBackground(rounded(LIVE, 99, 0, 0));
-    statusDotText.setText("Active");
+    statusDot.setBackground(rounded(INK, 99, 0, 0));
+    statusDotText.setText("ACTIVE");
+    statusDotText.setTextColor(INK);
+    if (beaconFrame != null) beaconFrame.setBackground(bracketFrame(INK, 2, 14, SURFACE_MUTED));
+    if (beaconIcon != null) beaconIcon.setImageDrawable(symbol(R.drawable.ic_wifi, INK));
     ipLine.setVisibility(View.VISIBLE);
     ipLine.setText(ip);
     toggle.setEnabled(true);
     stylePrimaryButton(true);
     status.setText("Ready to transfer");
     String pin = fingerprint;
-    String id = pin == null ? "" : "Phone ID " + pin.substring(pin.length() - 6) + " · ";
-    details.setText(id + "Trusted computers can connect in the background.");
+    if (deviceIdValue != null) {
+      deviceIdValue.setText(pin == null ? "—" : pin.substring(pin.length() - 6));
+    }
+    if (modeValue != null) modeValue.setText(readOnly() ? "READ_ONLY" : "READ_WRITE");
+    details.setText("Trusted computers can connect in the background.");
   }
 
   void idle() {
     liveCard.setVisibility(View.GONE);
     ipLine.setVisibility(View.GONE);
     statusDot.setBackground(rounded(MUTED, 99, 0, 0));
-    statusDotText.setText("Off");
+    statusDotText.setText("OFF");
+    statusDotText.setTextColor(SECONDARY);
+    if (beaconFrame != null)
+      beaconFrame.setBackground(bracketFrame(WIFI_BAR, 2, 14, SURFACE_MUTED));
+    if (beaconIcon != null) beaconIcon.setImageDrawable(symbol(R.drawable.ic_wifi, SECONDARY));
+    if (deviceIdValue != null) deviceIdValue.setText("—");
+    if (modeValue != null) modeValue.setText(readOnly() ? "READ_ONLY" : "READ_WRITE");
     toggle.setEnabled(true);
     stylePrimaryButton(false);
     status.setText("Connect your computer");
@@ -1807,7 +2266,7 @@ public class Main extends Activity implements Server.Listener {
     idle();
     stylePrimaryButton(true);
     status.setText(starting ? "Starting…" : "Waiting for Wi-Fi");
-    statusDotText.setText("Paused");
+    statusDotText.setText("PAUSED");
     details.setText("Sharing resumes when a private Wi-Fi connection is available.");
   }
 
@@ -1986,7 +2445,7 @@ public class Main extends Activity implements Server.Listener {
           if (ctx != null) ShareService.update(ctx, "USB + Wi-Fi paired");
           Main ui = activeUI;
           if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
-            ui.statusDotText.setText("USB + Wi-Fi");
+            ui.statusDotText.setText("USB + WI-FI");
             ui.status.setText("Paired over USB");
           }
         });
@@ -2095,7 +2554,7 @@ public class Main extends Activity implements Server.Listener {
           }
           Main ui = activeUI;
           if (ui == null || ui.isDestroyed() || ui.isFinishing()) return;
-          ui.statusDotText.setText(hasUSB ? "USB + Wi-Fi" : "Active");
+          ui.statusDotText.setText(hasUSB ? "USB + WI-FI" : "ACTIVE");
           if (phase.equals("ready")) {
             mainHandler.removeCallbacks(ui.hideLive);
             mainHandler.postDelayed(ui.hideLive, 1500);

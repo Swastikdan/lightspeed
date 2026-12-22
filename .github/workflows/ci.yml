@@ -8,7 +8,7 @@ on:
       android:
         value: ${{ jobs.version.outputs.android }}
       macos:
-        value: "false"
+        value: ${{ jobs.version.outputs.macos }}
     inputs:
       version:
         description: "App version string (defaults to VERSION with auto-incremented build number)"
