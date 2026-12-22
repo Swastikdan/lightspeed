@@ -25,10 +25,14 @@ public final class ApkProvider extends ContentProvider {
   }
 
   private File checked(Uri uri) throws FileNotFoundException {
-    if (!("/" + FILE_NAME).equals(uri.getPath())) {
+    if (uri == null
+        || !AUTHORITY.equals(uri.getAuthority())
+        || !("/" + FILE_NAME).equals(uri.getPath())) {
       throw new FileNotFoundException("Not found");
     }
-    File f = updateFile(getContext());
+    Context context = getContext();
+    if (context == null) throw new FileNotFoundException("Provider unavailable");
+    File f = updateFile(context);
     if (!f.isFile()) throw new FileNotFoundException("Update file missing");
     return f;
   }

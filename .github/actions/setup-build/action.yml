@@ -27,7 +27,7 @@ runs:
         path: |
           apps/android/node_modules/.cache
           ~/.android/cache
-        key: android-tools-v1-${{ runner.os }}-${{ hashFiles('apps/android/format.sh', 'apps/android/lint.sh') }}
+        key: android-tools-v1-${{ runner.os }}-${{ hashFiles('apps/android/format.sh', 'apps/android/lint.sh', 'apps/android/tests/nearby.sh') }}
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.fresh != 'true'
       with:

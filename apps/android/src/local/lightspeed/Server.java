@@ -164,14 +164,37 @@ public final class Server implements Closeable {
     return hex(MessageDigest.getInstance("SHA-256").digest(utf(token.toLowerCase(Locale.US))));
   }
 
+  static final int MAX_RATE_LIMIT_ENTRIES = 256;
+  static final int MAX_BLOCKS = 200_000;
+  static final int INITIAL_TIMEOUT_MS = 15_000;
+  static final int ACTIVE_TIMEOUT_MS = 120_000;
+
   private boolean isBlocked(String ip) {
+    if (ip == null) return true;
     long[] entry = rateLimits.get(ip);
     if (entry == null) return false;
     return entry[0] >= MAX_FAILED_ATTEMPTS && (System.currentTimeMillis() - entry[1]) < COOLDOWN_MS;
   }
 
+  private void pruneRateLimits(long now) {
+    rateLimits.entrySet().removeIf(e -> now - e.getValue()[1] > COOLDOWN_MS);
+    if (rateLimits.size() >= MAX_RATE_LIMIT_ENTRIES) {
+      String oldestKey = null;
+      long oldestTime = Long.MAX_VALUE;
+      for (Map.Entry<String, long[]> e : rateLimits.entrySet()) {
+        if (e.getValue()[1] < oldestTime) {
+          oldestTime = e.getValue()[1];
+          oldestKey = e.getKey();
+        }
+      }
+      if (oldestKey != null) rateLimits.remove(oldestKey);
+    }
+  }
+
   private void recordFailure(String ip) {
+    if (ip == null) return;
     long now = System.currentTimeMillis();
+    if (rateLimits.size() >= 64) pruneRateLimits(now);
     rateLimits.compute(
         ip,
         (k, old) -> {
@@ -181,26 +204,33 @@ public final class Server implements Closeable {
   }
 
   private void clearFailure(String ip) {
-    rateLimits.remove(ip);
+    if (ip != null) rateLimits.remove(ip);
   }
 
   public void serve() {
     while (!closed)
       try {
         Socket client = server.accept();
-        String ip = client.getInetAddress().getHostAddress();
-        if (closed || clients.size() >= 8 || isBlocked(ip)) {
+        InetAddress remote = client.getInetAddress();
+        String ip = remote != null ? remote.getHostAddress() : null;
+        if (closed || ip == null || isBlocked(ip)) {
           client.close();
           continue;
         }
-        clients.add(client);
+        synchronized (clients) {
+          if (closed || clients.size() >= 8) {
+            client.close();
+            continue;
+          }
+          clients.add(client);
+        }
         workers.execute(
             () -> {
               WorkerState state = new WorkerState();
               ClientSession session = null;
               try (Socket s = client;
                   WorkerState autoClose = state) {
-                s.setSoTimeout(120000);
+                s.setSoTimeout(INITIAL_TIMEOUT_MS);
                 s.setTcpNoDelay(true);
                 try {
                   s.setSendBufferSize(IO_BUF);
@@ -219,6 +249,7 @@ public final class Server implements Closeable {
                   String[] fields =
                       new String(read(in, length), StandardCharsets.UTF_8).split("\n", -1);
                   if (fields.length != 6) break;
+                  s.setSoTimeout(ACTIVE_TIMEOUT_MS);
                   synchronized (session.writeLock) {
                     if (session.notified) break;
                     if (stoppedByUser) {
@@ -358,10 +389,14 @@ public final class Server implements Closeable {
   }
 
   private boolean isProtectedControlPath(File target) {
-    String rel =
-        target.getPath().startsWith(root.getPath() + "/")
-            ? target.getPath().substring(root.getPath().length() + 1)
-            : "";
+    String path;
+    try {
+      path = target.getCanonicalPath();
+    } catch (IOException e) {
+      path = target.getPath();
+    }
+    String rootPrefix = root.getPath() + "/";
+    String rel = path.startsWith(rootPrefix) ? path.substring(rootPrefix.length()) : "";
     String name = target.getName();
     if (name.startsWith("Lightspeed-Link-") || name.startsWith("Lightspeed-USB-")) return true;
     String lower = rel.toLowerCase(Locale.US);
@@ -369,6 +404,34 @@ public final class Server implements Closeable {
         || lower.startsWith("android/data/")
         || lower.equals("android/obb")
         || lower.startsWith("android/obb/");
+  }
+
+  private boolean containsProtectedControlPath(File target) {
+    if (isProtectedControlPath(target)) return true;
+    String path;
+    try {
+      path = target.getCanonicalPath();
+    } catch (IOException e) {
+      path = target.getPath();
+    }
+    String rootPrefix = root.getPath() + "/";
+    if (!path.startsWith(rootPrefix)) return false;
+    String lower = path.substring(rootPrefix.length()).toLowerCase(Locale.US);
+    if (lower.equals("android") || lower.equals("download")) {
+      if (lower.equals("android")) return true;
+      File activeMarker = new File(target, marker);
+      if (activeMarker.exists()) return true;
+    }
+    File[] children = target.listFiles();
+    if (children != null) {
+      for (File child : children) {
+        String childName = child.getName();
+        if (childName.equals(marker)
+            || childName.startsWith("Lightspeed-Link-")
+            || childName.startsWith("Lightspeed-USB-")) return true;
+      }
+    }
+    return false;
   }
 
   File resolve(String encoded) throws IOException {
@@ -538,15 +601,18 @@ public final class Server implements Closeable {
           return;
         }
         if (info.length >= 4) {
-          int done = info.length >= 6 ? Integer.parseInt(info[4]) : 0;
-          int total = info.length >= 6 ? Integer.parseInt(info[5]) : 0;
-          listener.progress(
-              info[0],
-              Long.parseLong(info[1]),
-              Long.parseLong(info[2]),
-              Integer.parseInt(info[3]),
-              done,
-              total);
+          try {
+            int done = info.length >= 6 ? Integer.parseInt(info[4]) : 0;
+            int total = info.length >= 6 ? Integer.parseInt(info[5]) : 0;
+            listener.progress(
+                info[0],
+                Long.parseLong(info[1]),
+                Long.parseLong(info[2]),
+                Integer.parseInt(info[3]),
+                Math.max(0, done),
+                Math.max(0, total));
+          } catch (NumberFormatException ignored) {
+          }
         }
       }
     }
@@ -645,7 +711,7 @@ public final class Server implements Closeable {
           state.closeIfMatches(f);
           long size = f.length();
           long modified = f.lastModified();
-          if (size / count >= 1000000) throw new IOException("Too many blocks.");
+          if (size / count >= MAX_BLOCKS) throw new IOException("Too many blocks.");
           MessageDigest sha = MessageDigest.getInstance("SHA-256");
           ByteArrayOutputStream result = new ByteArrayOutputStream();
           try (DataInputStream file = new DataInputStream(new FileInputStream(f))) {
@@ -683,13 +749,16 @@ public final class Server implements Closeable {
           File dest = resolve(a[3]);
           if (isProtectedControlPath(dest))
             throw new IOException("Protected system or session file.");
-          if (!f.getParentFile().equals(dest.getParentFile()) || dest.exists())
+          File parent = f.getParentFile();
+          if (parent == null || !parent.equals(dest.getParentFile()) || dest.exists())
             throw new IOException("Destination already exists.");
           Files.move(f.toPath(), dest.toPath());
           listener.changed(dest);
           break;
         }
       case "remove":
+        if (containsProtectedControlPath(f))
+          throw new IOException("Protected system or session file.");
         state.closeIfMatches(f);
         if (f.isDirectory())
           Files.walkFileTree(
@@ -743,6 +812,7 @@ public final class Server implements Closeable {
 
   public void close() {
     closed = true;
+    rateLimits.clear();
     try {
       server.close();
     } catch (Exception ignored) {

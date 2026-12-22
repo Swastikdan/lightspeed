@@ -31,7 +31,7 @@ public final class ShareService extends Service {
 
   static synchronized void update(Context context, String text) {
     // A regular keepalive should not repost the foreground notification.
-    if (text.equals(lastStatus)) return;
+    if (java.util.Objects.equals(text, lastStatus)) return;
     Intent intent = new Intent(context, ShareService.class);
     intent.setAction(ACTION_UPDATE);
     intent.putExtra(EXTRA_TEXT, text);
@@ -42,7 +42,8 @@ public final class ShareService extends Service {
     }
   }
 
-  static void stop(Context context) {
+  static synchronized void stop(Context context) {
+    lastStatus = null;
     try {
       context.stopService(new Intent(context, ShareService.class));
     } catch (Exception ignored) {
@@ -157,6 +158,9 @@ public final class ShareService extends Service {
   }
 
   public void onDestroy() {
+    synchronized (ShareService.class) {
+      lastStatus = null;
+    }
     releaseLocks();
     super.onDestroy();
   }

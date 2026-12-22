@@ -5,6 +5,7 @@ import java.util.Locale;
 
 final class ReleaseNotes {
   static String summary(String notes) {
+    if (notes == null || notes.isEmpty()) return "";
     ArrayList<String> items = new ArrayList<>();
     int length = 0;
     for (String raw : notes.split("\\r?\\n")) {

@@ -11,9 +11,16 @@ final class AppUpdates {
   private final Main app;
   private Button button;
   private boolean pendingInstall;
+  private boolean busy;
+  private Runnable startupCheck;
 
   AppUpdates(Main app) {
     this.app = app;
+  }
+
+  private static String safeMessage(Exception e) {
+    String msg = e != null ? e.getMessage() : null;
+    return msg == null || msg.isEmpty() ? "Try again later." : msg;
   }
 
   String footer(LinearLayout footer) {
@@ -24,11 +31,20 @@ final class AppUpdates {
 
   void start() {
     Updates.cleanupCache(app, app.version);
-    Main.mainHandler.postDelayed(
+    destroy();
+    startupCheck =
         () -> {
+          startupCheck = null;
           if (app.ready && !app.isDestroyed() && !app.isFinishing()) checkUpdates(button, true);
-        },
-        1500);
+        };
+    Main.mainHandler.postDelayed(startupCheck, 1500);
+  }
+
+  void destroy() {
+    if (startupCheck != null) {
+      Main.mainHandler.removeCallbacks(startupCheck);
+      startupCheck = null;
+    }
   }
 
   void resume() {
@@ -37,7 +53,9 @@ final class AppUpdates {
   }
 
   void checkUpdates(Button button, boolean silent) {
-    if (!silent) {
+    if (busy) return;
+    busy = true;
+    if (!silent && button != null) {
       button.setEnabled(false);
       button.setText("Checking…");
     }
@@ -47,7 +65,8 @@ final class AppUpdates {
                 Updates update = Updates.latest(app.version);
                 app.runOnUiThread(
                     () -> {
-                      if (!silent) {
+                      busy = false;
+                      if (!silent && button != null) {
                         button.setEnabled(true);
                         button.setText("Check for updates");
                       }
@@ -81,10 +100,11 @@ final class AppUpdates {
               } catch (Exception e) {
                 app.runOnUiThread(
                     () -> {
-                      if (!silent) {
+                      busy = false;
+                      if (!silent && button != null) {
                         button.setEnabled(true);
                         button.setText("Check for updates");
-                        app.notice("Couldn’t check for updates. " + e.getMessage());
+                        app.notice("Couldn’t check for updates. " + safeMessage(e));
                       }
                     });
               }
@@ -93,8 +113,12 @@ final class AppUpdates {
   }
 
   void downloadAndInstall(Updates update, Button button) {
-    button.setEnabled(false);
-    button.setText("Downloading…");
+    if (busy) return;
+    busy = true;
+    if (button != null) {
+      button.setEnabled(false);
+      button.setText("Downloading…");
+    }
     new Thread(
             () -> {
               try {
@@ -104,22 +128,28 @@ final class AppUpdates {
                     pct ->
                         app.runOnUiThread(
                             () -> {
-                              if (!app.isDestroyed() && !app.isFinishing()) {
+                              if (button != null && !app.isDestroyed() && !app.isFinishing()) {
                                 button.setText("Downloading " + pct + "%");
                               }
                             }));
                 app.runOnUiThread(
                     () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
+                      busy = false;
+                      if (button != null) {
+                        button.setEnabled(true);
+                        button.setText("Check for updates");
+                      }
                       if (!app.isDestroyed() && !app.isFinishing()) installDownloadedUpdate();
                     });
               } catch (Exception e) {
                 app.runOnUiThread(
                     () -> {
-                      button.setEnabled(true);
-                      button.setText("Check for updates");
-                      app.notice("Update failed. " + e.getMessage());
+                      busy = false;
+                      if (button != null) {
+                        button.setEnabled(true);
+                        button.setText("Check for updates");
+                      }
+                      app.notice("Update failed. " + safeMessage(e));
                     });
               }
             })
@@ -138,11 +168,16 @@ final class AppUpdates {
           "Allow app updates",
           "Enable “Allow from this source” once so Lightspeed can update itself automatically.",
           "Open Settings",
-          () ->
+          () -> {
+            try {
               app.startActivity(
                   new Intent(
                       Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                      Uri.parse("package:" + app.getPackageName()))),
+                      Uri.parse("package:" + app.getPackageName())));
+            } catch (ActivityNotFoundException e) {
+              app.notice("Open Lightspeed in Android Settings to allow updates.");
+            }
+          },
           null,
           null,
           "Cancel",
@@ -160,7 +195,7 @@ final class AppUpdates {
       intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
       app.startActivity(intent);
     } catch (Exception e) {
-      app.notice("Couldn’t open installer. " + e.getMessage());
+      app.notice("Couldn’t open installer. " + safeMessage(e));
     }
   }
 }

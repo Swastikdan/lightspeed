@@ -69,9 +69,13 @@ final class Updates {
   }
 
   static boolean newer(String candidate, String installed) throws IOException {
-    if (!candidate.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}"))
+    if (candidate == null || !candidate.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}"))
       throw new IOException("Unexpected release version.");
-    return compareVersions(parseVersion(candidate), parseVersion(installed)) > 0;
+    String safeInstalled =
+        installed != null && installed.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}")
+            ? installed
+            : "0.0.0";
+    return compareVersions(parseVersion(candidate), parseVersion(safeInstalled)) > 0;
   }
 
   static String parseSha256(String value) {
@@ -83,13 +87,15 @@ final class Updates {
     return lower.matches("[a-f0-9]{64}") ? lower : null;
   }
 
-  private static boolean isAllowedDownloadUrl(String raw) {
+  static boolean isAllowedDownloadUrl(String raw) {
     if (raw == null || raw.isEmpty()) return false;
     try {
       URL parsed = new URL(raw);
       String host = parsed.getHost() != null ? parsed.getHost().toLowerCase(Locale.ROOT) : "";
+      int port = parsed.getPort();
       return "https".equalsIgnoreCase(parsed.getProtocol())
           && parsed.getUserInfo() == null
+          && (port == -1 || port == 443)
           && ALLOWED_HOSTS.contains(host);
     } catch (MalformedURLException e) {
       return false;
@@ -112,7 +118,10 @@ final class Updates {
     String version = versionFromTag(rawVersion);
     if (version == null) throw new IOException("Unexpected update manifest version.");
     int[] current =
-        parseVersion(installed.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}") ? installed : "0.0.0");
+        parseVersion(
+            installed != null && installed.matches("[0-9]{1,9}([.][0-9]{1,9}){1,2}")
+                ? installed
+                : "0.0.0");
     if (compareVersions(parseVersion(version), current) <= 0) return null;
 
     String link = android.optString("url", "");
@@ -161,27 +170,32 @@ final class Updates {
         throw new IOException("Unexpected credential in update redirect.");
       }
       HttpURLConnection conn = (HttpURLConnection) current.openConnection();
-      conn.setInstanceFollowRedirects(false);
-      conn.setConnectTimeout(15000);
-      conn.setReadTimeout(readTimeoutMs);
-      conn.setRequestProperty("User-Agent", "Lightspeed-Android");
-      int code = conn.getResponseCode();
-      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-        String next = conn.getHeaderField("Location");
+      try {
+        conn.setInstanceFollowRedirects(false);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(readTimeoutMs);
+        conn.setRequestProperty("User-Agent", "Lightspeed-Android");
+        int code = conn.getResponseCode();
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+          String next = conn.getHeaderField("Location");
+          conn.disconnect();
+          if (next == null) throw new IOException("Invalid redirect from update server.");
+          current = new URL(current, next);
+          continue;
+        }
+        if (code == 404) {
+          conn.disconnect();
+          throw new IOException("No published updates found yet.");
+        }
+        if (code != 200) {
+          conn.disconnect();
+          throw new IOException("Update server returned HTTP " + code + ". Try again later.");
+        }
+        return conn;
+      } catch (IOException | RuntimeException e) {
         conn.disconnect();
-        if (next == null) throw new IOException("Invalid redirect from update server.");
-        current = new URL(current, next);
-        continue;
+        throw e;
       }
-      if (code == 404) {
-        conn.disconnect();
-        throw new IOException("No published updates found yet.");
-      }
-      if (code != 200) {
-        conn.disconnect();
-        throw new IOException("Update server returned HTTP " + code + ". Try again later.");
-      }
-      return conn;
     }
     throw new IOException("Too many redirects while downloading update.");
   }
@@ -195,67 +209,72 @@ final class Updates {
     }
     MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
     HttpURLConnection conn = openHttpsFollow(new URL(url.toString()), 30000);
+    boolean committed = false;
     try {
-      long total = conn.getContentLengthLong();
-      if (total > MAX_APK_BYTES) throw new IOException("Update package is unexpectedly large.");
-      long received = 0;
-      int lastPercent = -1;
-      try (InputStream in = conn.getInputStream();
-          OutputStream out = new FileOutputStream(tmp)) {
-        byte[] buf = new byte[65536];
-        int n;
-        while ((n = in.read(buf)) != -1) {
-          received += n;
-          if (received > MAX_APK_BYTES)
-            throw new IOException("Update package exceeded size limit.");
-          out.write(buf, 0, n);
-          sha256.update(buf, 0, n);
-          if (total > 0 && progress != null) {
-            int pct = (int) Math.min(100, (received * 100L) / total);
-            if (pct != lastPercent) {
-              lastPercent = pct;
-              progress.onPercent(pct);
+      try {
+        long total = conn.getContentLengthLong();
+        if (total > MAX_APK_BYTES) throw new IOException("Update package is unexpectedly large.");
+        long received = 0;
+        int lastPercent = -1;
+        try (InputStream in = conn.getInputStream();
+            OutputStream out = new FileOutputStream(tmp)) {
+          byte[] buf = new byte[65536];
+          int n;
+          while ((n = in.read(buf)) != -1) {
+            received += n;
+            if (received > MAX_APK_BYTES)
+              throw new IOException("Update package exceeded size limit.");
+            out.write(buf, 0, n);
+            sha256.update(buf, 0, n);
+            if (total > 0 && progress != null) {
+              int pct = (int) Math.min(100, (received * 100L) / total);
+              if (pct != lastPercent) {
+                lastPercent = pct;
+                progress.onPercent(pct);
+              }
             }
           }
         }
+      } finally {
+        conn.disconnect();
       }
+
+      if (!expectedSha256.equals(toHex(sha256.digest()))) {
+        throw new IOException("Update checksum did not match the published release.");
+      }
+
+      // Verify downloaded archive matches Lightspeed's package, signing certificate, and is newer.
+      PackageManager pm = context.getPackageManager();
+      PackageInfo archive =
+          pm.getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+      if (archive == null || !context.getPackageName().equals(archive.packageName)) {
+        throw new IOException("Downloaded file is not a valid Lightspeed update.");
+      }
+      PackageInfo current =
+          pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+      Signature[] archiveSigners =
+          archive.signingInfo != null ? archive.signingInfo.getApkContentsSigners() : null;
+      Signature[] currentSigners =
+          current.signingInfo != null ? current.signingInfo.getApkContentsSigners() : null;
+      if (archiveSigners == null
+          || archiveSigners.length == 0
+          || currentSigners == null
+          || currentSigners.length == 0
+          || !Arrays.equals(archiveSigners, currentSigners)) {
+        throw new IOException("Update signature does not match the installed app.");
+      }
+      if (!newer(archive.versionName != null ? archive.versionName : "0.0.0", installed)) {
+        throw new IOException("Downloaded version is not newer than installed.");
+      }
+      if (dest.exists()) dest.delete();
+      if (!tmp.renameTo(dest)) {
+        throw new IOException("Could not save update file.");
+      }
+      committed = true;
+      return dest;
     } finally {
-      conn.disconnect();
+      if (!committed) tmp.delete();
     }
-
-    if (!expectedSha256.equals(toHex(sha256.digest()))) {
-      tmp.delete();
-      throw new IOException("Update checksum did not match the published release.");
-    }
-
-    // Verify downloaded archive matches Lightspeed's package, signing certificate, and is newer.
-    PackageManager pm = context.getPackageManager();
-    PackageInfo archive =
-        pm.getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
-    if (archive == null || !context.getPackageName().equals(archive.packageName)) {
-      tmp.delete();
-      throw new IOException("Downloaded file is not a valid Lightspeed update.");
-    }
-    PackageInfo current =
-        pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-    if (archive.signingInfo == null
-        || current.signingInfo == null
-        || !Arrays.equals(
-            archive.signingInfo.getApkContentsSigners(),
-            current.signingInfo.getApkContentsSigners())) {
-      tmp.delete();
-      throw new IOException("Update signature does not match the installed app.");
-    }
-    if (!newer(archive.versionName != null ? archive.versionName : "0.0.0", installed)) {
-      tmp.delete();
-      throw new IOException("Downloaded version is not newer than installed.");
-    }
-    if (dest.exists()) dest.delete();
-    if (!tmp.renameTo(dest)) {
-      tmp.delete();
-      throw new IOException("Could not save update file.");
-    }
-    return dest;
   }
 
   static void cleanupCache(Context context, String installed) {
