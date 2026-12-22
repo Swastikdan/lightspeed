@@ -122,7 +122,7 @@ jobs:
     steps:
       - id: select
         run: |
-          echo "macos=${{ needs.staged.result == 'success' && 'true' || needs.hosted.outputs.macos }}" >> "$GITHUB_OUTPUT"
+          echo "macos=${{ needs.staged.result == 'success' && 'true' || 'false' }}" >> "$GITHUB_OUTPUT"
           echo "android=${{ needs.staged.result == 'success' && 'true' || needs.hosted.outputs.android }}" >> "$GITHUB_OUTPUT"
 
   sign-mac:

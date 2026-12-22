@@ -241,6 +241,8 @@ The [website changelog](https://lightspeedapp.vercel.app/changelog/) reads stabl
 
 ### macOS builds on CircleCI
 
+**Currently disabled:** Remote macOS builds (both GitHub Actions and CircleCI) are disabled. Build and verify the macOS app locally until re-enabled.
+
 With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, macOS builds and tests run directly on CircleCI instead of GitHub-hosted Mac runners. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline. Fork PRs skip CircleCI because repository secrets are unavailable.
 
 CircleCI builds, tests and packages the Mac app independently. Release signing keys stay in GitHub’s protected `mac-signing` and `release` environments.

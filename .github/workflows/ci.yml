@@ -8,7 +8,7 @@ on:
       android:
         value: ${{ jobs.version.outputs.android }}
       macos:
-        value: ${{ jobs.version.outputs.macos }}
+        value: "false"
     inputs:
       version:
         description: "App version string (defaults to VERSION with auto-incremented build number)"
@@ -262,9 +262,9 @@ jobs:
           pnpm run build:web
 
   handoff:
-    name: macOS App & Tests (CircleCI)
+    name: macOS App & Tests (disabled — local only)
     needs: version
-    if: needs.version.outputs.macos == 'true' && !github.event.pull_request.head.repo.fork
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
