@@ -47,7 +47,6 @@ jobs:
 
   hosted:
     permissions:
-      actions: write
       contents: read
     needs: prepare
     if: needs.prepare.outputs.pr != '' && needs.prepare.outputs.staged != 'true'

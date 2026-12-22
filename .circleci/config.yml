@@ -36,6 +36,7 @@ jobs:
             brew install libmtp libusb openjdk@17
             command -v rustc >/dev/null || brew install rust
             command -v go >/dev/null || brew install go
+            python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || brew install python@3.12
             echo 'export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"' >> "$BASH_ENV"
             echo 'export PATH="$JAVA_HOME/bin:$PATH"' >> "$BASH_ENV"
             corepack enable pnpm
@@ -44,14 +45,18 @@ jobs:
           name: Validate, test and package
           command: |
             pnpm run check --filter=@lightspeed/macos
-            pnpm exec turbo run bundle --filter=@lightspeed/macos
+            pnpm exec turbo run compile --filter=@lightspeed/macos
             pnpm test
+            pnpm exec turbo run bundle --filter=@lightspeed/macos
+            test ! -e apps/macos/dist/Lightspeed.app/Contents/Resources/Lightspeed.apk
+            codesign --verify --deep --strict apps/macos/dist/Lightspeed.app
+            codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
             bash createkit/build.sh stage
       - store_artifacts:
           path: dist/Lightspeed-macOS.zip
           destination: macos/Lightspeed-macOS.zip
 
 workflows:
-  macos-fallback:
+  macos:
     when: << pipeline.parameters.sha >>
     jobs: [macos]

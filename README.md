@@ -239,11 +239,11 @@ For a combined release, the workflow prefers tested local builds when a matching
 
 The [website changelog](https://lightspeedapp.vercel.app/changelog/) reads stable GitHub releases automatically. Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
-### macOS runner fallback
+### macOS builds on CircleCI
 
-With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, the coordinator requests a GitHub runner first. After five minutes without an assigned runner it checks for a matching CircleCI pipeline before cancelling the GitHub request. If pipeline discovery fails, the request stays in the GitHub queue. If GitHub ends a run before assigning a Mac runner, the coordinator retries the same revision up to twice. A failed build or test stays failed. The coordinator dispatches the source branch’s workflow. Fork PRs, branches missing the latest base commit and repositories without a project slug run directly on GitHub. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline.
+With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, macOS builds and tests run directly on CircleCI instead of GitHub-hosted Mac runners. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline. Fork PRs skip CircleCI because repository secrets are unavailable.
 
-CircleCI packages the Mac app independently. The Android signing key stays on GitHub.
+CircleCI builds, tests and packages the Mac app independently. Release signing keys stay in GitHub’s protected `mac-signing` and `release` environments.
 
 The Mac bundle ID is `local.lightspeed.app` and the Finder extension is `local.lightspeed.app.share`. From 0.0.9 or earlier, quit the app, manually replace it in Applications and enable the new extension. Previous settings and pairings do not transfer.
 
