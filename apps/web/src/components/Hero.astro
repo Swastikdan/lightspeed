@@ -76,34 +76,31 @@ const downloads = [
     </p>
 
     <div
-      id="platforms"
-      class="mt-5 flex w-full max-w-xs flex-col items-stretch justify-center gap-4 md:max-w-none md:flex-row"
+      id="platform-download"
+      data-options={JSON.stringify(
+        downloads.map((item) => ({ ...item, url: downloadUrl(item.name) })),
+      )}
+      class="mt-7 flex flex-col items-center gap-2"
     >
-      {downloads.map(({ os, name, title, system, icon }) => (
-        <div data-os={os} class="flex flex-col items-center gap-2">
-          <a
-            data-download={name}
-            href={downloadUrl(name)}
-            class="inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-[9px] border border-white/20 bg-surface px-5 text-sm font-semibold text-white transition hover:-translate-y-px hover:border-white data-[recommended]:bg-white data-[recommended]:text-black"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              class="size-5"
-              stroke="currentColor"
-              stroke-width="1.7"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path d={icon} />
-            </svg>
-            {title}
-          </a>
-          <span class="text-xs text-zinc-400">
-            {system}
-            <span data-asset={name} class="block mt-1"></span>
-          </span>
-        </div>
-      ))}
+      <a
+        href="/downloads/"
+        class="inline-flex h-11 items-center justify-center gap-2.5 rounded-[9px] bg-white px-6 text-sm font-semibold text-black transition hover:-translate-y-px hover:bg-zinc-200"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          class="size-5"
+          stroke="currentColor"
+          stroke-width="1.7"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />
+        </svg>
+        <span>Choose a download</span>
+      </a>
+      <span class="text-xs text-zinc-400"
+        ><span data-system></span><span data-asset class="mt-1 block"></span></span
+      >
     </div>
 
     <a
@@ -125,14 +122,27 @@ import '../downloads'
 import { platform } from '../platform'
 
 const os = platform(navigator.userAgent, navigator.maxTouchPoints)
-const group = document.querySelector('#platforms')
-const match = group?.querySelector(`[data-os="${os}"]`)
-if (match && group) {
-  group.prepend(match)
-  match.querySelector('a')?.setAttribute('data-recommended', '')
-  const hint = document.createElement('p')
-  hint.className = 'mt-5 text-sm text-zinc-300'
-  hint.textContent = `Recommended for ${os === 'mac' ? 'macOS' : os === 'android' ? 'Android' : 'Windows'}`
-  group.before(hint)
+const group = document.querySelector<HTMLElement>('#platform-download')
+type Download = {
+  os: string
+  name: string
+  title: string
+  system: string
+  icon: string
+  url: string
+}
+const options: Download[] = JSON.parse(group?.dataset.options ?? '[]')
+const selected = options.find((item) => item.os === os)
+const link = group?.querySelector('a')
+const title = link?.querySelector('span')
+const system = group?.querySelector('[data-system]')
+const asset = group?.querySelector<HTMLElement>('[data-asset]')
+if (selected && link && title && system && asset) {
+  link.href = selected.url
+  link.dataset.download = selected.name
+  title.textContent = selected.title
+  link.querySelector('path')?.setAttribute('d', selected.icon)
+  system.textContent = selected.system
+  asset.dataset.asset = selected.name
 }
 </script>
