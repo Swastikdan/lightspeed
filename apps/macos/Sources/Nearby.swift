@@ -11,6 +11,7 @@ struct NearbyDevice: Codable {
 
 final class Nearby: ObservableObject {
   @Published var peers = [NearbyDevice]()
+  @Published var automaticReceivers = Set<String>()
   @Published var syncs = [String: String]()
   @Published var jobs = [String: String]()
   @Published var status = ""
@@ -60,7 +61,8 @@ final class Nearby: ObservableObject {
 
   private func event(_ event: NearbyEvent) {
     switch event {
-    case .peers(let list, let invisible, let addresses):
+    case .peers(let list, let invisible, let addresses, let automatic):
+      automaticReceivers = automatic
       peers = list; hidden = invisible; local = addresses
     case .sync(let id, let text): syncs[id] = text
     case .job(let id, let text):
@@ -137,6 +139,14 @@ struct NearbyList: View {
             }
           }
           if send == nil && device.Known {
+            Toggle(
+              "Automatically receive files",
+              isOn: Binding(
+                get: { nearby.automaticReceivers.contains(device.ID) },
+                set: { nearby.command($0 ? "receive-auto" : "receive-ask", id: device.ID) })
+            )
+            .toggleStyle(.switch).controlSize(.small)
+            .help("Save files from this device in Downloads without asking. Folder sync still requires approval.")
             HStack {
               Button("Sync folder") {
                 let panel = NSOpenPanel()

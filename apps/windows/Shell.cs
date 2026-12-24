@@ -1,8 +1,9 @@
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
-using Forms = System.Windows.Forms;
+using System.Windows.Interop;
 
 namespace Lightspeed;
 
@@ -62,46 +63,136 @@ sealed partial class Desktop
         }
     }
 
+    const int WmTray = 0x8001;
+    const int WmLButtonDblClk = 0x0203;
+    const int WmRButtonUp = 0x0205;
+    const uint NimAdd = 0x00, NimDelete = 0x02;
+    const uint NifMessage = 0x01, NifIcon = 0x02, NifTip = 0x04;
+    const uint MfString = 0x0000, MfChecked = 0x0008;
+    const uint TpmReturnCmd = 0x0100, TpmRightButton = 0x0002;
+    const int IdiApplication = 32512;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct NotifyIconData
+    {
+        public uint cbSize;
+        public IntPtr hWnd;
+        public uint uID;
+        public uint uFlags;
+        public uint uCallbackMessage;
+        public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string szTip;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinPoint { public int X, Y; }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern bool Shell_NotifyIconW(uint dwMessage, ref NotifyIconData lpData);
+    [DllImport("user32.dll")]
+    static extern IntPtr LoadIconW(IntPtr hInstance, IntPtr lpIconName);
+    [DllImport("user32.dll")]
+    static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, nuint uIDNewItem, string lpNewItem);
+    [DllImport("user32.dll")]
+    static extern uint TrackPopupMenu(IntPtr hMenu, uint uFlags, int x, int y, int nReserved, IntPtr hWnd, IntPtr prcRect);
+    [DllImport("user32.dll")]
+    static extern bool DestroyMenu(IntPtr hMenu);
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out WinPoint lpPoint);
+
     void SetupShell()
     {
-        var menu = new Forms.ContextMenuStrip();
-        var tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Application,
-            Text = "Lightspeed", ContextMenuStrip = menu, Visible = true };
-        tray.DoubleClick += (_, _) => ShowApp();
-        menu.Items.Add("Open Lightspeed", null, (_, _) => ShowApp());
-        menu.Items.Add("Send files…", null, async (_, _) =>
-        {
-            ShowApp();
-            var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true };
-            if (dialog.ShowDialog(this) == true) await Pick(dialog.FileNames);
-        });
+        var source = HwndSource.FromHwnd(new WindowInteropHelper(this).EnsureHandle());
         var shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Lightspeed.lnk");
-        var explorer = new Forms.ToolStripMenuItem("Explorer → Send to → Lightspeed") { Checked = File.Exists(shortcut) };
-        explorer.Click += (_, _) =>
+        var icon = new NotifyIconData
         {
-            try
-            {
-                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-                dynamic link = shell.CreateShortcut(shortcut);
-                if (File.Exists(shortcut))
-                {
-                    if (!string.Equals(link.TargetPath, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("Another Lightspeed shortcut already exists in SendTo.");
-                    File.Delete(shortcut);
-                }
-                else
-                {
-                    link.TargetPath = Environment.ProcessPath;
-                    link.Save();
-                }
-                explorer.Checked = File.Exists(shortcut);
-            }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "Explorer integration"); }
+            cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),
+            hWnd = source!.Handle,
+            uID = 1,
+            uFlags = NifMessage | NifIcon | NifTip,
+            uCallbackMessage = WmTray,
+            hIcon = LoadIconW(IntPtr.Zero, (IntPtr)IdiApplication),
+            szTip = "Lightspeed"
         };
-        menu.Items.Add(explorer);
-        menu.Items.Add("Quit", null, (_, _) => Close());
-        Closed += (_, _) => { shellStop.Cancel(); tray.Dispose(); menu.Dispose(); };
+        Shell_NotifyIconW(NimAdd, ref icon);
+        source.AddHook((IntPtr _, int msg, IntPtr _, IntPtr lParam, ref bool handled) =>
+        {
+            if (msg != WmTray) return IntPtr.Zero;
+            int action = lParam.ToInt32() & 0xFFFF;
+            if (action == WmLButtonDblClk)
+            {
+                handled = true;
+                ShowApp();
+            }
+            else if (action == WmRButtonUp)
+            {
+                handled = true;
+                ShowTrayMenu(source.Handle, shortcut);
+            }
+            return IntPtr.Zero;
+        });
+        Closed += (_, _) => { shellStop.Cancel(); Shell_NotifyIconW(NimDelete, ref icon); };
         _ = Listen(shellStop.Token);
         Dispatcher.InvokeAsync(() => OpenSelection(Environment.GetCommandLineArgs().Skip(1).ToArray()));
+    }
+
+    async void ShowTrayMenu(IntPtr hwnd, string shortcut)
+    {
+        var menu = CreatePopupMenu();
+        if (menu == IntPtr.Zero) return;
+        try
+        {
+            AppendMenuW(menu, MfString, 1, "Open Lightspeed");
+            AppendMenuW(menu, MfString, 2, "Send files…");
+            AppendMenuW(menu, MfString | (File.Exists(shortcut) ? MfChecked : 0), 3, "Explorer → Send to → Lightspeed");
+            AppendMenuW(menu, MfString, 4, "Quit");
+            GetCursorPos(out var pt);
+            SetForegroundWindow(hwnd);
+            uint cmd = TrackPopupMenu(menu, TpmReturnCmd | TpmRightButton, pt.X, pt.Y, 0, hwnd, IntPtr.Zero);
+            switch (cmd)
+            {
+                case 1:
+                    ShowApp();
+                    break;
+                case 2:
+                    ShowApp();
+                    var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true };
+                    if (dialog.ShowDialog(this) == true) await Pick(dialog.FileNames);
+                    break;
+                case 3:
+                    ToggleSendToShortcut(shortcut);
+                    break;
+                case 4:
+                    Close();
+                    break;
+            }
+        }
+        finally { DestroyMenu(menu); }
+    }
+
+    void ToggleSendToShortcut(string shortcut)
+    {
+        try
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            dynamic link = shell.CreateShortcut(shortcut);
+            if (File.Exists(shortcut))
+            {
+                if (!string.Equals(link.TargetPath, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Another Lightspeed shortcut already exists in SendTo.");
+                File.Delete(shortcut);
+            }
+            else
+            {
+                link.TargetPath = Environment.ProcessPath;
+                link.Save();
+            }
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Explorer integration"); }
     }
 }

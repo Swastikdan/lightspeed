@@ -8,9 +8,15 @@ Install a build with Nearby on both devices. Use a private IPv4 network where de
 - On **Windows**, choose **Send files** or **Send folder**, or drop a selection into the window. Use **Nearby** to manage devices and pending transfers. Right-click the tray icon to enable or remove the Explorer **Send to → Lightspeed** shortcut. On Windows 11, use **Show more options** to find **Send to**.
 - On **Android**, start sharing. Use **Send files** or the system share sheet. Up to 100 files and 8 GiB can be imported per share. Keep Lightspeed visible when approving requests. The app needs room for a private copy of the selection.
 
-Choose the intended device. On first contact compare the six digits on **both** screens and decline if they differ. The recipient approves each new selection. A remembered device can be selected while offline. The queue keeps that destination even if a different computer connects.
+Choose the intended device. On first contact compare the six digits on **both** screens and decline if they differ. By default, the recipient approves each new selection. A remembered device can be selected while offline. The queue keeps that destination even if a different computer connects.
 
 Received items appear together under `Downloads/Lightspeed-<id>`. Each selection gets its own directory. Sharing a folder copies its contents once. Subsequent edits and deletions stay local.
+
+## Automatic receipt on Mac
+
+Open **Nearby** on the receiving Mac and turn on **Automatically receive files** for a paired device. This gives that device permission to save new selections in Downloads while Nearby is visible. It cannot open files, browse the Mac, or start folder sync through this permission. Turn the switch off to ask again, or choose **Forget** to remove the pairing and its grants.
+
+Each side keeps its own permissions. Pairing records the certificate fingerprint after code comparison. Mutual TLS proves possession of the corresponding private key on subsequent connections. The receiver checks its own grants for that fingerprint. A matching device name or IP address cannot grant access. A new identity must pair again.
 
 ## One-way folder sync
 

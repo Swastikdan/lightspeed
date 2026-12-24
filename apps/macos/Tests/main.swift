@@ -26,6 +26,27 @@ func rejects(_ block: () throws -> Void) {
 }
 let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 defer { try? fm.removeItem(at: base) }
+do {
+  let folder = base.appendingPathComponent("pairings")
+  let file = folder.appendingPathComponent("devices.json")
+  let store = PairingStore(directory: folder)
+  let partial = try store.migrate(["one", "two"]) { $0 == "one" ? "first" : nil }
+  precondition(partial && store.token(for: "one") == "first" && store.token(for: "two") == nil)
+  try store.set("second", for: "two")
+  try store.set("updated", for: "one")
+  let reopened = PairingStore(directory: folder)
+  precondition(reopened.token(for: "one") == "updated" && reopened.token(for: "two") == "second")
+  for (path, mode) in [(folder, 0o700), (file, 0o600)] {
+    let attributes = try fm.attributesOfItem(atPath: path.path)
+    precondition(attributes[.posixPermissions] as? Int == mode)
+  }
+  try reopened.set(nil, for: "one")
+  try reopened.set(nil, for: "two")
+  _ = try reopened.migrate(["one"]) { _ in fatalError("Unexpected Keychain lookup") }
+  precondition(reopened.token(for: "one") == nil)
+  try fm.removeItem(at: folder)
+  print("PASS private plaintext pairings, migration, replacement and forgetting")
+}
 let root = base.appendingPathComponent("Camera")
 let nested = root.appendingPathComponent("旅行")
 try fm.createDirectory(at: nested, withIntermediateDirectories: true)
@@ -167,6 +188,45 @@ precondition(
 precondition(ls_segment(24, 48, 0.5, 0) == SegmentState.active.rawValue)
 precondition(ls_segment(25, 48, 0.5, 0) == SegmentState.empty.rawValue)
 print("PASS USB read-ahead, stop, changed source, folder progress and hybrid byte totals")
+do {
+  let big = Entry(name: "video", directory: false, size: (600 << 20) + 173)
+  let video = UploadFile(item: big, folder: 0)
+  let videos = Array(repeating: video, count: 8)
+  var plan = FileSchedule(videos, hybrid: true)
+  precondition(plan.workers == 1)
+  for i in videos.indices {
+    precondition(plan.claim(worker: 1, packed: false) == nil)
+    precondition(plan.claim(worker: 0, packed: false) == i..<(i + 1))
+  }
+  precondition(plan.claim(worker: 0, packed: false) == nil)
+  var mixed = FileSchedule([video] + prepared + [video], hybrid: true)
+  precondition(mixed.claim(worker: 2, packed: true) == 0..<prepared.count)
+  precondition(mixed.claim(worker: 1, packed: false) == nil)
+  precondition(mixed.claim(worker: 0, packed: true)?.count == 1)
+  var wireless = FileSchedule(videos, hybrid: false)
+  precondition(wireless.workers == 3 && wireless.claim(worker: 2, packed: false) == 0..<1)
+  precondition(Wireless.extraStreams(size: big.size, hybrid: true, control: split) == 3)
+  precondition(Wireless.extraStreams(size: big.size, hybrid: false, control: split) == 0)
+  let chunks = Chunks()
+  let lock = NSLock()
+  var ranges = [Range<UInt64>]()
+  try chunks.run(big, lanes: 5, control: nil) { _, range in
+    lock.withLock { ranges.append(range) }
+  }
+  ranges.sort { $0.lowerBound < $1.lowerBound }
+  precondition(ranges.first?.lowerBound == 0 && ranges.last?.upperBound == big.size)
+  precondition(zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+  precondition(ranges.first?.count == 8 << 20 && ranges.dropLast().last?.count == 1 << 20)
+  precondition(chunks.chunksDone == chunks.chunksTotal && chunks.completed == big.size)
+  let resumed = Chunks()
+  resumed.reuse = Array(repeating: 1, count: 76)
+  resumed.reuse[74] = 0
+  try resumed.run(big, lanes: 5, control: nil) { _, range in
+    precondition(range == (592 << 20)..<(600 << 20))
+  }
+  precondition(resumed.completed == big.size && resumed.chunksDone == 76)
+  print("PASS hybrid batch scheduling, small files, Wi-Fi streams, final chunks and resume")
+}
 let back = CopyControl()
 var inboundProgress = [CopyProgress]()
 back.update = { inboundProgress.append($0) }

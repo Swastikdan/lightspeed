@@ -137,6 +137,36 @@ func run() throws {
     let received = try Data(contentsOf: target)
     precondition(initial == 2 << 20 && received == bytes)
     for url in [source, published, target] { try fm.removeItem(at: url) }
+    do {
+      let inputs = [Data(repeating: 0x19, count: (16 << 20) + 7), bytes, damaged, Data()]
+      let localFolder = root.appendingPathComponent("local-inputs")
+      try fm.createDirectory(at: localFolder, withIntermediateDirectories: false)
+      defer { try? fm.removeItem(at: localFolder) }
+      let urls = inputs.indices.map { localFolder.appendingPathComponent("source-\($0)") }
+      for (url, data) in zip(urls, inputs) { try data.write(to: url) }
+      defer { for url in urls { try? fm.removeItem(at: url) } }
+      let checks = CopyControl()
+      try Recovery.prepare(
+        urls.indices.map { (urls[$0], "source-\($0)", UInt64(inputs[$0].count)) },
+        upload: true, title: "parallel", link: trusted, gate: checks)
+      guard let prepared = checks.recovery else { fatalError("Missing upload hashes") }
+      defer { try? fm.removeItem(at: prepared.path) }
+      precondition(prepared.files.prefix(3).allSatisfy { $0.pending != nil && $0.hash.isEmpty })
+      precondition(prepared.files.last?.hash == digest(Data()).lowercased())
+      precondition(prepared.files.map(\.url) == urls)
+      try trusted.send(local(urls[0]), .max, control: checks)
+      let destination = root.appendingPathComponent("source-0")
+      precondition(fm.contentsEqual(atPath: destination.path, andPath: urls[0].path))
+      try fm.removeItem(at: destination)
+      try damaged.write(to: urls[1], options: .atomic)
+      do {
+        try trusted.send(local(urls[1]), .max, control: checks)
+        fatalError("Replaced source accepted")
+      } catch let error as Failure {
+        precondition(error.localizedDescription.contains("Source changed"))
+      }
+      print("PASS deferred large upload hashes, empty files and same-size source replacement")
+    }
     let files = [root.appendingPathComponent("one"), root.appendingPathComponent("two")]
     for url in files { try bytes.write(to: url) }
     try trusted.wire.call("mkdir", "nested")

@@ -4,12 +4,45 @@ import Foundation
 // Only the desktop stores the journal. The partial itself is the durable record of
 // completed blocks, including writes whose acknowledgement was lost.
 struct Recovery: Codable, Identifiable {
+  // Before the first byte, record the exact source version without reading its
+  // contents. Only large, fresh uploads may defer their digest until verification.
+  struct SourceVersion: Codable, Equatable {
+    let device: Int32
+    let inode: UInt64
+    let size: Int64
+    let modified, changed: [Int]
+
+    init(_ info: stat) {
+      device = info.st_dev
+      inode = info.st_ino
+      size = info.st_size
+      modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+      changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+    }
+
+    init(_ url: URL, size: UInt64) throws {
+      var info = stat()
+      guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == size
+      else { throw Failure("Source changed: " + url.lastPathComponent) }
+      self.init(info)
+    }
+  }
+
   struct File: Codable {
     let id: UUID
     let url: URL
     let remote: String
     let size: UInt64
-    let hash: String
+    var hash: String
+    var pending: SourceVersion? = nil
+
+    func checkVersion(_ fd: Int32) throws {
+      guard let pending else { return }
+      var info = stat()
+      guard fstat(fd, &info) == 0, SourceVersion(info) == pending else {
+        throw Failure("Source changed: " + name)
+      }
+    }
     var folder: String { remote.split(separator: "/").dropLast().joined(separator: "/") }
     var name: String { String(remote.split(separator: "/").last ?? "") }
     var part: String { (folder.isEmpty ? "" : folder + "/") + "Lightspeed-\(id).part" }
@@ -19,7 +52,7 @@ struct Recovery: Codable, Identifiable {
   let pin: String
   let upload: Bool
   let title: String
-  let files: [File]
+  var files: [File]
   var automatic = true
   var reason = "Waiting for phone"
   static let directory = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -41,16 +74,22 @@ struct Recovery: Codable, Identifiable {
   static func localHash(_ url: URL, _ gate: CopyControl) throws -> String {
     let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else { throw Failure("Cannot read " + url.lastPathComponent) }
-    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { Darwin.close(fd) }
     var statInfo = stat()
     guard fstat(fd, &statInfo) == 0, statInfo.st_mode & S_IFMT == S_IFREG else {
       throw Failure("Source changed.")
     }
-    defer { try? file.close() }
     var sha = SHA256()
-    while let data = try file.read(upToCount: 4 << 20), !data.isEmpty {
-      try gate.checkpoint()
-      sha.update(data: data)
+    var buffer = Data(count: Int(min(max(1, statInfo.st_size), 1 << 20)))
+    try buffer.withUnsafeMutableBytes { bytes in
+      while true {
+        try gate.checkpoint()
+        let n = Darwin.read(fd, bytes.baseAddress, bytes.count)
+        if n < 0 && errno == EINTR { continue }
+        guard n >= 0 else { throw Failure("Cannot read " + url.lastPathComponent) }
+        if n == 0 { break }
+        sha.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<n]))
+      }
     }
     return sha.finalize().map { String(format: "%02x", $0) }.joined()
   }
@@ -65,6 +104,11 @@ struct Recovery: Codable, Identifiable {
     let files = try inputs.enumerated().map { index, input in
       let (url, remote, size) = input
       try gate.checkpoint()
+      if upload && size >= 2 << 20 {
+        return File(
+          id: UUID(), url: url, remote: remote, size: size, hash: "",
+          pending: try SourceVersion(url, size: size))
+      }
       if index.isMultiple(of: 50) || size >= 16 << 20 {
         gate.preparing?("Checking source · \(index + 1) of \(inputs.count)")
       }
@@ -88,7 +132,8 @@ struct Recovery: Codable, Identifiable {
     }
     let meter = files.count > 1 ? SelectionProgress(entries, title, gate, workers: 1) : nil
     var listings = [UInt32: [String: Entry]]()
-    for (file, entry) in zip(files, entries) {
+    for (index, entry) in entries.enumerated() {
+      var file = files[index]
       try gate.checkpoint()
       let worker = meter?.worker(0) ?? gate
       let parent = file.folder.isEmpty ? UInt32.max : link.identifier(file.folder)
@@ -101,10 +146,18 @@ struct Recovery: Codable, Identifiable {
         upload
         ? (try local(file.url).size == file.size)
         : (remote?.size == file.size && remote?.directory == false)
-      guard sourceOK,
-        try (upload ? Self.localHash(file.url, gate) : link.remoteHash(file.remote, file.size))
-          == file.hash
-      else { throw Failure("Source changed: \(file.name). Start a new transfer.") }
+      guard sourceOK else { throw Failure("Source changed: " + file.name) }
+      let digest = try upload ? Self.localHash(file.url, gate) : link.remoteHash(file.remote, file.size)
+      if let pending = file.pending {
+        guard upload, file.hash.isEmpty, try SourceVersion(file.url, size: file.size) == pending
+        else { throw Failure("Source changed: " + file.name) }
+        file.hash = digest
+        file.pending = nil
+        gate.recovery?.files[index] = file
+        try gate.recovery?.save()
+      } else if digest != file.hash {
+        throw Failure("Source changed: " + file.name)
+      }
       let exists = upload ? remote != nil : fm.fileExists(atPath: file.url.path)
       if exists {
         let matches =

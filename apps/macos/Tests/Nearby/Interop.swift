@@ -146,14 +146,39 @@ private func checkPublication(_ root: URL) throws {
       ID: sync, Files: [NearbyEntry(Path: unsafe, Hash: sync, Size: 0, Directory: false)])
     do { _ = try offer.validate(); fatalError("Unsafe path accepted") } catch {}
   }
+  let large = Data(repeating: 12, count: (2 << 20) + 1)
+  let stage = try disk.directory("checks")
+  let entries = try ["one", "two", "three"].map { name -> NearbyEntry in
+    let handle = try stage.file(name, write: true)
+    try handle.write(contentsOf: large)
+    try handle.close()
+    return NearbyEntry(Path: name, Hash: nearbyHash(large), Size: Int64(large.count), Directory: false)
+  }
+  let selection = NearbyOffer(ID: sync, Files: entries)
+  try stage.verify(selection)
+  let changed = try stage.file("two", write: true)
+  try changed.write(contentsOf: Data([0]))
+  try changed.close()
+  do {
+    try disk.publish(selection, stage: "checks", folder: "corrupt")
+    fatalError("Published a damaged selection")
+  } catch is NearbyFailure {}
+  let leaked = try disk.exists("corrupt")
+  precondition(!leaked)
+  print("PASS parallel verification rejects one corrupt file before publication")
   print("PASS sync updates, previous versions, unchanged content and unsafe path rejection")
 }
 
 private func testNativeQueue(_ root: URL) throws {
   let inbox = root.appendingPathComponent("native-inbox")
+  let approvalLock = NSLock()
+  var approvals = [String]()
   let receiver = try NearbyService(
     dir: root.appendingPathComponent("receiver"), downloads: inbox, name: "Receiver",
-    emit: { _ in }, approve: { _ in true })
+    emit: { _ in }, approve: { text in
+      approvalLock.withLock { approvals.append(text) }
+      return true
+    })
   try receiver.listen(on: .hostPort(host: "127.0.0.1", port: .any))
   defer { receiver.listener?.cancel() }
   func waitFor(_ test: () -> Bool) throws {
@@ -184,6 +209,32 @@ private func testNativeQueue(_ root: URL) throws {
   guard let batch else { throw Failure("Missing received copy") }
   let bytes = try Data(contentsOf: batch.appendingPathComponent("queue-test"))
   precondition(bytes == Data("Queued".utf8))
+  func newSelection(_ text: String) throws {
+    try Data(text.utf8).write(to: source)
+    sender.command("send", id: target.ID, ip: "", paths: [source])
+    try waitFor {
+      let folders = (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
+      return folders.contains { dir in
+        dir.lastPathComponent.hasPrefix("Lightspeed-")
+          && (try? Data(contentsOf: dir.appendingPathComponent("queue-test"))) == Data(text.utf8)
+      }
+    }
+  }
+  precondition(approvalLock.withLock { approvals.count } == 2)
+  try newSelection("Still ask")
+  precondition(approvalLock.withLock { approvals.count } == 3)
+  receiver.command("receive-auto", id: sender.identity.id, ip: "", paths: [])
+  receiver.state.sync { precondition(receiver.automaticReceivers.contains(sender.identity.id)) }
+  let restored = try NearbyService(
+    dir: receiver.dir, downloads: inbox, name: "Receiver", emit: { _ in }, approve: { _ in false })
+  precondition(restored.automaticReceivers == [sender.identity.id])
+  try newSelection("Allowed")
+  precondition(approvalLock.withLock { approvals.count } == 3)
+  receiver.command("receive-ask", id: sender.identity.id, ip: "", paths: [])
+  receiver.state.sync { precondition(receiver.automaticReceivers.isEmpty) }
+  try newSelection("Ask again")
+  precondition(approvalLock.withLock { approvals.count } == 4)
+  receiver.command("receive-auto", id: sender.identity.id, ip: "", paths: [])
   let folder = root.appendingPathComponent("sync-source")
   try fm.createDirectory(at: folder, withIntermediateDirectories: true)
   try bytes.write(to: folder.appendingPathComponent("item"))
@@ -202,11 +253,14 @@ private func testNativeQueue(_ root: URL) throws {
   guard let sync else { throw Failure("Missing synced folder") }
   let synced = try Data(contentsOf: sync.appendingPathComponent("sync-source/item"))
   precondition(synced == bytes)
+  precondition(approvalLock.withLock { approvals.count == 5 && approvals.last!.contains("sync") })
+  print("PASS per-device Nearby auto-receive, persistence, revocation and separate sync approval")
   let ruleID = nearbyHash(Data((target.ID + "\n" + folder.resolvingSymlinksInPath().path).utf8))
   sender.command("unsync", id: ruleID, ip: "", paths: [])
   sender.state.sync { precondition(sender.files(".sync").isEmpty) }
   receiver.command("forget", id: sender.identity.id, ip: "", paths: [])
   receiver.state.sync {
+    precondition(receiver.automaticReceivers.isEmpty)
     precondition(receiver.files(".grant").isEmpty && receiver.devices[sender.identity.id] == nil)
   }
   sender.command("hide", id: "", ip: "", paths: [])

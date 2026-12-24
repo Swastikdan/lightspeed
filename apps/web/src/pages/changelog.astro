@@ -2,7 +2,9 @@
 import Footer from '../components/Footer.astro'
 import Header from '../components/Header.astro'
 import Layout from '../layouts/Layout.astro'
+import { renderNotes } from '../notes'
 import { releasesUrl } from '../releases'
+import { snapshot } from '../snapshot'
 ---
 
 <Layout
@@ -18,36 +20,27 @@ import { releasesUrl } from '../releases'
         >Get the latest downloads</a
       >
     </p>
-    <section class="my-10 rounded-2xl border border-white/10 bg-surface p-6 sm:p-8">
-      <h2 class="text-2xl font-semibold tracking-tight">Smaller apps, easier transfers</h2>
-      <ul class="mt-5 space-y-4 leading-relaxed text-zinc-300">
-        <li>
-          <strong class="text-white">Android 12+</strong> · One APK of about 100 KB includes Nearby,
-          encrypted transfers, resume and folder sync. Android now reads and writes in parallel and
-          verifies files before delivery.
-        </li>
-        <li>
-          <strong class="text-white">Mac</strong> · Drop files on the notch or menu bar to send
-          straight to your only connected phone. Hold Option to choose a destination. Add or remove
-          queued files while another transfer is running or paused.
-        </li>
-        <li>
-          <strong class="text-white">Setup</strong> · Choose Get Android app on your Mac and scan
-          the QR code. The Mac download no longer includes an APK. You need internet access for the
-          download. USB transfers still work offline.
-        </li>
-      </ul>
-    </section>
-    <h2 class="text-2xl font-semibold tracking-tight">Release history</h2>
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Release history</h2>
     <div id="history" class="mt-5 divide-y divide-white/10 border-t border-white/10">
-      <article class="py-6">
-        <a class="font-semibold" href={`${releasesUrl}/tag/v0.0.16`}>v0.0.16 ↗</a>
-        <p class="mt-2 text-zinc-300">Added Windows Alpha and resumable Android transfers.</p>
-      </article>
-      <article class="py-6">
-        <a class="font-semibold" href={`${releasesUrl}/tag/v0.0.15`}>v0.0.15 ↗</a>
-        <p class="mt-2 text-zinc-300">Improved verification of the Mac app’s signing identity.</p>
-      </article>
+      {snapshot.map((release) => (
+        <article class="grid gap-2 py-6 sm:grid-cols-[9rem_1fr]">
+          <div>
+            <a
+              class="font-semibold hover:underline"
+              href={`${releasesUrl}/tag/${release.tag_name}`}
+            >
+              {release.tag_name} ↗
+            </a>
+            <time class="mt-1 block text-sm text-zinc-400" datetime={release.published_at}>
+              {release.published_at.slice(0, 10)}
+            </time>
+          </div>
+          <div
+            class="notes min-w-0 leading-relaxed text-zinc-300 [overflow-wrap:anywhere]"
+            set:html={renderNotes(release.body)}
+          />
+        </article>
+      ))}
     </div>
     <template id="entry">
       <article class="grid gap-2 py-6 sm:grid-cols-[9rem_1fr]">
@@ -55,7 +48,7 @@ import { releasesUrl } from '../releases'
           <a class="font-semibold hover:underline" href={releasesUrl}>Release details</a>
           <time class="mt-1 block text-sm text-zinc-400"></time>
         </div>
-        <p class="whitespace-pre-line leading-relaxed text-zinc-300 [overflow-wrap:anywhere]"></p>
+        <div class="notes min-w-0 leading-relaxed text-zinc-300 [overflow-wrap:anywhere]"></div>
       </article>
     </template>
     <a class="text-sm text-zinc-400 hover:text-white" href={releasesUrl}
@@ -66,6 +59,7 @@ import { releasesUrl } from '../releases'
 </Layout>
 
 <script>
+import { renderNotes } from '../notes'
 import { releasesUrl, stableReleases } from '../releases'
 
 async function showHistory() {
@@ -77,15 +71,13 @@ async function showHistory() {
     const entry = template.content.cloneNode(true) as DocumentFragment
     const link = entry.querySelector('a')
     const time = entry.querySelector('time')
-    const notes = entry.querySelector('p')
+    const notes = entry.querySelector('.notes')
     if (link && time && notes) {
       link.href = `${releasesUrl}/tag/${release.tag_name}`
       link.textContent = `${release.tag_name} ↗`
       time.dateTime = release.published_at
       time.textContent = date.format(new Date(release.published_at))
-      notes.textContent =
-        release.body?.split('[Pull request #')[0].trim().replace(/^- /gm, '• ') ||
-        'View release details on GitHub.'
+      notes.innerHTML = renderNotes(release.body)
     }
     return entry
   })
@@ -94,3 +86,40 @@ async function showHistory() {
 
 showHistory().catch(() => {})
 </script>
+
+<style is:global>
+.notes :is(ul, ol) {
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.notes ol {
+  list-style: decimal;
+}
+.notes :is(li, p, pre, h1, h2, h3) + * {
+  margin-top: 0.65rem;
+}
+.notes :is(strong, h1, h2, h3) {
+  color: white;
+  font-weight: 600;
+}
+.notes a {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.notes code {
+  background: #27272a;
+  border-radius: 4px;
+  padding: 0.1em 0.3em;
+  font-size: 0.9em;
+}
+.notes pre,
+.notes table {
+  display: block;
+  overflow-x: auto;
+}
+.notes :is(th, td) {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #3f3f46;
+}
+</style>
