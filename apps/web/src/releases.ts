@@ -11,6 +11,7 @@ type Release = {
 export async function stableReleases() {
   const response = await fetch(
     'https://api.github.com/repos/Swastikdan/lightspeed/releases?per_page=100',
+    { signal: AbortSignal.timeout(8000) },
   )
   if (!response.ok) return []
   const releases: Release[] = await response.json()

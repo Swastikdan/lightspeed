@@ -12,6 +12,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -34,8 +39,10 @@ jobs:
       - name: Test Nearby
         working-directory: apps/nearby
         run: go test -v ./...
-      - name: Publish self-contained application
+      - name: Publish framework-dependent application
         shell: pwsh
+        env:
+          LIGHTSPEED_VERSION: ${{ inputs.version }}
         run: ./apps/windows/build.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

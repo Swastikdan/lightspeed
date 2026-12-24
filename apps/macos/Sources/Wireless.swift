@@ -342,12 +342,13 @@ final class Wireless {
     let fd = try openSource(item)
     defer { Darwin.close(fd) }
     let record = control?.journal?.files.first { $0.url == item.url && $0.name == item.name }
+    try record?.checkVersion(fd)
     let temp = "Lightspeed-\(record?.id ?? UUID()).part"
     guard existing?.directory != true else { throw Failure("Partial file was replaced.") }
     let staging = try child(parent, temp)
     let dest = try child(parent, item.name)
     var object: UInt32?
-    if existing == nil, usb.connected, item.size >= 2 * 1024 * 1024,
+    if existing == nil, usb.connected, item.size >= hybridMinimum,
       let folder = try? usb.folderID(path(parent))
     {
       object = try? usb.stage(temp, folder, fd, size: item.size)
@@ -430,7 +431,7 @@ final class Wireless {
     else { throw Failure("Invalid partial file.") }
     let source = try path(item.id)
     var object: UInt32?
-    if usb.connected, item.size >= 2 * 1024 * 1024 {
+    if usb.connected, item.size >= hybridMinimum {
       let parent = source.lastIndex(of: "/").map { String(source[..<$0]) } ?? ""
       if let folder = try? usb.folderID(parent) {
         object = try? usb.list(folder).first {
@@ -544,6 +545,44 @@ final class PhoneDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     _ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool
   ) {
     services.removeAll { $0 == service }
+  }
+}
+
+private let hybridMinimum: UInt64 = 2 * 1024 * 1024
+
+// Only worker zero owns MTP. Keep small files parallel, then let that worker
+// stripe each large file across both links, including the last file in a batch.
+struct FileSchedule<File: PlannedFile> {
+  let files: [File]
+  let parallelCount: Int
+  var workers: Int { max(1, min(3, parallelCount)) }
+  private(set) var next = 0
+
+  init(_ input: [File], hybrid: Bool) {
+    if hybrid {
+      let small = input.filter { $0.item.size < hybridMinimum }
+      parallelCount = small.count
+      files = small + input.filter { $0.item.size >= hybridMinimum }
+    } else {
+      files = input
+      parallelCount = input.count
+    }
+  }
+
+  mutating func claim(worker: Int, packed: Bool) -> Range<Int>? {
+    guard next < files.count, worker == 0 || next < parallelCount else { return nil }
+    let first = next
+    var budget = 2 * 1024 * 1024
+    if packed {
+      while next < parallelCount, next - first < 50 {
+        let size = files[next].item.size
+        guard size <= 256 * 1024, Int(size) + 4134 <= budget else { break }
+        budget -= Int(size) + 4134
+        next += 1
+      }
+    }
+    if next == first { next += 1 }
+    return first..<next
   }
 }
 
@@ -670,40 +709,20 @@ extension Wireless {
     packed: Bool, single: (Wireless, File, CopyControl) throws -> Void,
     group transferGroup: (Wireless, ArraySlice<File>, CopyControl) throws -> Void
   ) throws {
-    let workers = alive ? min(3, files.count) : 1
+    let hybrid = usb.connected
+    var schedule = FileSchedule(files, hybrid: hybrid)
+    let files = schedule.files
+    let workers = alive ? schedule.workers : 1
     let progress = SelectionProgress(files, title, control, workers: workers)
     let lock = NSLock()
-    var next = 0
     var retry = [Range<Int>]()
     var failure: Error?
-    // Reserve the largest eligible file for the only worker that owns the MTP session.
-    var files = files
-    let hybrid = usb.connected
-    if hybrid,
-      let largest = files.indices.max(by: { files[$0].item.size < files[$1].item.size }),
-      files[largest].item.size >= 2 * 1024 * 1024
-    {
-      files.swapAt(0, largest)
-    }
-    // Leave space for the longest permitted path and the length and checksum fields.
-    func claim() -> Range<Int>? {
+    func claim(_ index: Int) -> Range<Int>? {
       lock.withLock {
-        guard failure == nil, retry.isEmpty, next < files.count else { return nil }
-        let first = next
-        var budget = 2 * 1024 * 1024
-        if packed {
-          while next < files.count, next - first < 50 {
-            let size = files[next].item.size
-            guard size <= 256 * 1024, Int(size) + 4134 <= budget else { break }
-            budget -= Int(size) + 4134
-            next += 1
-          }
-        }
-        if next == first { next += 1 }
-        return first..<next
+        guard failure == nil, retry.isEmpty else { return nil }
+        return schedule.claim(worker: index, packed: packed)
       }
     }
-    let first = claim()
     let snapshot = pathLock.withLock { paths }
     DispatchQueue.concurrentPerform(iterations: workers) { index in
       let worker: Wireless
@@ -715,7 +734,7 @@ extension Wireless {
       }
       defer { if index != 0 { worker.wire.close() } }
       let gate = progress.worker(index)
-      var pending = index == 0 ? first : claim()
+      var pending = claim(index)
       do {
         while let range = pending {
           try gate.checkpoint()
@@ -734,7 +753,7 @@ extension Wireless {
             return sent
           }
           progress.finish(index, files: range.count, usb: wired, wifi: size - wired)
-          pending = claim()
+          pending = claim(index)
         }
       } catch let error as WireError where hybrid && !error.stopped {
         if let pending { lock.withLock { retry.append(pending) } }
@@ -755,7 +774,7 @@ extension Wireless {
       alive = false
       progress.discardInFlight()
       let gate = progress.worker(0)
-      for range in retry + [next..<files.count] {
+      for range in retry + [schedule.next..<files.count] {
         for file in files[range] {
           try gate.checkpoint()
           try autoreleasepool { try single(self, file, gate) }

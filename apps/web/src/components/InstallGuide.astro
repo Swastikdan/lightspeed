@@ -14,8 +14,8 @@ const androidSteps = [
 
 const storeNotes = [
   {
-    title: 'Mac signing and Keychain access',
-    body: 'Mac releases after 0.0.12 use a stable self-signed certificate. When updating from an older build, macOS may ask once per saved device for Keychain access. Apple has not notarized these builds.',
+    title: 'Mac signing and saved devices',
+    body: 'Mac releases after 0.0.12 use a stable self-signed certificate. Lightspeed stores phone credentials in a plaintext file on your Mac. Other apps running under your account may be able to read it and impersonate your Mac. If a saved phone cannot reconnect after upgrading, pair it again. Apple has not notarized these builds.',
   },
   {
     title: 'Homebrew cask',

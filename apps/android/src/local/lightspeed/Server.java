@@ -486,6 +486,39 @@ public final class Server implements Closeable {
     result.writeTo(out);
   }
 
+  // Keep one SHA-256 stream in file order. While the digest consumes one
+  // buffer, read the next from the finished file. Never hash network buffers.
+  private String verifiedHash(File source, WorkerState state) throws Exception {
+    long size = source.length(), modified = source.lastModified(), read = 0;
+    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    ExecutorService hashing =
+        size >= 16L * 1024 * 1024 ? Executors.newSingleThreadExecutor() : null;
+    try (InputStream file = new FileInputStream(source)) {
+      byte[] current = hashing == null ? state.buffer : new byte[IO_BUF];
+      byte[] spare = hashing == null ? null : new byte[IO_BUF];
+      Future<?> pending = null;
+      while (!closed) {
+        int n = file.read(current);
+        if (pending != null) pending.get();
+        if (n < 0) break;
+        read += n;
+        if (hashing == null) {
+          digest.update(current, 0, n);
+        } else {
+          byte[] ready = current;
+          pending = hashing.submit(() -> digest.update(ready, 0, n));
+          current = spare;
+          spare = ready;
+        }
+      }
+      if (closed || read != size || source.length() != size || source.lastModified() != modified)
+        throw new IOException("File changed or sharing stopped during verification.");
+      return hex(digest.digest());
+    } finally {
+      if (hashing != null) hashing.shutdownNow();
+    }
+  }
+
   private void handle(String[] a, DataInputStream in, DataOutputStream out, WorkerState state)
       throws Exception {
     if (listener.readOnly()
@@ -669,12 +702,7 @@ public final class Server implements Closeable {
       case "hash":
         {
           state.closeIfMatches(f);
-          MessageDigest hash = MessageDigest.getInstance("SHA-256");
-          try (InputStream file = new BufferedInputStream(new FileInputStream(f), IO_BUF)) {
-            int n;
-            while (!closed && (n = file.read(state.buffer)) != -1) hash.update(state.buffer, 0, n);
-          }
-          reply(out, utf(hex(hash.digest())));
+          reply(out, utf(verifiedHash(f, state)));
           return;
         }
       case "move":

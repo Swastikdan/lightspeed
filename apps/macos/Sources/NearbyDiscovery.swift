@@ -72,7 +72,7 @@ extension NearbyService {
         NearbyDevice(ID: id, Name: peer.Name, IP: peer.IP, Online: online, Known: peer.Known))
     }
     peers.sort { $0.Known != $1.Known ? $0.Known : $0.Name + $0.ID < $1.Name + $1.ID }
-    emit(.peers(peers, hidden, interfaces().map { $0.0 }.joined(separator: " · ")))
+    emit(.peers(peers, hidden, interfaces().map { $0.0 }.joined(separator: " · "), automaticReceivers))
   }
   func broadcast() {
     announce("255.255.255.255", query: false)

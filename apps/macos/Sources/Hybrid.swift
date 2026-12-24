@@ -92,6 +92,8 @@ final class Chunks {
   private(set) var allWiFiDead = false
   var failure: Error?
   var started = ProcessInfo.processInfo.systemUptime
+  private var tailStart = UInt64.max
+  private let tailStep: UInt64 = 1 << 20
   func chunkSize(for size: UInt64) -> UInt64 {
     ls_block_size(size)
   }
@@ -121,7 +123,7 @@ final class Chunks {
         }
         guard next < size else { return nil }
         let start = next
-        next = min(next + step, size)
+        next = min(next + (next >= tailStart ? tailStep : step), size)
         range = start..<next
       }
       mark(range, total: size, state: .active)
@@ -135,6 +137,13 @@ final class Chunks {
     let pool = activeLanes ?? Array(0..<lanes)
     let step = max(1, chunkSize(for: item.size))
     chunksTotal = item.size == 0 ? 0 : Int((item.size + step - 1) / step)
+    // Smaller final claims limit idle time when one link is slower. A resume
+    // bitmap uses fixed block indices, so keep its original boundaries intact.
+    if pool.contains(1), pool.count > 1, reuse.isEmpty, step > tailStep {
+      let full = item.size / step
+      tailStart = (full - min(full, 2)) * step
+      chunksTotal = Int(tailStart / step + (item.size - tailStart + tailStep - 1) / tailStep)
+    }
     segments = [UInt8](repeating: SegmentState.empty.rawValue, count: CopyProgress.segmentCount)
     for (i, valid) in reuse.enumerated() where valid == 1 {
       let offset = UInt64(i) * step
@@ -201,10 +210,17 @@ final class Chunks {
 }
 
 extension Wireless {
+  static func extraStreams(size: UInt64, hybrid: Bool, control: CopyControl?) -> Int {
+    if !hybrid && control?.isFileWorker == true { return 0 }
+    return size >= 256 << 20 ? 3 : size >= 64 << 20 ? 2 : size >= 16 << 20 ? 1 : 0
+  }
+
   func copy(
     _ item: Entry, _ fd: Int32, _ remote: String, _ object: UInt32?, _ upload: Bool,
     _ control: CopyControl?, record: Recovery.File? = nil, partial: UInt64? = nil
   ) throws {
+    var source = stat()
+    let hasSource = upload && record != nil && fstat(fd, &source) == 0
     let work = Chunks()
     if let record, let partial {
       work.reuse = try reusable(record, fd, remote, upload, partial, control)
@@ -212,11 +228,7 @@ extension Wireless {
     let count = object == nil ? 1 : 2
     let phase = upload ? "send" : "receive"
     // Scale parallel Wi-Fi TLS streams to keep high-bandwidth 5 GHz links saturated.
-    let extraCount =
-      control?.isFileWorker == true
-      ? 0
-      : item.size >= 256 * 1024 * 1024
-        ? 3 : item.size >= 64 * 1024 * 1024 ? 2 : item.size >= 16 * 1024 * 1024 ? 1 : 0
+    let extraCount = Self.extraStreams(size: item.size, hybrid: usb.connected, control: control)
     let extras = (0..<extraCount).map { _ in Wire(wire.ip, wire.pin, wire.token) }
     defer { for extra in extras { extra.close() } }
     // Pre-connect all TLS sockets in parallel so Wi-Fi lanes start immediately.
@@ -231,6 +243,40 @@ extension Wireless {
     var editing = upload && object != nil
     var endEditOK = true
     defer { if editing, let id = object, let h = usb.handle { _ = LIBMTP_EndEditObject(h, id) } }
+    // pread leaves the independent USB and Wi-Fi offsets untouched. For a
+    // deferred upload, overlap the full source digest with copying. The phone
+    // still reads the finished destination and we recheck the source version.
+    func localDigest() throws -> String {
+      var current = stat()
+      if hasSource, let record, record.pending == nil, fstat(fd, &current) == 0,
+        current.st_size == source.st_size,
+        current.st_ctimespec.tv_sec == source.st_ctimespec.tv_sec,
+        current.st_ctimespec.tv_nsec == source.st_ctimespec.tv_nsec
+      {
+        return record.hash
+      }
+      return try self.fileHash(item.size, control) { offset, n in
+        var data = Data(count: n)
+        guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
+        else { throw Failure("Cannot verify local file.") }
+        return data
+      }
+    }
+    final class HashBox: @unchecked Sendable {
+      var localResult: Result<String, Error>?
+      var remoteResult: Result<String, Error>?
+    }
+    let box = HashBox()
+    let group = DispatchGroup()
+    func startLocalHash() {
+      DispatchQueue.global(qos: .userInitiated).async(group: group) {
+        box.localResult = Result { try localDigest() }
+      }
+    }
+    let early = upload && record?.pending != nil
+    if early { startLocalHash() }
+    // On interruption, do not let the caller close or reuse fd during pread.
+    defer { group.wait() }
     let wifiTimeout: Double = object != nil ? 12 : 30
     try work.run(item, lanes: activeLanes.count, activeLanes: activeLanes, control: control) {
       lane, range in
@@ -281,33 +327,12 @@ extension Wireless {
       // Wi-Fi already dropped on every lane; hash immediately over USB without waiting on TLS.
       alive = false
       guard endEditOK else { throw Failure("USB staging file could not be finalized.") }
-      local = try self.fileHash(item.size, control) { offset, n in
-        var data = Data(count: n)
-        guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
-        else { throw Failure("Cannot verify local file.") }
-        return data
-      }
+      if !early { startLocalHash() }
+      group.wait()
+      local = try box.localResult!.get()
       other = try fileHash(item.size, control) { offset, n in try self.usb.part(id, offset, n) }
     } else {
-      // Hash local and remote files in parallel to cut verification time roughly in half.
-      final class HashBox: @unchecked Sendable {
-        var localResult: Result<String, Error>?
-        var remoteResult: Result<String, Error>?
-      }
-      let box = HashBox()
-      let group = DispatchGroup()
-      group.enter()
-      DispatchQueue.global(qos: .userInitiated).async {
-        box.localResult = Result {
-          try self.fileHash(item.size, control) { offset, n in
-            var data = Data(count: n)
-            guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
-            else { throw Failure("Cannot verify local file.") }
-            return data
-          }
-        }
-        group.leave()
-      }
+      if !early { startLocalHash() }
       let verifyTimeout = max(30, Double(item.size) / 15e6)
       let verifyStatus = work.status("verify", count)
       group.enter()
@@ -332,7 +357,9 @@ extension Wireless {
       }
     }
     try control?.checkpoint()
-    guard other == local, record == nil || record?.hash == local else {
+    if upload { try record?.checkVersion(fd) }
+    let deferred = upload && record?.pending != nil && record?.hash == ""
+    guard other == local, deferred || record == nil || record?.hash == local else {
       throw Failure("Checksum mismatch. The new file was not published.")
     }
     lastUSB = work.usbBytes

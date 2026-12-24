@@ -630,6 +630,22 @@ final class Phone: Storage {
     }
     try stream(item) { LIBMTP_Get_File_To_File(handle, item.id, url.path, tick, $0) }
   }
+  var supportsPartialRead: Bool {
+    guard let handle else { return false }
+    return LIBMTP_Check_Capability(handle, LIBMTP_DEVICECAP_GetPartialObject) != 0
+  }
+  func readRange(_ id: UInt32, offset: UInt64, count: Int) throws -> Data {
+    guard let handle else { throw Failure("Phone disconnected.") }
+    guard count > 0 else { return Data() }
+    var bytes: UnsafeMutablePointer<UInt8>?
+    var got: UInt32 = 0
+    let wanted = UInt32(min(count, Int(UInt32.max)))
+    defer { free(bytes) }
+    guard LIBMTP_GetPartialObject(handle, id, offset, wanted, &bytes, &got) == 0,
+      let bytes, got > 0, got <= wanted
+    else { throw Failure("Could not read from device.") }
+    return Data(bytes: bytes, count: Int(got))
+  }
 }
 
 extension Phone {

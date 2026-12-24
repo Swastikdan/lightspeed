@@ -145,7 +145,7 @@ Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the sam
 [Nearby](docs/nearby.md) uses mutual TLS 1.3, device-specific queues and receiver approval. The Android storage browser has separate controls.
 
 - **TLS 1.3 / 1.2** with a pinned phone certificate. A new private LAN address is allowed only when the certificate still matches.
-- **Trusted computers** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in Keychain. A USB receipt links the transports and requires the same approval as Wi-Fi.
+- **Trusted computers** are recorded on Android as SHA-256 hashes. The Mac stores a random 256-bit credential per phone certificate in plaintext in `~/Library/Application Support/Lightspeed/Pairings/devices.json` (directory mode 0700, file mode 0600). Other apps running as your Mac user may be able to read these credentials and impersonate your Mac. A USB receipt links the transports and requires the same approval as Wi-Fi.
 - **Read-only over Wi-Fi** lets a connected Mac browse and download shared storage. Changing the setting stops the sharing session. USB access is controlled separately by Android.
 - **Share imports** accept up to 100 files and 8 GiB per share, keeping 128 MiB free. Nearby stores outgoing copies privately until delivery or removal from the queue.
 - **Rate limiting** (3 failed/denied attempts → 60 s cooldown) and serialized approval dialogs.
@@ -171,8 +171,8 @@ brew install --cask swastikdan/lightspeed/lightspeed
 
 ### Signing, notarization & store availability
 
-- **Mac signing and Keychain access** — Releases after 0.0.12 use a stable self-signed certificate. macOS may ask once per saved pairing when migrating from an older build. Preview and local builds are still ad hoc signed. Self-signing does not provide Apple notarization.
-- **Release maintainers** — The main-only GitHub environment `mac-signing` holds `LIGHTSPEED_MAC_P12` (base64-encoded PKCS#12) and `LIGHTSPEED_MAC_P12_PASSWORD`. Restore both from the same encrypted backup if needed. The [signing script](apps/macos/tools/sign-release.sh) checks the certificate fingerprint and bundle ID. Changing certificates can require Keychain approval again. The update manifest uses a separate key.
+- **Mac signing and saved devices** — Releases after 0.0.12 use a stable self-signed certificate. On upgrade, Lightspeed imports saved phone credentials that Keychain can release without prompting. Pair again with any phone that cannot reconnect. Legacy Keychain entries remain untouched. Preview and local builds are still ad hoc signed. Self-signing does not provide Apple notarization.
+- **Release maintainers** — The main-only GitHub environment `mac-signing` holds `LIGHTSPEED_MAC_P12` (base64-encoded PKCS#12) and `LIGHTSPEED_MAC_P12_PASSWORD`. Restore both from the same encrypted backup if needed. The [signing script](apps/macos/tools/sign-release.sh) checks the certificate fingerprint and bundle ID. The update manifest uses a separate key.
 - **Homebrew / `homebrew-cask`:** Official `homebrew-cask` requires repository notability thresholds and signed apps, so Lightspeed ships a self-hosted cask right in this repo ([`Casks/lightspeed.rb`](Casks/lightspeed.rb)) that `.github/workflows/release.yml` updates on release.
 
 Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed checks the saved certificate for each enabled phone and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Allow once** expires when the phone sharing session ends.

@@ -113,13 +113,17 @@ struct NearbyRule: Codable {
 
 extension FileHandle {
   func hashBytes(_ length: Int64, into hash: inout SHA256) throws {
+    guard length > 0 else { return }
     var left = length
-    while left > 0 {
-      guard let bytes = try read(upToCount: min(Int(left), 1 << 20)), !bytes.isEmpty else {
-        throw NearbyFailure("Source changed while reading")
+    var buffer = Data(count: min(Int(length), 1 << 20))
+    try buffer.withUnsafeMutableBytes { bytes in
+      while left > 0 {
+        let n = Darwin.read(fileDescriptor, bytes.baseAddress, min(Int(left), bytes.count))
+        if n < 0 && errno == EINTR { continue }
+        guard n > 0 else { throw NearbyFailure("Source changed while reading") }
+        hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<n]))
+        left -= Int64(n)
       }
-      hash.update(data: bytes)
-      left -= Int64(bytes.count)
     }
   }
   func checksum(_ size: Int64) throws -> String {
@@ -194,15 +198,35 @@ final class NearbyDisk {
   }
 
   func verify(_ offer: NearbyOffer) throws {
-    for item in offer.Files {
-      if item.Directory { _ = try directory(item.Path, create: false); continue }
+    func check(_ item: NearbyEntry) throws {
+      if item.Directory { _ = try directory(item.Path, create: false); return }
       let (parent, name) = try parent(item.Path, create: false)
       let handle = try parent.file(name)
+      defer { try? handle.close() }
       guard try handle.checksum(item.Size) == item.Hash, try handle.seekToEnd() == UInt64(item.Size)
       else {
         throw NearbyFailure("File changed during transfer: " + item.Path)
       }
     }
+    // Verify independent files concurrently, but never publish a partial selection.
+    if offer.Files.count < 2 || !offer.Files.contains(where: { $0.Size >= 2 << 20 }) {
+      try offer.Files.forEach(check)
+      return
+    }
+    let lock = NSLock()
+    var next = 0
+    var failure: Error?
+    DispatchQueue.concurrentPerform(iterations: min(3, offer.Files.count)) { _ in
+      while let item = lock.withLock({ () -> NearbyEntry? in
+        guard failure == nil, next < offer.Files.count else { return nil }
+        defer { next += 1 }
+        return offer.Files[next]
+      }) {
+        do { try autoreleasepool { try check(item) } }
+        catch { lock.withLock { failure = error } }
+      }
+    }
+    if let failure { throw failure }
   }
 
   func publish(_ offer: NearbyOffer, stage: String, folder: String) throws {
