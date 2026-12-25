@@ -17,32 +17,50 @@ struct NearbyOffer: Codable {
   let ID: String
   var Files: [NearbyEntry]
 
-  func validate() throws -> Int64 {
-    guard validNearbyID(ID), Sync.map(validNearbyID) ?? true, (1...50000).contains(Files.count)
-    else { throw NearbyFailure("Invalid selection") }
-    var paths: [(name: String, directory: Bool)] = []
-    paths.reserveCapacity(Files.count)
-    var total: Int64 = 0
-    for item in Files {
-      var path = item.Path
-      let portable = path.withUTF8 { ls_portable_path($0.baseAddress, $0.count) != 0 }
-      guard portable,
-        (0...(1 << 50)).contains(item.Size), item.Size <= (1 << 55) - total,
-        item.Directory ? item.Size == 0 && item.Hash.isEmpty : validNearbyID(item.Hash)
-      else { throw NearbyFailure("Invalid or duplicate file in selection") }
-      paths.append((path.lowercased() + "/", item.Directory))
-      total += item.Size
+  // Normalize only the validation snapshot for macOS filename equivalence.
+  // Wire paths and receipt keys must remain byte-for-byte unchanged.
+  private func snapshot() throws -> Data {
+    guard Sync.map(validNearbyID) ?? true else { throw NearbyFailure("Invalid sync identifier") }
+    var copy = self
+    copy.Files = Files.map { entry in
+      NearbyEntry(
+        Path: entry.Path.precomposedStringWithCanonicalMapping, Hash: entry.Hash,
+        Size: entry.Size, Directory: entry.Directory)
     }
-    // A trailing separator keeps descendants adjacent to their parent.
-    paths.sort { $0.name < $1.name }
-    for (previous, current) in zip(paths, paths.dropFirst()) {
-      if previous.name == current.name
-        || (!previous.directory && current.name.hasPrefix(previous.name))
-      {
-        throw NearbyFailure("Duplicate or conflicting path")
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    return try encoder.encode(copy)
+  }
+
+  func validate() throws -> Int64 {
+    let total = try snapshot().withUnsafeBytes { bytes in
+      ls_nearby_plan(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, nil, 0, nil, 0)
+    }
+    guard total >= 0 else { throw NearbyFailure("Invalid or conflicting file selection") }
+    return total
+  }
+
+  func changes(since delivered: [String: NearbyEntry]) throws -> [UInt8] {
+    var previous = [String: NearbyEntry]()
+    for entry in Files {
+      if let old = delivered[entry.Path] {
+        let path = old.Path.precomposedStringWithCanonicalMapping
+        previous[path] = NearbyEntry(
+          Path: path, Hash: old.Hash, Size: old.Size, Directory: old.Directory)
       }
     }
-    return total
+    let prior = try JSONEncoder().encode(previous)
+    let count = Files.count
+    var mask = [UInt8](repeating: 0, count: count)
+    let total = try snapshot().withUnsafeBytes { bytes in
+      prior.withUnsafeBytes { history in
+        ls_nearby_plan(
+          bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+          history.bindMemory(to: UInt8.self).baseAddress, history.count, &mask, count)
+      }
+    }
+    guard total >= 0 else { throw NearbyFailure("Invalid sync selection") }
+    return mask
   }
 
   // The original Go receiver keyed receipts by the exact encoding/json field order.
@@ -85,10 +103,8 @@ struct NearbyJob: Codable {
       let entry = NearbyEntry(
         Path: path, Hash: hash, Size: item.directory ? 0 : Int64(item.size),
         Directory: item.directory)
-      if rule?.Delivered[path] != entry {
-        job.Offer.Files.append(entry)
-        job.Sources.append(url.path)
-      }
+      job.Offer.Files.append(entry)
+      job.Sources.append(url.path)
       if item.directory {
         for child in try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil).sorted(
           by: { $0.path < $1.path })
@@ -99,7 +115,15 @@ struct NearbyJob: Codable {
     }
     for url in urls { try visit(url, url.lastPathComponent) }
     if job.Sources.isEmpty { return nil }
-    _ = try job.Offer.validate()
+    if let rule {
+      let mask = try job.Offer.changes(since: rule.Delivered)
+      let indices = mask.indices.filter { mask[$0] != 0 }
+      if indices.isEmpty { return nil }
+      job.Offer.Files = indices.map { job.Offer.Files[$0] }
+      job.Sources = indices.map { job.Sources[$0] }
+    } else {
+      _ = try job.Offer.validate()
+    }
     return job
   }
 }
@@ -221,8 +245,7 @@ final class NearbyDisk {
         defer { next += 1 }
         return offer.Files[next]
       }) {
-        do { try autoreleasepool { try check(item) } }
-        catch { lock.withLock { failure = error } }
+        do { try autoreleasepool { try check(item) } } catch { lock.withLock { failure = error } }
       }
     }
     if let failure { throw failure }

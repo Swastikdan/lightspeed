@@ -1,0 +1,91 @@
+name: Package sizes
+on:
+  workflow_dispatch:
+  push:
+    branches: [holyday-changes]
+    paths: [.github/workflows/package-sizes.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/nearby/go.mod
+          cache: false
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Android with an ephemeral test key
+        if: runner.os == 'Linux'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          bash apps/android/build.sh
+          mkdir out
+          cp apps/android/dist/Lightspeed.apk out/
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        run: |
+          ./apps/windows/build.ps1
+          New-Item -ItemType Directory out
+          Copy-Item apps/windows/dist/Lightspeed-win-x64.zip out/
+      - name: Build macOS with an ad hoc signature
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          brew install libmtp libusb
+          bash apps/macos/build.sh
+          mkdir out
+          ditto -c -k --keepParent apps/macos/dist/Lightspeed.app out/Lightspeed-macOS.zip
+          hdiutil create -quiet -format UDZO -volname Lightspeed -srcfolder apps/macos/dist/Lightspeed.app out/Lightspeed-macOS.dmg
+      - name: Report packaged sizes
+        shell: bash
+        run: |
+          for file in out/*; do
+            echo "$(basename "$file") $(wc -c < "$file" | tr -d ' ') bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          for file in out/*.zip; do
+            if test -f "$file"; then unzip -l "$file"; fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-${{ runner.os }}
+          path: out/
+          compression-level: 0
+          retention-days: 7
+      - name: Native Mac compatibility
+        if: runner.os == 'macOS'
+        run: |
+          bash apps/macos/test.sh
+          bash apps/macos/Tests/wireless.sh
+      - name: Windows protocol and native peer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          bash apps/windows/Tests/run.sh
+          cd apps/nearby
+          go test -tags nativecore -c -o ../core/target/debug/nearby-test.exe
+          ../core/target/debug/nearby-test.exe -test.run '^(TestSharedVectors|TestLegacyReceiptEncoding|TestEdgeCasesAndValidation|TestMixedTLS|TestQueueEligibility|TestDesktopPolicy)$'
+      - name: Rust and Android interoperability
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --manifest-path apps/core/Cargo.toml
+          cargo build --locked --release --lib --manifest-path apps/core/Cargo.toml
+          LIGHTSPEED_NATIVE_NEARBY=1 bash apps/android/tests/nearby.sh

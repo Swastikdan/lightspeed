@@ -44,6 +44,7 @@ pub struct Offer {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
+#[derive(PartialEq)]
 struct Entry {
     path: String,
     hash: String,
@@ -252,4 +253,161 @@ fn queue_and_wire_boundaries() {
     assert_eq!(ls_nearby_frame(4096, 4096), 1);
     assert_eq!(ls_nearby_frame(4097, 4096), 0);
     assert_eq!(ls_nearby_frame((16 << 20) + 1, u32::MAX), 0);
+}
+
+/// Validate the complete snapshot before filtering. Receivers retain versions of
+/// removed files, so only new or modified entries generate work, never deletions.
+/// # Safety
+/// Inputs are readable for their supplied lengths. A non-null mask is writable
+/// for capacity bytes and does not alias either input.
+#[no_mangle]
+pub unsafe extern "C" fn ls_nearby_plan(
+    data: *const u8,
+    len: usize,
+    previous: *const u8,
+    previous_len: usize,
+    mask: *mut u8,
+    capacity: usize,
+) -> i64 {
+    if data.is_null() || len > 32 << 20 || previous_len > 32 << 20 {
+        return -1;
+    }
+    let Ok(offer) = serde_json::from_slice::<Offer>(std::slice::from_raw_parts(data, len)) else {
+        return -1;
+    };
+    let Some(total) = offer.validate() else {
+        return -1;
+    };
+    if mask.is_null() {
+        return total as i64;
+    }
+    if capacity != offer.files.len() || previous.is_null() || offer.sync.is_empty() {
+        return -1;
+    }
+    let Ok(delivered) = serde_json::from_slice::<std::collections::HashMap<String, Entry>>(
+        std::slice::from_raw_parts(previous, previous_len),
+    ) else {
+        return -1;
+    };
+    for (slot, entry) in std::slice::from_raw_parts_mut(mask, capacity)
+        .iter_mut()
+        .zip(offer.files)
+    {
+        *slot = (delivered.get(&entry.path) != Some(&entry)) as u8;
+    }
+    total as i64
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Beacon {
+    lightspeed: u8,
+    #[serde(rename = "ID")]
+    id: String,
+    name: String,
+    #[serde(default)]
+    query: bool,
+}
+
+/// # Safety
+/// Input and output are disjoint buffers with the indicated capacities.
+#[no_mangle]
+pub unsafe extern "C" fn ls_beacon(
+    encode: u8,
+    input: *const u8,
+    len: usize,
+    out: *mut u8,
+    cap: usize,
+) -> usize {
+    if input.is_null() || out.is_null() || len > 1024 {
+        return 0;
+    }
+    let bytes = std::slice::from_raw_parts(input, len);
+    let packet = if encode != 0 {
+        if bytes.len() < 66 || bytes[64] > 1 {
+            return 0;
+        }
+        let (Ok(peer), Ok(name)) = (
+            std::str::from_utf8(&bytes[..64]),
+            std::str::from_utf8(&bytes[65..]),
+        ) else {
+            return 0;
+        };
+        Beacon {
+            lightspeed: 1,
+            id: peer.into(),
+            query: bytes[64] != 0,
+            name: name.into(),
+        }
+    } else {
+        let Ok(packet) = serde_json::from_slice::<Beacon>(bytes) else {
+            return 0;
+        };
+        packet
+    };
+    if packet.lightspeed != 1 || !id(&packet.id) || packet.name.trim().is_empty() {
+        return 0;
+    }
+    let payload = if encode != 0 {
+        let Ok(json) = serde_json::to_vec(&packet) else {
+            return 0;
+        };
+        json
+    } else {
+        let mut record = packet.id.into_bytes();
+        record.push(packet.query as u8);
+        record.extend_from_slice(packet.name.as_bytes());
+        record
+    };
+    if payload.len() > cap.min(1024) {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(payload.as_ptr(), out, payload.len());
+    payload.len()
+}
+
+/// A zero length selects decoding. Zero is never a legal frame.
+/// # Safety
+/// Header points to four readable (decode) or writable (encode) bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ls_frame_header(header: *mut u8, length: u32, limit: u32) -> u32 {
+    if header.is_null() {
+        return 0;
+    }
+    let n = if length == 0 {
+        u32::from_be_bytes(header.cast::<[u8; 4]>().read())
+    } else {
+        length
+    };
+    if ls_nearby_frame(n.into(), limit) == 0 {
+        return 0;
+    }
+    if length != 0 {
+        header.cast::<[u8; 4]>().write(n.to_be_bytes());
+    }
+    n
+}
+
+#[test]
+fn discovery_and_frames() {
+    let mut record = vec![b'a'; 64];
+    record.extend_from_slice("\x01Téléphone".as_bytes());
+    let mut json = [0; 1024];
+    let mut out = [0; 1024];
+    unsafe {
+        let n = ls_beacon(1, record.as_ptr(), record.len(), json.as_mut_ptr(), 1024);
+        assert!(n > 0);
+        let m = ls_beacon(0, json.as_ptr(), n, out.as_mut_ptr(), 1024);
+        assert_eq!(&out[..m], record);
+        assert_eq!(
+            ls_beacon(0, json.as_ptr(), n - 1, out.as_mut_ptr(), 1024),
+            0
+        );
+        assert_eq!(ls_beacon(0, json.as_ptr(), n, out.as_mut_ptr(), 1), 0);
+        let mut h = [0; 4];
+        assert_eq!(ls_frame_header(h.as_mut_ptr(), 65537, 1 << 20), 65537);
+        assert_eq!(h, [0, 1, 0, 1]);
+        assert_eq!(ls_frame_header(h.as_mut_ptr(), 0, 65536), 0);
+        assert_eq!(ls_frame_header(h.as_mut_ptr(), 0, 65537), 65537);
+    }
 }

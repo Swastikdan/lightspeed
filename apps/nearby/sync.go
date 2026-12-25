@@ -117,10 +117,15 @@ func (n *Node) scanRule(r rule, p Peer) error {
 	if e != nil {
 		return e
 	}
+	j.Offer.Sync = r.ID
+	mask, e := syncMask(j.Offer, r.Delivered)
+	if e != nil {
+		return e
+	}
 	var entries []Entry
 	var sources []string
 	for i, f := range j.Offer.Files {
-		if r.Delivered[f.Path] != f {
+		if mask[i] != 0 {
 			entries = append(entries, f)
 			sources = append(sources, j.Sources[i])
 		}
@@ -130,7 +135,6 @@ func (n *Node) scanRule(r rule, p Peer) error {
 	}
 	j.Sources = sources
 	j.Offer.Files = entries
-	j.Offer.Sync = r.ID
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var current rule

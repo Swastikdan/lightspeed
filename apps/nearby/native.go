@@ -37,3 +37,53 @@ func flagByte(value bool) uint8 {
 	}
 	return 0
 }
+
+func (o Offer) validate() (int64, error) {
+	data, err := json.Marshal(o)
+	if err != nil {
+		return 0, err
+	}
+	total := nativePlan(data, nil, nil)
+	if total < 0 {
+		return 0, stopped("Invalid selection")
+	}
+	return total, nil
+}
+func syncMask(o Offer, delivered map[string]Entry) ([]byte, error) {
+	data, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	prior := make(map[string]Entry)
+	for _, f := range o.Files {
+		if old, ok := delivered[f.Path]; ok {
+			prior[f.Path] = old
+		}
+	}
+	previous, err := json.Marshal(prior)
+	if err != nil {
+		return nil, err
+	}
+	mask := make([]byte, len(o.Files))
+	if nativePlan(data, previous, mask) < 0 {
+		return nil, stopped("Invalid sync selection")
+	}
+	return mask, nil
+}
+func encodeBeacon(b beacon) []byte {
+	if !validID(b.ID) {
+		return nil
+	}
+	record := append([]byte(b.ID), flagByte(b.Query))
+	record = append(record, b.Name...)
+	out := make([]byte, 1024)
+	return out[:nativeBeacon(true, record, out)]
+}
+func decodeBeacon(input []byte) (beacon, bool) {
+	var buf [1024]byte
+	n := nativeBeacon(false, input, buf[:])
+	if n < 66 {
+		return beacon{}, false
+	}
+	return beacon{1, string(buf[:64]), string(buf[65:n]), buf[64] != 0}, true
+}

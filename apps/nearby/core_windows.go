@@ -89,3 +89,32 @@ func peerReturned(changed bool, elapsed uint64) bool {
 	v, _, _ := returnedProc.Call(uintptr(flagByte(changed)), uintptr(elapsed))
 	return byte(v) != 0
 }
+
+var planProc = transferDLL.NewProc("ls_nearby_plan")
+var beaconProc = transferDLL.NewProc("ls_beacon")
+var headerProc = transferDLL.NewProc("ls_frame_header")
+var portableProc = transferDLL.NewProc("ls_portable_path")
+
+func nativePlan(offer, previous, mask []byte) int64 {
+	n, _, _ := planProc.Call(uintptr(unsafe.Pointer(unsafe.SliceData(offer))), uintptr(len(offer)), uintptr(unsafe.Pointer(unsafe.SliceData(previous))), uintptr(len(previous)), uintptr(unsafe.Pointer(unsafe.SliceData(mask))), uintptr(len(mask)))
+	runtime.KeepAlive(offer)
+	runtime.KeepAlive(previous)
+	runtime.KeepAlive(mask)
+	return int64(n)
+}
+func nativeBeacon(encode bool, input, out []byte) int {
+	n, _, _ := beaconProc.Call(uintptr(flagByte(encode)), uintptr(unsafe.Pointer(unsafe.SliceData(input))), uintptr(len(input)), uintptr(unsafe.Pointer(unsafe.SliceData(out))), uintptr(len(out)))
+	runtime.KeepAlive(input)
+	runtime.KeepAlive(out)
+	return int(n)
+}
+func frameHeader(h *[4]byte, n, limit uint32) uint32 {
+	v, _, _ := headerProc.Call(uintptr(unsafe.Pointer(h)), uintptr(n), uintptr(limit))
+	runtime.KeepAlive(h)
+	return uint32(v)
+}
+func portablePath(path string) bool {
+	v, _, _ := portableProc.Call(uintptr(unsafe.Pointer(unsafe.StringData(path))), uintptr(len(path)))
+	runtime.KeepAlive(path)
+	return byte(v) != 0
+}

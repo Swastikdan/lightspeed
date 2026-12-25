@@ -10,11 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 )
 
 type Entry struct {
@@ -59,51 +56,6 @@ func fileHash(path string) (string, error) {
 	}
 	defer f.Close()
 	return hash(f)
-}
-func portablePath(name string) bool {
-	if len(name) > 4096 || !fs.ValidPath(name) || name == "." ||
-		strings.ContainsAny(name, "\\:") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return false
-	}
-	// Windows can normalize away these suffixes, aliasing distinct entries.
-	for part := range strings.SplitSeq(name, "/") {
-		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
-			return false
-		}
-	}
-	return true
-}
-
-func (o Offer) validate() (int64, error) {
-	if (o.Sync != "" && !validID(o.Sync)) || !validID(o.ID) || len(o.Files) == 0 || len(o.Files) > 50000 {
-		return 0, stopped("Invalid selection")
-	}
-	type entryKey struct {
-		name      string
-		directory bool
-	}
-	keys := make([]entryKey, len(o.Files))
-	var total int64
-	for i, f := range o.Files {
-		if !portablePath(f.Path) {
-			return 0, stopped("Unsafe or unsupported path")
-		}
-		// The separator keeps descendants adjacent to their parent when sorted.
-		keys[i] = entryKey{strings.ToLower(f.Path) + "/", f.Directory}
-		if f.Size < 0 || f.Size > 1<<50 || f.Size > (1<<55)-total ||
-			(!f.Directory && !validID(f.Hash)) || (f.Directory && (f.Size != 0 || f.Hash != "")) {
-			return 0, stopped("Invalid file size or checksum")
-		}
-		total += f.Size
-	}
-	slices.SortFunc(keys, func(a, b entryKey) int { return strings.Compare(a.name, b.name) })
-	for i, key := range keys[1:] {
-		prev := keys[i]
-		if prev.name == key.name || (!prev.directory && strings.HasPrefix(key.name, prev.name)) {
-			return 0, stopped("Duplicate or conflicting path: " + strings.TrimSuffix(prev.name, "/"))
-		}
-	}
-	return total, nil
 }
 func prepare(paths []string, p Peer) (Job, error) {
 	j := Job{Target: p, Offer: Offer{ID: digest([]byte(rand.Text()))}}

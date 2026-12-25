@@ -46,3 +46,10 @@ void ls_peer_free(void *session);
 uint32_t ls_queue_delay(uint8_t sync, uint8_t known, uint8_t matches, uint64_t elapsed_ms);
 uint8_t ls_nearby_frame(uint64_t length, uint32_t limit);
 uint8_t ls_peer_returned(uint8_t changed_address, uint64_t elapsed_ms);
+
+// The mask is one byte per current entry, in source order. Pass NULL for validation only.
+int64_t ls_nearby_plan(const uint8_t *offer, size_t length, const uint8_t *previous,
+                       size_t previous_length, uint8_t *mask, size_t capacity);
+// Discovery record layout: 64 ASCII ID bytes, 1 query flag, then UTF-8 display name.
+size_t ls_beacon(uint8_t encode, const uint8_t *input, size_t length, uint8_t *out, size_t capacity);
+uint32_t ls_frame_header(uint8_t *header, uint32_t length, uint32_t limit);

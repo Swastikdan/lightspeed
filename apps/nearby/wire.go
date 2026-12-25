@@ -32,11 +32,12 @@ func (w wire) write(v any) error {
 	if e != nil {
 		return e
 	}
-	if !validFrame(uint64(len(data)), 16<<20) {
+	var header [4]byte
+	if len(data) > 16<<20 || frameHeader(&header, uint32(len(data)), 16<<20) == 0 {
 		return stopped("Selection metadata exceeds 16 MiB")
 	}
 	w.SetWriteDeadline(time.Now().Add(time.Minute))
-	if e = binary.Write(w, binary.BigEndian, uint32(len(data))); e != nil {
+	if _, e = w.Write(header[:]); e != nil {
 		return e
 	}
 	_, e = w.Write(data)
@@ -44,11 +45,12 @@ func (w wire) write(v any) error {
 }
 func (w wire) read(v any, max uint32) error {
 	w.SetReadDeadline(time.Now().Add(3 * time.Minute))
-	var size uint32
-	if e := binary.Read(w, binary.BigEndian, &size); e != nil {
+	var header [4]byte
+	if _, e := io.ReadFull(w, header[:]); e != nil {
 		return e
 	}
-	if !validFrame(uint64(size), max) {
+	size := frameHeader(&header, 0, max)
+	if size == 0 {
 		return stopped("Invalid response size")
 	}
 	b := make([]byte, size)

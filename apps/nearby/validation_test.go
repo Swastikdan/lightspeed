@@ -121,3 +121,29 @@ func TestLegacyReceiptEncoding(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopPolicy(t *testing.T) {
+	id := digest(nil)
+	b := beacon{1, id, "Nearby 世界", true}
+	packet := encodeBeacon(b)
+	if got, ok := decodeBeacon(packet); !ok || got != b {
+		t.Fatal("beacon round trip", got)
+	}
+	for _, bad := range [][]byte{packet[:len(packet)-1], make([]byte, 1025), []byte("{}")} {
+		if _, ok := decodeBeacon(bad); ok {
+			t.Fatal("accepted bad beacon")
+		}
+	}
+	var h [4]byte
+	if frameHeader(&h, 65537, 1<<20) != 65537 || h != [4]byte{0, 1, 0, 1} || frameHeader(&h, 0, 65536) != 0 || frameHeader(&h, 0, 65537) != 65537 {
+		t.Fatal("invalid frame header")
+	}
+	f := Entry{Path: "a", Hash: id}
+	g := Entry{Path: "b", Hash: id}
+	o := Offer{Sync: id, ID: id, Files: []Entry{f, g, {Path: "c", Directory: true}}}
+	previous := map[string]Entry{"a": f, "b": {Path: "b", Hash: digest([]byte("old"))}}
+	mask, err := syncMask(o, previous)
+	if err != nil || string(mask) != "\x00\x01\x01" {
+		t.Fatal("incorrect sync delta", mask, err)
+	}
+}

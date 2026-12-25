@@ -1,12 +1,6 @@
 import Foundation
 import Network
 
-private struct NearbyBeacon: Codable {
-  let Lightspeed: Int
-  let ID, Name: String
-  let Query: Bool
-}
-
 extension NearbyService {
   static func localIP(_ ip: String) -> Bool {
     guard let address = IPv4Address(ip) else { return false }
@@ -69,23 +63,27 @@ extension NearbyService {
   func list() {
     var peers = [NearbyDevice]()
     for (id, peer) in devices {
-      let online = Date().timeIntervalSince(seen[id] ?? .distantPast) < 10
+      let online =
+        ls_peer_returned(
+          0, UInt64(max(0, Date().timeIntervalSince(seen[id] ?? .distantPast) * 1000))) == 0
       if !peer.Known && !online { devices[id] = nil; seen[id] = nil; continue }
       peers.append(
         NearbyDevice(ID: id, Name: peer.Name, IP: peer.IP, Online: online, Known: peer.Known))
     }
     peers.sort { $0.Known != $1.Known ? $0.Known : $0.Name + $0.ID < $1.Name + $1.ID }
-    emit(.peers(peers, hidden, interfaces().map { $0.0 }.joined(separator: " · "), automaticReceivers))
+    emit(
+      .peers(peers, hidden, interfaces().map { $0.0 }.joined(separator: " · "), automaticReceivers))
   }
   func broadcast() {
     announce("255.255.255.255", query: false)
     for (_, ip) in interfaces() { announce(ip, query: false) }
   }
   func announce(_ ip: String, query: Bool) {
-    guard !hidden, let fd = discovery?.handle,
-      let bytes = try? JSONEncoder().encode(
-        NearbyBeacon(Lightspeed: 1, ID: identity.id, Name: name, Query: query))
-    else { return }
+    guard !hidden, let fd = discovery?.handle else { return }
+    let record = Array(identity.id.utf8) + [UInt8(query ? 1 : 0)] + Array(name.utf8)
+    var bytes = [UInt8](repeating: 0, count: 1024)
+    let size = ls_beacon(1, record, record.count, &bytes, 1024)
+    guard size > 0 else { return }
     var target = sockaddr_in()
     target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
     target.sin_family = sa_family_t(AF_INET)
@@ -95,7 +93,7 @@ extension NearbyService {
       withUnsafePointer(to: &target) { ptr in
         ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
           _ = sendto(
-            Int32(fd), raw.baseAddress, raw.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            Int32(fd), raw.baseAddress, size, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
         }
       }
     }
@@ -128,28 +126,30 @@ extension NearbyService {
   private func readBeacon(_ fd: Int32) {
     var source = sockaddr_in()
     var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-    var bytes = [UInt8](repeating: 0, count: 1024)
+    var bytes = [UInt8](repeating: 0, count: 1025)
     let count = withUnsafeMutablePointer(to: &source) { ptr in
       ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-        recvfrom(fd, &bytes, 1024, MSG_DONTWAIT, $0, &length)
+        recvfrom(fd, &bytes, 1025, MSG_DONTWAIT, $0, &length)
       }
     }
     let ip = Self.ipString(source.sin_addr)
-    guard count > 0, Self.localIP(ip),
-      let beacon = try? JSONDecoder().decode(NearbyBeacon.self, from: Data(bytes.prefix(count))),
-      beacon.Lightspeed == 1, validNearbyID(beacon.ID), beacon.ID != identity.id
-    else { return }
-    let id = beacon.ID
+    guard count > 0, Self.localIP(ip) else { return }
+    var record = [UInt8](repeating: 0, count: 1024)
+    let size = ls_beacon(0, bytes, count, &record, 1024)
+    guard size > 65 else { return }
+    let id = String(decoding: record.prefix(64), as: UTF8.self)
+    let name = Self.label(String(decoding: record[65..<size], as: UTF8.self))
+    guard id != identity.id, !name.isEmpty else { return }
     let old = devices[id]
     guard old != nil || devices.count < 128 else { return }
     let known = old?.Known == true
     let elapsed = max(0, Date().timeIntervalSince(seen[id] ?? .distantPast) * 1000)
     let returned = ls_peer_returned(old?.IP != ip ? 1 : 0, UInt64(elapsed)) != 0
     devices[id] = NearbyDevice(
-      ID: id, Name: known ? old?.Name ?? "" : Self.label(beacon.Name), IP: ip, Online: true,
+      ID: id, Name: known ? old?.Name ?? "" : name, IP: ip, Online: true,
       Known: known)
     seen[id] = Date()
-    if beacon.Query || old == nil { announce(ip, query: false) }
+    if record[64] != 0 || old == nil { announce(ip, query: false) }
     if returned { list(); if known { work(returned: id) } }
   }
 }

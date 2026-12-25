@@ -19,8 +19,11 @@ sha2 = "0.10"
 serde_json = "1"
 
 [profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
 panic = "abort"
-strip = "debuginfo"
+strip = "symbols"
 
 [[bin]]
 name = "nearby-check"

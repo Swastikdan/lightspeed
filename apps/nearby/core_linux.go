@@ -42,3 +42,17 @@ func validFrame(size uint64, limit uint32) bool {
 func peerReturned(changed bool, elapsed uint64) bool {
 	return C.ls_peer_returned(C.uint8_t(flagByte(changed)), C.uint64_t(elapsed)) != 0
 }
+
+func coreBytes(data []byte) *C.uint8_t { return (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(data))) }
+func nativePlan(offer, previous, mask []byte) int64 {
+	return int64(C.ls_nearby_plan(coreBytes(offer), C.size_t(len(offer)), coreBytes(previous), C.size_t(len(previous)), coreBytes(mask), C.size_t(len(mask))))
+}
+func nativeBeacon(encode bool, input, out []byte) int {
+	return int(C.ls_beacon(C.uint8_t(flagByte(encode)), coreBytes(input), C.size_t(len(input)), coreBytes(out), C.size_t(len(out))))
+}
+func frameHeader(h *[4]byte, n, limit uint32) uint32 {
+	return uint32(C.ls_frame_header(coreBytes(h[:]), C.uint32_t(n), C.uint32_t(limit)))
+}
+func portablePath(path string) bool {
+	return C.ls_portable_path(coreBytes([]byte(path)), C.size_t(len(path))) != 0
+}
