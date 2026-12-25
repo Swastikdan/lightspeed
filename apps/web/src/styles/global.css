@@ -1,7 +1,9 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-sans:
+    "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --color-canvas: #0a0a0b;
   --color-surface: #111113;
   --color-surface-2: #161619;

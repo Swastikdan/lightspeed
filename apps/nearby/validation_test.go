@@ -1,0 +1,71 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestManifestLimits(t *testing.T) {
+	id := digest(nil)
+	file := Entry{Path: "folder", Hash: id}
+	child := Entry{Path: "Folder/item", Hash: id}
+	for _, files := range [][]Entry{
+		{file, child}, {child, file}, {child, child},
+		{{Path: "file. ", Hash: id}},
+		{{Path: "a\nb", Hash: id}},
+		{{Path: "dir./item", Hash: id}},
+	} {
+		if _, err := (Offer{ID: id, Files: files}).validate(); err == nil {
+			t.Errorf("accepted invalid manifest %v", files)
+		}
+	}
+	valid := Offer{ID: id, Files: []Entry{child, {Path: "Folder", Directory: true}, {Path: "Folder.txt", Hash: id}}}
+	if _, err := valid.validate(); err != nil {
+		t.Fatal(err)
+	}
+	o := Offer{ID: id}
+	for i := 0; i < 32; i++ {
+		o.Files = append(o.Files, Entry{Path: strings.Repeat("a", i+1), Hash: id, Size: 1 << 50})
+	}
+	if _, err := o.validate(); err != nil {
+		t.Fatal(err)
+	}
+	o.Files = append(o.Files, Entry{Path: "extra", Hash: id, Size: 1})
+	if _, err := o.validate(); err == nil {
+		t.Fatal("accepted over-limit final entry")
+	}
+}
+
+func TestRePairRequiresReceiptApproval(t *testing.T) {
+	sender := testNode(t, t.TempDir(), nil)
+	asked := false
+	receiver := testNode(t, t.TempDir(), func(ev Event) {
+		if ev.Type == "ask" && strings.HasPrefix(ev.Text, "Receive ") {
+			asked = true
+		}
+	})
+	job, err := prepare([]string{t.TempDir()}, Peer{ID: receiver.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := filepath.Join(receiver.dir, receiptID(sender.id, job.Offer)+".receipt")
+	peer := Peer{ID: sender.id}
+	receiver.remember(peer)
+	approval := filepath.Join(receiver.dir, receiptID(sender.id, job.Offer)+".grant")
+	if err := store(approval, sender.id); err != nil {
+		t.Fatal(err)
+	}
+	receiver.command(Command{Op: "forget", ID: sender.id})
+	receiver.remember(peer)
+	// A legacy receipt does not carry the identity needed for revocation.
+	if err := store(receipt, "accepted"); err != nil {
+		t.Fatal(err)
+	}
+	if err := exchange(t, sender, receiver, job, false); err != nil {
+		t.Fatal(err)
+	}
+	if !asked {
+		t.Fatal("re-pair reused previous acceptance")
+	}
+}

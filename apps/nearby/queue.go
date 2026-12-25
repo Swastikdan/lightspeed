@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 )
 
 type Entry struct {
@@ -33,9 +36,20 @@ type Job struct {
 type stopped string
 
 func (s stopped) Error() string { return string(s) }
+
+// Each active hash gets its own scratch space. Hide File.WriteTo so
+// io.CopyBuffer uses the supplied buffer even for regular files.
+var hashBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+func hashInto(dst io.Writer, src io.Reader) (int64, error) {
+	buf := hashBuffers.Get().(*[32 << 10]byte)
+	defer hashBuffers.Put(buf)
+	return io.CopyBuffer(dst, struct{ io.Reader }{src}, buf[:])
+}
+
 func hash(r io.Reader) (string, error) {
 	h := sha256.New()
-	_, e := io.Copy(h, r)
+	_, e := hashInto(h, r)
 	return fmt.Sprintf("%x", h.Sum(nil)), e
 }
 func fileHash(path string) (string, error) {
@@ -46,22 +60,48 @@ func fileHash(path string) (string, error) {
 	defer f.Close()
 	return hash(f)
 }
+func portablePath(name string) bool {
+	if len(name) > 4096 || !fs.ValidPath(name) || name == "." ||
+		strings.ContainsAny(name, "\\:") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return false
+	}
+	// Windows can normalize away these suffixes, aliasing distinct entries.
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return false
+		}
+	}
+	return true
+}
+
 func (o Offer) validate() (int64, error) {
 	if (o.Sync != "" && !validID(o.Sync)) || !validID(o.ID) || len(o.Files) == 0 || len(o.Files) > 50000 {
 		return 0, stopped("Invalid selection")
 	}
-	seen := map[string]bool{}
+	type entryKey struct {
+		name      string
+		directory bool
+	}
+	keys := make([]entryKey, len(o.Files))
 	var total int64
-	for _, f := range o.Files {
-		key := strings.ToLower(f.Path)
-		if !fs.ValidPath(f.Path) || f.Path == "." || strings.ContainsAny(f.Path, "\\:\x00") || seen[key] || len(f.Path) > 4096 {
-			return 0, stopped("Unsafe or duplicate path: " + f.Path)
+	for i, f := range o.Files {
+		if !portablePath(f.Path) {
+			return 0, stopped("Unsafe or unsupported path")
 		}
-		seen[key] = true
-		if f.Size < 0 || f.Size > 1<<50 || total > 1<<55 || (!f.Directory && !validID(f.Hash)) || (f.Directory && (f.Size != 0 || f.Hash != "")) {
+		// The separator keeps descendants adjacent to their parent when sorted.
+		keys[i] = entryKey{strings.ToLower(f.Path) + "/", f.Directory}
+		if f.Size < 0 || f.Size > 1<<50 || f.Size > (1<<55)-total ||
+			(!f.Directory && !validID(f.Hash)) || (f.Directory && (f.Size != 0 || f.Hash != "")) {
 			return 0, stopped("Invalid file size or checksum")
 		}
 		total += f.Size
+	}
+	slices.SortFunc(keys, func(a, b entryKey) int { return strings.Compare(a.name, b.name) })
+	for i, key := range keys[1:] {
+		prev := keys[i]
+		if prev.name == key.name || (!prev.directory && strings.HasPrefix(key.name, prev.name)) {
+			return 0, stopped("Duplicate or conflicting path: " + strings.TrimSuffix(prev.name, "/"))
+		}
 	}
 	return total, nil
 }

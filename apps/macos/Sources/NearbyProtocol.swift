@@ -145,6 +145,8 @@ extension NearbyService {
     let key = try offer.receipt(id)
     let receipt = key + ".receipt"
     let existing = try? load(String.self, receipt)
+    // Forget removes pending approvals along with the device’s other grants.
+    let approval = key + ".grant"
     let folder =
       offer.Sync.map { "Lightspeed-Sync-" + nearbyHash(Data((id + $0).utf8)).prefix(16) }
       ?? "Lightspeed-" + key.prefix(16)
@@ -166,7 +168,7 @@ extension NearbyService {
         }
         try store(id, grant)
       }
-    } else if !automatic && existing != "accepted" {
+    } else if !automatic && (!known || (try? load(String.self, approval)) != id) {
       guard
         approve(
           "Receive \(hello.Count) items (\(formatBytes(UInt64(total)))) from \(peer.displayName) in Downloads? First item: \(Self.label(offer.Files[0].Path))"
@@ -174,7 +176,7 @@ extension NearbyService {
       else {
         try channel.send(NearbyReply(State: "deny")); return
       }
-      try store("accepted", receipt)
+      try store(id, approval)
     }
     remember(peer)
     do {
@@ -194,6 +196,7 @@ extension NearbyService {
         try root.publish(offer, stage: stage, folder: folder)
       }
       try store("complete", receipt)
+      if offer.Sync == nil { try? fm.removeItem(at: path(approval)) }
     } catch {
       if !(error is Failure) { try? channel.send(NearbyReply(State: "error")) }
       throw error

@@ -205,14 +205,14 @@ func (n *Node) sendFile(w wire, path string, f Entry, r reply, done, total int64
 	off := r.Offset
 	h := sha256.New()
 	if off > 0 {
-		if _, e = io.CopyN(h, file, off); e != nil {
+		if count, err := hashInto(h, io.LimitReader(file, off)); err != nil || count != off {
 			return stopped("Source changed: " + f.Path)
 		}
 		if fmt.Sprintf("%x", h.Sum(nil)) != r.Hash {
 			off = 0
 		}
 	}
-	if _, e = io.Copy(h, file); e != nil || fmt.Sprintf("%x", h.Sum(nil)) != f.Hash {
+	if _, e = hashInto(h, file); e != nil || fmt.Sprintf("%x", h.Sum(nil)) != f.Hash {
 		return stopped("Source changed: " + f.Path)
 	}
 	if e = w.write(reply{State: "data", Offset: off}); e != nil {
@@ -294,6 +294,8 @@ func (n *Node) receive(c net.Conn) {
 		w.write(reply{State: "complete"})
 		return
 	}
+	// Forget revokes pending selections through the same mechanism as sync grants.
+	approval := filepath.Join(n.dir, key+".grant")
 	folder := "Lightspeed-" + key[:16]
 	if o.Sync != "" {
 		folder = syncFolder(id, o.Sync)
@@ -310,14 +312,18 @@ func (n *Node) receive(c net.Conn) {
 				return
 			}
 		}
-	} else if state != "accepted" {
-		if !n.ask(fmt.Sprintf("Receive %d items (%d bytes) from %s in Downloads? First item: %s", len(o.Files), total, p.Name, label(o.Files[0].Path))) {
-			w.write(reply{State: "deny"})
-			return
-		}
-		if store(receipt, "accepted") != nil {
-			w.write(reply{State: "error"})
-			return
+	} else {
+		var allowed string
+		load(approval, &allowed)
+		if !known.Known || !n.peer(id).Known || allowed != id {
+			if !n.ask(fmt.Sprintf("Receive %d items (%d bytes) from %s in Downloads? First item: %s", len(o.Files), total, p.Name, label(o.Files[0].Path))) {
+				w.write(reply{State: "deny"})
+				return
+			}
+			if store(approval, id) != nil {
+				w.write(reply{State: "error"})
+				return
+			}
 		}
 	}
 	n.remember(p)
@@ -341,6 +347,9 @@ func (n *Node) receive(c net.Conn) {
 	if store(receipt, "complete") != nil {
 		w.write(reply{State: "error"})
 		return
+	}
+	if o.Sync == "" {
+		os.Remove(approval)
 	}
 	w.write(reply{State: "complete"})
 	n.emit(Event{Type: "complete", Total: total, Text: "Received from " + p.Name + " in Downloads/" + folder})

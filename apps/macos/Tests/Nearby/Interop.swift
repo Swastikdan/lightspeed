@@ -141,10 +141,27 @@ private func checkPublication(_ root: URL) throws {
   precondition(original == Data("first".utf8) && updated == Data("second".utf8))
   try fm.createSymbolicLink(at: output.appendingPathComponent("linked"), withDestinationURL: root)
   do { _ = try disk.directory("linked"); fatalError("Followed a link") } catch {}
-  for unsafe in ["../escape", "/absolute", "dir/../file", "nested//file", "dir\\escape"] {
+  for unsafe in [
+    "../escape", "/absolute", "dir/../file", "nested//file", "dir\\escape", "dir./file", "bad ",
+    "a\nb",
+  ] {
     let offer = NearbyOffer(
       ID: sync, Files: [NearbyEntry(Path: unsafe, Hash: sync, Size: 0, Directory: false)])
     do { _ = try offer.validate(); fatalError("Unsafe path accepted") } catch {}
+  }
+  let limitEntries = (0..<32).map {
+    NearbyEntry(Path: "file\($0)", Hash: sync, Size: 1 << 50, Directory: false)
+  }
+  let total = try NearbyOffer(ID: sync, Files: limitEntries).validate()
+  precondition(total == 1 << 55)
+  for extra in [
+    NearbyEntry(Path: "extra", Hash: sync, Size: 1, Directory: false),
+    NearbyEntry(Path: "FILE0/child", Hash: sync, Size: 0, Directory: false),
+  ] {
+    do {
+      _ = try NearbyOffer(ID: sync, Files: limitEntries + [extra]).validate()
+      fatalError("Invalid selection accepted")
+    } catch {}
   }
   let large = Data(repeating: 12, count: (2 << 20) + 1)
   let stage = try disk.directory("checks")

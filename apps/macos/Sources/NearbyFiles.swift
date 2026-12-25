@@ -20,20 +20,30 @@ struct NearbyOffer: Codable {
   func validate() throws -> Int64 {
     guard validNearbyID(ID), Sync.map(validNearbyID) ?? true, (1...50000).contains(Files.count)
     else { throw NearbyFailure("Invalid selection") }
-    var seen = Set<String>()
+    var paths: [(name: String, directory: Bool)] = []
+    paths.reserveCapacity(Files.count)
     var total: Int64 = 0
     for item in Files {
       let path = item.Path
       guard !path.isEmpty, path.utf8.count <= 4096, !path.contains("\\"), !path.contains(":"),
-        !path.contains("\0"),
+        !path.unicodeScalars.contains(where: { $0.value < 32 || (127...159).contains($0.value) }),
         !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
-          $0.isEmpty || $0 == "." || $0 == ".."
+          $0.isEmpty || $0.hasSuffix(".") || $0.hasSuffix(" ")
         }),
-        seen.insert(path.lowercased()).inserted,
-        (0...(1 << 50)).contains(item.Size), total <= 1 << 55,
+        (0...(1 << 50)).contains(item.Size), item.Size <= (1 << 55) - total,
         item.Directory ? item.Size == 0 && item.Hash.isEmpty : validNearbyID(item.Hash)
       else { throw NearbyFailure("Invalid or duplicate file in selection") }
+      paths.append((path.lowercased() + "/", item.Directory))
       total += item.Size
+    }
+    // A trailing separator keeps descendants adjacent to their parent.
+    paths.sort { $0.name < $1.name }
+    for (previous, current) in zip(paths, paths.dropFirst()) {
+      if previous.name == current.name
+        || (!previous.directory && current.name.hasPrefix(previous.name))
+      {
+        throw NearbyFailure("Duplicate or conflicting path")
+      }
     }
     return total
   }

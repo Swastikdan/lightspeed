@@ -114,30 +114,38 @@ final class NearbyFiles {
             && files.length() > 0
             && files.length() <= 50000,
         "Invalid selection");
-    Set<String> seen = new HashSet<>();
+    TreeMap<String, Boolean> paths = new TreeMap<>();
     long total = 0;
     for (int i = 0; i < files.length(); i++) {
       JSONObject entry = files.getJSONObject(i);
       String path = entry.getString("Path");
       require(
-          path.getBytes(UTF_8).length <= 4096
+          path.length() <= 4096
+              && path.getBytes(UTF_8).length <= 4096
               && path.indexOf(':') < 0
               && path.indexOf('\\') < 0
-              && path.indexOf(0) < 0
-              && seen.add(path.toLowerCase(Locale.ROOT)),
+              && path.chars().noneMatch(Character::isISOControl)
+              && paths.put(path.toLowerCase(Locale.ROOT) + "/", entry.getBoolean("Directory"))
+                  == null,
           "Unsafe or duplicate path");
       for (String part : path.split("/", -1))
-        require(!part.isEmpty() && !part.equals(".") && !part.equals(".."), "Unsafe path");
+        require(!part.isEmpty() && !part.endsWith(".") && !part.endsWith(" "), "Unsafe path");
       long size = entry.getLong("Size");
       require(
           size >= 0
               && size <= (1L << 50)
-              && total <= (1L << 55)
+              && size <= (1L << 55) - total
               && (entry.getBoolean("Directory")
                   ? size == 0 && entry.optString("Hash").isEmpty()
                   : ID.matcher(entry.getString("Hash")).matches()),
           "Invalid size or checksum");
       total += size;
+    }
+    // Sorting with a final slash makes descendants follow their parent.
+    String previousFile = null;
+    for (Map.Entry<String, Boolean> item : paths.entrySet()) {
+      require(previousFile == null || !item.getKey().startsWith(previousFile), "Conflicting paths");
+      previousFile = item.getValue() ? null : item.getKey();
     }
     return total;
   }
