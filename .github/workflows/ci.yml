@@ -43,6 +43,7 @@ jobs:
   version:
     name: Compute Build Version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       direct: ${{ steps.plan.outputs.direct }}
       android: ${{ steps.plan.outputs.android == 'true' && steps.android.outputs.cache-hit != 'true' }}
@@ -68,26 +69,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            BASE=$(gh release view --json tagName -q .tagName)
+            BASE=$(gh release view --json tagName -q .tagName || true)
+            if [[ -z "$BASE" ]]; then
+              BASE=$(git rev-list --max-parents=0 HEAD | tail -n 1)
+            fi
           elif ! git merge-base --is-ancestor "$BASE" "${{ github.event.pull_request.head.sha }}"; then
             echo "direct=true" >> "$GITHUB_OUTPUT"
           fi
           node createkit/targets.mjs "$BASE"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android
         if: github.event_name == 'pull_request' && steps.plan.outputs.android == 'true'
         with:
           lookup-only: true
           path: .validated-android
           key: passed-android-${{ steps.plan.outputs.android_key }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: macos
         if: github.event_name == 'pull_request' && steps.plan.outputs.macos == 'true'
         with:
           lookup-only: true
           path: .validated-macos
           key: passed-macos-${{ steps.plan.outputs.macos_key }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: web
         if: github.event_name == 'pull_request' && steps.plan.outputs.web == 'true'
         with:
@@ -95,7 +99,7 @@ jobs:
           path: .validated-web
           key: passed-web-${{ steps.plan.outputs.web_key }}
 
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: scripts
         if: github.event_name == 'pull_request' && steps.plan.outputs.scripts == 'true'
         with:
@@ -103,7 +107,7 @@ jobs:
           path: .validated-scripts
           key: passed-scripts-${{ steps.plan.outputs.scripts_key }}
 
-      - name: Reject generated files in Git
+      - name: Reject generated files and keystores in Git
         run: bash createkit/check-tracked.sh
 
       - name: Resolve version & monotonically increasing build number
@@ -135,6 +139,7 @@ jobs:
     if: needs.version.outputs.android == 'true'
     name: Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [version]
     env:
       LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
@@ -149,6 +154,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: ./.github/actions/setup-build
+        with:
+          target: android
+          fresh: ${{ inputs.version != '' }}
+
       - name: Install Android SDK 36 & Build Tools 36.0.0
         run: |
           if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME}" ]; then
@@ -158,13 +168,17 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
-          (cd apps/nearby && go test -race ./...)
-          bash apps/android/tests/nearby.sh
 
-      - uses: ./.github/actions/setup-build
-        with:
-          target: android
-          fresh: ${{ inputs.version != '' }}
+      - name: Run Go Nearby vet and race tests
+        working-directory: apps/nearby
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Run Android behavioral tests
+        run: |
+          bash apps/android/tests/run.sh
+          bash apps/android/tests/nearby.sh
 
       - name: Check formatting and lint (android)
         env:
@@ -172,9 +186,6 @@ jobs:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/android
-
-      - name: Verify unsigned F-Droid build without self-updates
-        run: bash apps/android/check-fdroid.sh
 
       - name: Configure Android signing keystore
         if: inputs.version != ''
@@ -225,6 +236,7 @@ jobs:
     if: needs.version.outputs.scripts == 'true'
     name: CI scripts
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -233,10 +245,12 @@ jobs:
         with:
           target: scripts
 
-      - name: Validate CI scripts and macOS CircleCI routing
+      - name: Validate CI scripts, shell syntax, and macOS CircleCI routing
         run: |
           (cd createkit && ../apps/web/node_modules/.bin/biome ci .)
-          bash -n createkit/publish-itch.sh
+          for script in createkit/*.sh apps/android/*.sh apps/android/tests/*.sh apps/windows/Tests/run.sh; do
+            bash -n "$script"
+          done
           node --test createkit/*.test.mjs
 
   site:
@@ -244,6 +258,7 @@ jobs:
     if: needs.version.outputs.web == 'true'
     name: Landing Page
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

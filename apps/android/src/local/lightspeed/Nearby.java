@@ -188,7 +188,9 @@ final class Nearby {
   }
 
   void command(String op, String id, JSONArray paths, String ip) {
+    if (op == null) return;
     if (op.equals("accept") || op.equals("deny")) {
+      if (id == null) return;
       CompletableFuture<Boolean> answer = prompts.get(id);
       if (answer != null) answer.complete(op.equals("accept"));
       return;
@@ -197,14 +199,21 @@ final class Nearby {
         control,
         () -> {
           if (op.equals("probe")) {
-            if (!ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") || !local(InetAddress.getByName(ip))) {
+            InetAddress target = null;
+            if (ip != null && ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
+              try {
+                target = InetAddress.getByName(ip);
+              } catch (UnknownHostException ignored) {
+              }
+            }
+            if (target == null || !local(target)) {
               status("Enter a private IPv4 address");
               return;
             }
-            announce(InetAddress.getByName(ip), true);
+            announce(target, true);
             return;
           }
-          if (!ID.matcher(id).matches()) return;
+          if (id == null || !ID.matcher(id).matches()) return;
           switch (op) {
             case "send":
               submit(prepareQueue, () -> enqueue(id, paths));
@@ -227,6 +236,7 @@ final class Nearby {
   }
 
   static String label(String raw) {
+    if (raw == null) return "Nearby device";
     String clean = raw.replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", "").trim();
     return clean.isEmpty()
         ? "Nearby device"
@@ -380,9 +390,12 @@ final class Nearby {
   }
 
   void release(JSONArray sources) {
+    if (sources == null) return;
     Path imports = dir.resolve("imports");
     for (int i = 0; i < sources.length(); i++) {
-      Path path = Paths.get(sources.optString(i)).normalize();
+      String raw = sources.optString(i);
+      if (raw == null || raw.isEmpty()) continue;
+      Path path = Paths.get(raw).normalize();
       Path parent = path.getParent();
       if (parent != null && imports.equals(parent.getParent())) {
         try {
@@ -398,6 +411,7 @@ final class Nearby {
     JSONObject p = peer(id);
     try {
       require(p != null, "Select a nearby or saved device");
+      require(sources != null && sources.length() > 0, "Choose local files");
       status("Preparing files for " + p.getString("Name"));
       JSONObject job = prepare(sources, p, null);
       String key = job.getJSONObject("Offer").getString("ID");
@@ -492,14 +506,16 @@ final class Nearby {
   }
 
   void startSync(String id, JSONArray paths) throws Exception {
-    require(known(id) && paths.length() == 1, "Pair the device first");
+    require(known(id) && paths != null && paths.length() == 1, "Pair the device first");
     Path root = Paths.get(paths.getString(0)).toRealPath();
+    String lowerRoot = root.toString().toLowerCase(Locale.ROOT);
     require(
         Files.isDirectory(root)
             && !downloads.startsWith(root)
             && !dir.startsWith(root)
             && !root.startsWith(dir)
-            && !root.toString().toLowerCase(Locale.ROOT).contains("/lightspeed-sync-"),
+            && !lowerRoot.contains("/lightspeed-sync-")
+            && !lowerRoot.contains("/.lightspeed-"),
         "Choose a local folder outside Lightspeed state and incoming sync folders");
     String key = digest(id + "\n" + root);
     Path file = dir.resolve(key + ".sync");

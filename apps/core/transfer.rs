@@ -14,8 +14,12 @@ pub unsafe extern "C" fn ls_plan(
 ) -> i32 {
     let block = ls_block_size(size);
     let count = size.div_ceil(block) as usize;
-    if partial > size || capacity != count || source_len != count * 32
-        || saved_len != partial.div_ceil(block) as usize * 32
+    let saved_count = partial.div_ceil(block) as usize;
+    let (Some(expected_source), Some(expected_saved)) = (count.checked_mul(32), saved_count.checked_mul(32)) else {
+        return -1;
+    };
+    if partial > size || capacity != count || source_len != expected_source
+        || saved_len != expected_saved
         || (count != 0 && (source.is_null() || reuse.is_null()))
         || (saved_len != 0 && saved.is_null()) {
         return -1;
@@ -32,8 +36,12 @@ pub unsafe extern "C" fn ls_plan(
 
 #[no_mangle]
 pub extern "C" fn ls_segment(index: u32, count: u32, fraction: f64, usb_share: f64) -> u8 {
+    if !fraction.is_finite() || count == 0 {
+        return 0;
+    }
+    let share = if usb_share.is_finite() { usb_share.clamp(0., 1.) } else { 0. };
     let filled = (fraction.clamp(0., 1.) * count as f64).floor() as u32;
     if index < filled {
-        if index < (filled as f64 * usb_share.clamp(0., 1.)).round() as u32 { 2 } else { 3 }
+        if index < (filled as f64 * share).round() as u32 { 2 } else { 3 }
     } else if index == filled && fraction > 0. { 1 } else { 0 }
 }

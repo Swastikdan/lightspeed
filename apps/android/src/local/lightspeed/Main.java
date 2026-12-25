@@ -74,7 +74,7 @@ public class Main extends Activity implements Server.Listener {
   Button filesAccess, notificationsAccess, batteryAccess, finishSetup;
   ImageView filesCheck, notificationsCheck, batteryCheck;
   boolean ready, resumed;
-  static boolean starting;
+  static volatile boolean starting;
   static int bindRetries;
   // UI edits happen on the main thread. Server workers read an immutable snapshot
   // shared across activity recreation, including immediately after revocation.
@@ -95,17 +95,82 @@ public class Main extends Activity implements Server.Listener {
   final AppUpdates updates = new AppUpdates(this);
   CancellationSignal shareImport;
   Dialog importSheet;
+  Dialog askDialog, approvalDialog;
+  Runnable askTimeout, approvalTimeout;
+  final Paint nearbyBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   static final int MAX_SHARE_ITEMS = 100;
   static final long MAX_SHARE_BYTES = 8L * 1024 * 1024 * 1024;
   static final long STORAGE_RESERVE = 128L * 1024 * 1024;
+  static final int MAX_IMPORT_NAME_BYTES = 200;
+
+  static boolean readOnlyPref(Context ctx) {
+    return ctx != null && ctx.getSharedPreferences("Main", 0).getBoolean("readOnly", false);
+  }
 
   public boolean readOnly() {
-    return getSharedPreferences("Main", 0).getBoolean("readOnly", false);
+    return readOnlyPref(this);
   }
 
   String version;
+  long versionCode;
   JSONArray entries;
   boolean expanded;
+
+  static void dismissSafely(Dialog dialog) {
+    if (dialog == null) return;
+    try {
+      if (dialog.isShowing()) dialog.dismiss();
+    } catch (IllegalArgumentException | IllegalStateException ignored) {
+    }
+  }
+
+  static void runOnMain(Runnable action) {
+    if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+    else mainHandler.post(action);
+  }
+
+  static String sanitizeImportName(String raw, long nowMs) {
+    String fallback = "shared-" + nowMs;
+    if (raw == null) return fallback;
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < raw.length(); i++) {
+      char c = raw.charAt(i);
+      if (c == '/' || c == '\\' || c == '\0') out.append('_');
+      else if (c >= 32 && c != 127) out.append(c);
+    }
+    String name = out.toString().trim();
+    if (name.isEmpty() || name.equals(".") || name.equals("..")) return fallback;
+    byte[] utf8 = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    if (utf8.length <= MAX_IMPORT_NAME_BYTES) return name;
+    int dot = name.lastIndexOf('.');
+    String ext = dot > 0 ? name.substring(dot) : "";
+    if (ext.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 32) ext = "";
+    String stem = ext.isEmpty() ? name : name.substring(0, dot);
+    int budget =
+        MAX_IMPORT_NAME_BYTES - ext.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    StringBuilder truncated = new StringBuilder();
+    int used = 0;
+    for (int i = 0; i < stem.length(); ) {
+      int cp = stem.codePointAt(i);
+      int bytes =
+          new String(Character.toChars(cp))
+              .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+              .length;
+      if (used + bytes > budget) break;
+      truncated.appendCodePoint(cp);
+      used += bytes;
+      i += Character.charCount(cp);
+    }
+    String result = (truncated.toString() + ext).trim();
+    return result.isEmpty() || result.equals(".") || result.equals("..") ? fallback : result;
+  }
+
+  static String fileExtension(String leaf) {
+    if (leaf == null) return "";
+    int dot = leaf.lastIndexOf('.');
+    if (dot <= 0 || dot == leaf.length() - 1) return "";
+    return leaf.substring(dot + 1).toLowerCase(Locale.US);
+  }
 
   int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
@@ -492,7 +557,9 @@ public class Main extends Activity implements Server.Listener {
     super.onCreate(b);
     loadColors();
     try {
-      version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+      android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+      version = info.versionName != null ? info.versionName : "0.0.0";
+      versionCode = info.getLongVersionCode();
     } catch (android.content.pm.PackageManager.NameNotFoundException e) {
       throw new IllegalStateException(e);
     }
@@ -924,7 +991,11 @@ public class Main extends Activity implements Server.Listener {
                   .addCategory(Intent.CATEGORY_OPENABLE)
                   .setType("*/*")
                   .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-          startActivityForResult(selection, 4837);
+          try {
+            startActivityForResult(selection, 4837);
+          } catch (ActivityNotFoundException e) {
+            notice("No file picker is available on this device.");
+          }
         });
 
     Button nearbyBtn = new Button(this, null, android.R.attr.borderlessButtonStyle);
@@ -961,12 +1032,11 @@ public class Main extends Activity implements Server.Listener {
     nearbyBar =
         new View(this) {
           protected void onDraw(Canvas canvas) {
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             float width = getWidth() / 48f;
             for (int i = 0; i < 48; i++) {
-              paint.setColor(i < nearbyFraction * 48 ? INK : BORDER);
+              nearbyBarPaint.setColor(i < nearbyFraction * 48 ? INK : BORDER);
               canvas.drawRoundRect(
-                  i * width, 0, (i + 1) * width - dp(1), getHeight(), dp(1), dp(1), paint);
+                  i * width, 0, (i + 1) * width - dp(1), getHeight(), dp(1), dp(1), nearbyBarPaint);
             }
           }
         };
@@ -1132,7 +1202,8 @@ public class Main extends Activity implements Server.Listener {
 
     TextView setTitle = text(setRoot, "Settings", 26, INK, true);
     setTitle.setLetterSpacing(-0.03f);
-    TextView setSub = monoLabel(setRoot, "Version " + version + " · Build 2", 10, MUTED);
+    TextView setSub =
+        monoLabel(setRoot, "Version " + version + " · Build " + versionCode, 10, MUTED);
     setSub.setPadding(0, dp(4), 0, dp(18));
 
     // Section: CONNECTION ENGINE
@@ -1362,10 +1433,11 @@ public class Main extends Activity implements Server.Listener {
           !showNotif
               || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                   == android.content.pm.PackageManager.PERMISSION_GRANTED);
+      PowerManager pm = getSystemService(PowerManager.class);
       accessState(
           batteryAccess,
           batteryCheck,
-          getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()));
+          pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()));
       finishSetup.setText(files ? "Continue" : "Allow file access");
       return;
     }
@@ -1454,30 +1526,49 @@ public class Main extends Activity implements Server.Listener {
       if (next.toString().equals(peers.toString())) return;
       peers = next;
     } else if (type.equals("ask")) {
-      if (ui == null || !ui.resumed) {
+      if (ui == null || !ui.resumed || ui.isDestroyed() || ui.isFinishing()) {
         nearbyCommand("deny", id, null, "");
         return;
       }
+      java.util.concurrent.atomic.AtomicBoolean answered =
+          new java.util.concurrent.atomic.AtomicBoolean(false);
+      Runnable replyDeny =
+          () -> {
+            if (answered.compareAndSet(false, true)) nearbyCommand("deny", id, null, "");
+          };
       Dialog dialog =
           ui.showSheet(
               "Lightspeed Nearby",
               message,
               "Accept",
-              () -> nearbyCommand("accept", id, null, ""),
+              () -> {
+                if (answered.compareAndSet(false, true)) nearbyCommand("accept", id, null, "");
+              },
               null,
               null,
               "Decline",
-              () -> nearbyCommand("deny", id, null, ""),
+              replyDeny,
               false);
-      dialog.setOnCancelListener(d -> nearbyCommand("deny", id, null, ""));
-      mainHandler.postDelayed(dialog::dismiss, 79000);
+      Runnable timeout = () -> dismissSafely(dialog);
+      ui.askDialog = dialog;
+      ui.askTimeout = timeout;
+      dialog.setOnDismissListener(
+          d -> {
+            mainHandler.removeCallbacks(timeout);
+            if (ui.askDialog == dialog) {
+              ui.askDialog = null;
+              ui.askTimeout = null;
+            }
+            replyDeny.run();
+          });
+      mainHandler.postDelayed(timeout, 79000);
       return;
     } else {
       if (type.equals("job")) jobs.put(id, message);
       if (type.equals("complete")) {
         jobs.remove(id);
-        if (sessionOwner != null && !message.equals("Removed from queue"))
-          sessionOwner.completed(message, !id.isEmpty(), ev.optLong("Total"));
+        if (!message.equals("Removed from queue"))
+          recordCompletion(appContext, message, !id.isEmpty(), ev.optLong("Total"));
       }
       if (ui == null) return;
       boolean progress = type.equals("progress");
@@ -1583,7 +1674,8 @@ public class Main extends Activity implements Server.Listener {
             JSONObject p = peers.optJSONObject(i);
             if (p == null) continue;
             String id = p.optString("ID");
-            String title = p.optString("Name") + " · " + id.substring(0, 6);
+            String shortId = id.length() > 6 ? id.substring(0, 6) : id;
+            String title = p.optString("Name") + " · " + shortId;
             LinearLayout device = card(rows, 10);
             text(device, title, 15, INK, true);
             text(
@@ -1607,8 +1699,12 @@ public class Main extends Activity implements Server.Listener {
                         v -> {
                           syncRecipient = id;
                           dialog.dismiss();
-                          startActivityForResult(
-                              new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4838);
+                          try {
+                            startActivityForResult(
+                                new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4838);
+                          } catch (ActivityNotFoundException e) {
+                            notice("No folder picker is available on this device.");
+                          }
                         });
               if (p.optBoolean("Known"))
                 ghostButton(device, "Forget device", DANGER)
@@ -1656,12 +1752,32 @@ public class Main extends Activity implements Server.Listener {
         notice("Select a folder in internal storage.");
         return;
       }
-      String doc = android.provider.DocumentsContract.getTreeDocumentId(tree);
-      if (!doc.startsWith("primary:") || doc.length() <= 8 || doc.contains("..")) {
+      String doc;
+      try {
+        doc = android.provider.DocumentsContract.getTreeDocumentId(tree);
+      } catch (IllegalArgumentException e) {
         notice("Select a folder in internal storage.");
         return;
       }
-      File folder = new File(Environment.getExternalStorageDirectory(), doc.substring(8));
+      if (doc == null || !doc.startsWith("primary:") || doc.length() <= 8) {
+        notice("Select a folder in internal storage.");
+        return;
+      }
+      File storageRoot = Environment.getExternalStorageDirectory();
+      File rawFolder = new File(storageRoot, doc.substring(8));
+      final File folder;
+      try {
+        String rootCanonical = storageRoot.getCanonicalPath() + File.separator;
+        String folderCanonical = rawFolder.getCanonicalPath();
+        if (!folderCanonical.startsWith(rootCanonical)) {
+          notice("Select a folder in internal storage.");
+          return;
+        }
+        folder = new File(folderCanonical);
+      } catch (IOException e) {
+        notice("Select a folder in internal storage.");
+        return;
+      }
       String peer = syncRecipient;
       showSheet(
           "Sync this folder?",
@@ -1752,12 +1868,10 @@ public class Main extends Activity implements Server.Listener {
       if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
       for (Uri uri : uris) {
         cancel.throwIfCanceled();
-        if (!"content".equals(uri.getScheme())
+        if (uri == null
+            || !"content".equals(uri.getScheme())
             || (getPackageName() + ".updates").equals(uri.getAuthority())) continue;
-        String name = queryDisplayName(uri, cancel);
-        if (name == null || name.isEmpty() || name.equals(".") || name.equals(".."))
-          name = "shared-" + System.currentTimeMillis();
-        name = name.replace('/', '_').replace('\\', '_').replace('\0', '_');
+        String name = sanitizeImportName(queryDisplayName(uri, cancel), System.currentTimeMillis());
         File partial = File.createTempFile(".import-", ".part", dir);
         try {
           try (AssetFileDescriptor descriptor =
@@ -1819,7 +1933,7 @@ public class Main extends Activity implements Server.Listener {
           () -> {
             if (shareImport != cancel) return;
             shareImport = null;
-            importSheet.dismiss();
+            dismissSafely(importSheet);
             importSheet = null;
             if (isDestroyed() || isFinishing()) {
               if (reason == null && count > 0 && nearbyRunning())
@@ -1911,13 +2025,18 @@ public class Main extends Activity implements Server.Listener {
     }
   }
 
-  public boolean isTrusted(String tokenHash) {
+  static boolean isTrustedHash(String tokenHash) {
+    if (tokenHash == null) return false;
     byte[] candidate = Server.utf(tokenHash.toLowerCase(Locale.US));
     for (String stored : trustedHashes) {
       if (stored.length() == 64 && MessageDigest.isEqual(Server.utf(stored), candidate))
         return true;
     }
     return false;
+  }
+
+  public boolean isTrusted(String tokenHash) {
+    return isTrustedHash(tokenHash);
   }
 
   void showTrusted() {
@@ -1934,7 +2053,7 @@ public class Main extends Activity implements Server.Listener {
     for (int i = 0; i < count; i++) {
       JSONObject item = trustedHosts.optJSONObject(i);
       if (item == null) continue;
-      final int idx = i;
+      final String hash = item.optString("hash", "");
       LinearLayout row = new LinearLayout(this);
       row.setGravity(Gravity.CENTER_VERTICAL);
       row.setPadding(0, dp(8), 0, dp(8));
@@ -1958,7 +2077,13 @@ public class Main extends Activity implements Server.Listener {
       remove.setOnClickListener(
           v -> {
             synchronized (this) {
-              trustedHosts.remove(idx);
+              for (int j = trustedHosts.length() - 1; j >= 0; j--) {
+                JSONObject existing = trustedHosts.optJSONObject(j);
+                if (existing != null && hash.equals(existing.optString("hash", ""))) {
+                  trustedHosts.remove(j);
+                  break;
+                }
+              }
               saveTrusted();
             }
             Server active = server;
@@ -1981,9 +2106,9 @@ public class Main extends Activity implements Server.Listener {
     if (!isDestroyed() && !isFinishing()) Toast.makeText(this, text, Toast.LENGTH_LONG).show();
   }
 
-  public void completed(String name, boolean sent, long bytes) {
+  static void recordCompletion(Context ctx, String name, boolean sent, long bytes) {
+    if (ctx == null) return;
     long time = System.currentTimeMillis();
-    Context ctx = appContext != null ? appContext : this;
     mainHandler.post(
         () -> {
           JSONArray list;
@@ -1992,8 +2117,8 @@ public class Main extends Activity implements Server.Listener {
           } catch (JSONException e) {
             list = new JSONArray();
           }
-          list.put(new JSONArray().put(name).put(sent).put(bytes).put(time));
-          if (list.length() > 100) list.remove(0);
+          list.put(new JSONArray().put(name).put(sent).put(Math.max(0L, bytes)).put(time));
+          while (list.length() > 100) list.remove(0);
           ctx.getSharedPreferences("Main", 0).edit().putString("history", list.toString()).apply();
           Main ui = activeUI;
           if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
@@ -2001,6 +2126,10 @@ public class Main extends Activity implements Server.Listener {
             ui.showHistory();
           }
         });
+  }
+
+  public void completed(String name, boolean sent, long bytes) {
+    recordCompletion(appContext != null ? appContext : this, name, sent, bytes);
   }
 
   void openHistoryFile(String rawName) {
@@ -2028,10 +2157,11 @@ public class Main extends Activity implements Server.Listener {
       return;
     }
     try {
+      String ext = fileExtension(leaf);
       String mime =
-          android.webkit.MimeTypeMap.getSingleton()
-              .getMimeTypeFromExtension(
-                  android.webkit.MimeTypeMap.getFileExtensionFromUrl(leaf).toLowerCase(Locale.US));
+          ext.isEmpty()
+              ? null
+              : android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
       if (mime == null || mime.isEmpty()) mime = "*/*";
       Intent open = new Intent(Intent.ACTION_VIEW);
       open.setDataAndType(contentUri, mime);
@@ -2152,7 +2282,8 @@ public class Main extends Activity implements Server.Listener {
     status.setText("Ready to transfer");
     String pin = fingerprint;
     if (deviceIdValue != null) {
-      deviceIdValue.setText(pin == null ? "—" : pin.substring(pin.length() - 6));
+      deviceIdValue.setText(
+          pin == null || pin.length() < 6 ? "—" : pin.substring(pin.length() - 6));
     }
     if (modeValue != null) modeValue.setText(readOnly() ? "Read-only" : "Read-write");
     details.setText("Trusted computers can connect in the background.");
@@ -2178,6 +2309,7 @@ public class Main extends Activity implements Server.Listener {
 
   InetAddress address() throws Exception {
     ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+    if (cm == null) throw new IOException("Connect to a private Wi-Fi network first.");
     for (Network net : cm.getAllNetworks()) {
       NetworkCapabilities caps = cm.getNetworkCapabilities(net);
       LinkProperties props = cm.getLinkProperties(net);
@@ -2190,8 +2322,7 @@ public class Main extends Activity implements Server.Listener {
     throw new IOException("Connect to a private Wi-Fi network first.");
   }
 
-  static boolean sharing;
-  static Main sessionOwner;
+  static volatile boolean sharing;
   static ConnectivityManager.NetworkCallback wifiCallback;
   static NsdManager.RegistrationListener registration;
 
@@ -2203,22 +2334,29 @@ public class Main extends Activity implements Server.Listener {
 
   void watchWifi() {
     if (wifiCallback != null) return;
+    ConnectivityManager cm =
+        appContext != null ? appContext.getSystemService(ConnectivityManager.class) : null;
+    if (cm == null) return;
     wifiCallback = new WifiWatcher();
-    appContext
-        .getSystemService(ConnectivityManager.class)
-        .registerNetworkCallback(
-            new NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build(),
-            wifiCallback);
+    try {
+      cm.registerNetworkCallback(
+          new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
+          wifiCallback);
+    } catch (RuntimeException ignored) {
+      wifiCallback = null;
+    }
   }
 
   static final class WifiWatcher extends ConnectivityManager.NetworkCallback {
     void changed() {
       mainHandler.post(
           () -> {
-            Main owner = activeUI != null ? activeUI : sessionOwner;
-            if (owner != null) owner.restoreSharing();
+            Main owner = activeUI;
+            if (owner != null && !owner.isDestroyed() && !owner.isFinishing()) {
+              owner.restoreSharing();
+            } else if (sharing && appContext != null) {
+              if (!Environment.isExternalStorageManager()) stopSession(appContext);
+            }
           });
     }
 
@@ -2268,6 +2406,8 @@ public class Main extends Activity implements Server.Listener {
   }
 
   void advertise() {
+    NsdManager nsd = appContext != null ? appContext.getSystemService(NsdManager.class) : null;
+    if (nsd == null) return;
     NsdServiceInfo info = new NsdServiceInfo();
     info.setServiceName("Lightspeed");
     info.setServiceType("_lightspeed._tcp.");
@@ -2283,9 +2423,7 @@ public class Main extends Activity implements Server.Listener {
           public void onUnregistrationFailed(NsdServiceInfo info, int error) {}
         };
     try {
-      appContext
-          .getSystemService(NsdManager.class)
-          .registerService(info, NsdManager.PROTOCOL_DNS_SD, registration);
+      nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration);
     } catch (RuntimeException ignored) {
       registration = null;
     }
@@ -2302,10 +2440,53 @@ public class Main extends Activity implements Server.Listener {
     sharing = true;
     startNearby();
     bindRetries = 0;
-    sessionOwner = this;
     getSharedPreferences("Main", 0).edit().putBoolean("resumeSharing", true).apply();
     restoreSharing();
   }
+
+  // Activity-free listener shared with background Server threads so rotating or closing Main
+  // never retains a destroyed Activity instance.
+  static final Server.Listener SESSION_LISTENER =
+      new Server.Listener() {
+        public boolean approve(String token) throws Exception {
+          return approveHost(token, "computer");
+        }
+
+        public boolean approveHost(String token, String hostName) throws Exception {
+          return Main.requestApproval(token, hostName);
+        }
+
+        public boolean isTrusted(String tokenHash) {
+          return isTrustedHash(tokenHash);
+        }
+
+        public boolean readOnly() {
+          return readOnlyPref(appContext);
+        }
+
+        public void changed(File f) {
+          scanFiles(new String[] {f.getPath()});
+        }
+
+        public void changedBatch(List<File> files) {
+          String[] paths = new String[files.size()];
+          for (int i = 0; i < paths.length; i++) paths[i] = files.get(i).getPath();
+          scanFiles(paths);
+        }
+
+        public void completed(String name, boolean sent, long bytes) {
+          recordCompletion(appContext, name, sent, bytes);
+        }
+
+        public void pairedByCable() {
+          onPairedByCable();
+        }
+
+        public void progress(
+            String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
+          reportProgress(phase, usb, wifi, available, chunksDone, chunksTotal);
+        }
+      };
 
   void bindServer(InetAddress ip) {
     int gen = ++generation;
@@ -2346,7 +2527,7 @@ public class Main extends Activity implements Server.Listener {
                 File rootDir = Environment.getExternalStorageDirectory();
                 File f =
                     new File(rootDir, "Download/Lightspeed-Link-" + UUID.randomUUID() + ".txt");
-                Server s = new Server(tls, ip, rootDir, Build.MODEL, f.getName(), this);
+                Server s = new Server(tls, ip, rootDir, Build.MODEL, f.getName(), SESSION_LISTENER);
                 try (FileOutputStream stream = new FileOutputStream(f)) {
                   stream.write(
                       Server.utf(
@@ -2355,7 +2536,7 @@ public class Main extends Activity implements Server.Listener {
                   s.close();
                   throw e;
                 }
-                changed(f);
+                SESSION_LISTENER.changed(f);
                 mainHandler.post(
                     () -> {
                       if (gen != generation) {
@@ -2373,8 +2554,8 @@ public class Main extends Activity implements Server.Listener {
                       Main ui = activeUI;
                       if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
                         ui.showRunningState();
+                        ui.restoreSharing();
                       }
-                      restoreSharing();
                     });
                 s.serve();
               } catch (Exception e) {
@@ -2389,7 +2570,8 @@ public class Main extends Activity implements Server.Listener {
                         ShareService.update(ctx, "Waiting for Wi-Fi");
                         mainHandler.postDelayed(
                             () -> {
-                              if (sharing && gen == generation) restoreSharing();
+                              Main ui = activeUI;
+                              if (sharing && gen == generation && ui != null) ui.restoreSharing();
                             },
                             delay);
                         return;
@@ -2398,7 +2580,9 @@ public class Main extends Activity implements Server.Listener {
                       Main ui = activeUI;
                       if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
                         ui.idle();
-                        ui.details.setText("Couldn’t start sharing. " + e.getMessage());
+                        String msg = e.getMessage();
+                        ui.details.setText(
+                            "Couldn’t start sharing. " + (msg != null ? msg : "Try again."));
                       }
                     });
               }
@@ -2406,7 +2590,7 @@ public class Main extends Activity implements Server.Listener {
         .start();
   }
 
-  public void pairedByCable() {
+  static void onPairedByCable() {
     Context ctx = appContext;
     mainHandler.post(
         () -> {
@@ -2420,11 +2604,19 @@ public class Main extends Activity implements Server.Listener {
         });
   }
 
+  public void pairedByCable() {
+    onPairedByCable();
+  }
+
   public boolean approve(String token) throws Exception {
     return approveHost(token, "computer");
   }
 
   public boolean approveHost(String token, String hostName) throws Exception {
+    return requestApproval(token, hostName);
+  }
+
+  static boolean requestApproval(String token, String hostName) throws Exception {
     CountDownLatch wait = new CountDownLatch(1);
     boolean[] ok = {false};
     String check = Server.approvalCode(fingerprint, token);
@@ -2471,8 +2663,19 @@ public class Main extends Activity implements Server.Listener {
                   "Deny",
                   null,
                   false);
-          sheet.setOnDismissListener(d -> wait.countDown());
-          mainHandler.postDelayed(sheet::dismiss, 29000);
+          Runnable timeout = () -> dismissSafely(sheet);
+          ui.approvalDialog = sheet;
+          ui.approvalTimeout = timeout;
+          sheet.setOnDismissListener(
+              d -> {
+                mainHandler.removeCallbacks(timeout);
+                if (ui.approvalDialog == sheet) {
+                  ui.approvalDialog = null;
+                  ui.approvalTimeout = null;
+                }
+                wait.countDown();
+              });
+          mainHandler.postDelayed(timeout, 29000);
         });
     return wait.await(30, TimeUnit.SECONDS) && ok[0] && generation == gen;
   }
@@ -2490,7 +2693,7 @@ public class Main extends Activity implements Server.Listener {
   }
 
   String amount(long n) {
-    return android.text.format.Formatter.formatShortFileSize(this, n);
+    return android.text.format.Formatter.formatShortFileSize(this, Math.max(0L, n));
   }
 
   public void progress(String phase, long usb, long wifi, int available) {
@@ -2498,6 +2701,11 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void progress(
+      String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
+    reportProgress(phase, usb, wifi, available, chunksDone, chunksTotal);
+  }
+
+  static void reportProgress(
       String phase, long usb, long wifi, int available, int chunksDone, int chunksTotal) {
     int current = generation;
     Context ctx = appContext;
@@ -2545,16 +2753,22 @@ public class Main extends Activity implements Server.Listener {
         });
   }
 
+  static void scanFiles(String[] paths) {
+    Context ctx = appContext;
+    if (ctx != null && paths.length > 0) MediaScannerConnection.scanFile(ctx, paths, null, null);
+  }
+
   public void changedBatch(java.util.List<File> files) {
-    Context ctx = appContext != null ? appContext : this;
     String[] paths = new String[files.size()];
     for (int i = 0; i < paths.length; i++) paths[i] = files.get(i).getPath();
-    MediaScannerConnection.scanFile(ctx, paths, null, null);
+    Context ctx = appContext != null ? appContext : this;
+    if (ctx != null && paths.length > 0) MediaScannerConnection.scanFile(ctx, paths, null, null);
   }
 
   public void changed(File file) {
     Context ctx = appContext != null ? appContext : this;
-    MediaScannerConnection.scanFile(ctx, new String[] {file.getPath()}, null, null);
+    if (ctx != null && file != null)
+      MediaScannerConnection.scanFile(ctx, new String[] {file.getPath()}, null, null);
   }
 
   static void closeListener(Context ctx) {
@@ -2566,7 +2780,8 @@ public class Main extends Activity implements Server.Listener {
     starting = false;
     if (registration != null) {
       try {
-        ctx.getSystemService(NsdManager.class).unregisterService(registration);
+        NsdManager nsd = ctx != null ? ctx.getSystemService(NsdManager.class) : null;
+        if (nsd != null) nsd.unregisterService(registration);
       } catch (RuntimeException ignored) {
       }
       registration = null;
@@ -2586,30 +2801,29 @@ public class Main extends Activity implements Server.Listener {
   }
 
   static void stopSession(Context ctx) {
-    ctx.getSharedPreferences("Main", 0).edit().putBoolean("resumeSharing", false).apply();
+    if (ctx != null)
+      ctx.getSharedPreferences("Main", 0).edit().putBoolean("resumeSharing", false).apply();
     endSharing(ctx);
   }
 
   static void endSharing(Context ctx) {
     sharing = false;
-    if (nativeNearby != null) nativeNearby.destroy();
+    Nearby oldNearby = nativeNearby;
     nativeNearby = null;
-    peers = new JSONArray();
-    jobs.clear();
-    syncs.clear();
-    if (activeUI != null) {
-      if (activeUI.nearbyDialog != null) activeUI.nearbyDialog.dismiss();
-      activeUI.nearbyStatus.setText("Nearby stopped");
-      activeUI.nearbyBar.setVisibility(View.GONE);
-    }
-    sessionOwner = null;
+    if (oldNearby != null) oldNearby.destroy();
     closeListener(ctx, true);
-    ShareService.stop(ctx);
-    mainHandler.post(
+    if (ctx != null) ShareService.stop(ctx);
+    runOnMain(
         () -> {
+          peers = new JSONArray();
+          jobs.clear();
+          syncs.clear();
           Main ui = activeUI;
-          if (!sharing && ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
-            ui.idle();
+          if (ui != null && !ui.isDestroyed() && !ui.isFinishing()) {
+            dismissSafely(ui.nearbyDialog);
+            if (ui.nearbyStatus != null) ui.nearbyStatus.setText("Nearby stopped");
+            if (ui.nearbyBar != null) ui.nearbyBar.setVisibility(View.GONE);
+            if (!sharing) ui.idle();
           }
         });
   }
@@ -2619,13 +2833,28 @@ public class Main extends Activity implements Server.Listener {
   }
 
   public void onDestroy() {
+    updates.destroy();
+    mainHandler.removeCallbacks(hideLive);
+    if (askTimeout != null) {
+      mainHandler.removeCallbacks(askTimeout);
+      askTimeout = null;
+    }
+    dismissSafely(askDialog);
+    askDialog = null;
+    if (approvalTimeout != null) {
+      mainHandler.removeCallbacks(approvalTimeout);
+      approvalTimeout = null;
+    }
+    dismissSafely(approvalDialog);
+    approvalDialog = null;
     if (shareImport != null) {
       shareImport.cancel();
-      importSheet.dismiss();
+      dismissSafely(importSheet);
       shareImport = null;
       importSheet = null;
     }
-    if (nearbyDialog != null) nearbyDialog.dismiss();
+    dismissSafely(nearbyDialog);
+    nearbyDialog = null;
     if (activeUI == this) activeUI = null;
     super.onDestroy();
   }

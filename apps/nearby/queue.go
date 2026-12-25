@@ -58,7 +58,7 @@ func (o Offer) validate() (int64, error) {
 			return 0, stopped("Unsafe or duplicate path: " + f.Path)
 		}
 		seen[key] = true
-		if f.Size < 0 || f.Size > 1<<50 || total > 1<<55 || (!f.Directory && !validID(f.Hash)) || f.Directory && f.Size != 0 {
+		if f.Size < 0 || f.Size > 1<<50 || total > 1<<55 || (!f.Directory && !validID(f.Hash)) || (f.Directory && (f.Size != 0 || f.Hash != "")) {
 			return 0, stopped("Invalid file size or checksum")
 		}
 		total += f.Size

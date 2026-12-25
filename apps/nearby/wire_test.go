@@ -286,3 +286,43 @@ func TestSyncChanges(t *testing.T) {
 		t.Fatal("rule survived")
 	}
 }
+
+func TestEdgeCasesAndValidation(t *testing.T) {
+	if validID("") || validID(strings.Repeat("A", 64)) || validID(strings.Repeat("a", 63)) {
+		t.Fatal("validID accepted malformed ID")
+	}
+	if !validID(strings.Repeat("a", 64)) {
+		t.Fatal("validID rejected valid lowercase hex ID")
+	}
+	if got := label("hi\x00\n\tthere"); got != "hithere" {
+		t.Fatalf("label did not strip control chars: %q", got)
+	}
+	if len(label(strings.Repeat("x", 200))) > 64 {
+		t.Fatal("label exceeded 64-byte bound")
+	}
+	for _, okIP := range []string{"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.5", "169.254.1.2"} {
+		if !localIP(net.ParseIP(okIP)) {
+			t.Errorf("expected localIP(%s) == true", okIP)
+		}
+	}
+	for _, badIP := range []string{"8.8.8.8", "0.0.0.0", "224.0.0.1", "::1", "not-an-ip"} {
+		if localIP(net.ParseIP(badIP)) {
+			t.Errorf("expected localIP(%s) == false", badIP)
+		}
+	}
+	validHash := strings.Repeat("b", 64)
+	base := Offer{ID: strings.Repeat("a", 64)}
+	badOffers := []Offer{
+		base,
+		{ID: base.ID, Sync: "invalid", Files: []Entry{{Path: "dir", Directory: true}}},
+		{ID: base.ID, Files: []Entry{{Path: "dir", Directory: true, Size: 1}}},
+		{ID: base.ID, Files: []Entry{{Path: "dir", Directory: true, Hash: validHash}}},
+		{ID: base.ID, Files: []Entry{{Path: "file", Hash: "bad"}}},
+		{ID: base.ID, Files: []Entry{{Path: "A.txt", Hash: validHash}, {Path: "a.txt", Hash: validHash}}},
+	}
+	for _, bad := range badOffers {
+		if _, err := bad.validate(); err == nil {
+			t.Errorf("accepted invalid offer: %+v", bad)
+		}
+	}
+}

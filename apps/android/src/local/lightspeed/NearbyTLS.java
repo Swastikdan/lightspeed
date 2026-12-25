@@ -101,12 +101,20 @@ final class NearbyTLS {
     if (fresh) store(path, identity);
   }
 
+  private static final java.util.concurrent.ScheduledExecutorService WATCHDOG =
+      java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+          runnable -> {
+            Thread t = new Thread(runnable, "Nearby write timeout");
+            t.setDaemon(true);
+            return t;
+          });
+
   final class Session implements Closeable {
     final SSLSocket socket;
     final String peer, code;
     final DataInputStream in;
     final DataOutputStream out;
-    private final Timer watchdog;
+    private final java.util.concurrent.ScheduledFuture<?> watchdog;
     private volatile long writingSince;
 
     // SO_TIMEOUT only covers reads. Close a stalled write so the queue can reconnect.
@@ -175,42 +183,47 @@ final class NearbyTLS {
           };
       context.init(new KeyManager[] {keys}, new TrustManager[] {trust}, null);
       raw.setTcpNoDelay(true);
-      socket =
+      SSLSocket created =
           (SSLSocket)
               context
                   .getSocketFactory()
                   .createSocket(raw, raw.getInetAddress().getHostAddress(), raw.getPort(), true);
-      socket.setUseClientMode(client);
-      socket.setEnabledProtocols(new String[] {"TLSv1.3"});
-      if (!client) socket.setNeedClientAuth(true);
-      socket.setSoTimeout(12000);
-      socket.startHandshake();
-      peer = digest(socket.getSession().getPeerCertificates()[0].getEncoded());
-      require(!client || peer.equals(pin), "Device identity changed");
-      byte[] material = exporter.export(socket);
-      require(material != null && material.length == 4, "Could not verify pairing");
-      code =
-          String.format(
-              Locale.ROOT,
-              "%06d",
-              Integer.toUnsignedLong(ByteBuffer.wrap(material).getInt()) % 1000000);
-      socket.setSoTimeout(180000);
-      in = new DataInputStream(socket.getInputStream());
-      out = new DataOutputStream(socket.getOutputStream());
-      watchdog = new Timer("Nearby write timeout", true);
-      watchdog.schedule(
-          new TimerTask() {
-            public void run() {
-              long start = writingSince;
-              if (start != 0 && System.nanoTime() - start > 90000000000L) Nearby.close(raw);
-            }
-          },
-          5000,
-          5000);
+      try {
+        created.setUseClientMode(client);
+        created.setEnabledProtocols(new String[] {"TLSv1.3"});
+        if (!client) created.setNeedClientAuth(true);
+        created.setSoTimeout(12000);
+        created.startHandshake();
+        peer = digest(created.getSession().getPeerCertificates()[0].getEncoded());
+        require(!client || peer.equals(pin), "Device identity changed");
+        byte[] material = exporter.export(created);
+        require(material != null && material.length == 4, "Could not verify pairing");
+        code =
+            String.format(
+                Locale.ROOT,
+                "%06d",
+                Integer.toUnsignedLong(ByteBuffer.wrap(material).getInt()) % 1000000);
+        created.setSoTimeout(180000);
+        in = new DataInputStream(created.getInputStream());
+        out = new DataOutputStream(created.getOutputStream());
+        socket = created;
+        watchdog =
+            WATCHDOG.scheduleWithFixedDelay(
+                () -> {
+                  long start = writingSince;
+                  if (start != 0 && System.nanoTime() - start > 90000000000L) Nearby.close(raw);
+                },
+                5,
+                5,
+                java.util.concurrent.TimeUnit.SECONDS);
+      } catch (Exception e) {
+        Nearby.close(created);
+        throw e;
+      }
     }
 
     public void close() throws IOException {
-      watchdog.cancel();
+      watchdog.cancel(false);
       socket.close();
     }
 
