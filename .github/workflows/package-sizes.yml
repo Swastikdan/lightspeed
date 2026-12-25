@@ -13,7 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(contains(github.event.head_commit.message, '[mac-only]') && '["macos-26"]' || '["ubuntu-latest","windows-latest","macos-26"]') }}
+        os: >-
+          ${{ fromJSON(
+            contains(github.event.head_commit.message, '[mac-only]') && '["macos-26"]' ||
+            contains(github.event.head_commit.message, '[no-mac]') && '["ubuntu-latest","windows-latest"]' ||
+            '["ubuntu-latest","windows-latest","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -91,7 +95,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          bash apps/windows/Tests/run.sh
+          LIGHTSPEED_BENCH=1 bash apps/windows/Tests/run.sh
           cd apps/nearby
           go test -tags nativecore -c -o ../core/target/debug/nearby-test.exe
           ../core/target/debug/nearby-test.exe -test.run '^(TestSharedVectors|TestLegacyReceiptEncoding|TestEdgeCasesAndValidation|TestMixedTLS|TestQueueEligibility|TestDesktopPolicy)$'
