@@ -74,4 +74,4 @@ desktop-wire:
   script:
     - apt-get update -qq
     - apt-get install -y --no-install-recommends openjdk-21-jdk-headless
-    - LIGHTSPEED_CORE_DIR="$CI_PROJECT_DIR/apps/core/target/release" bash apps/windows/Tests/run.sh
+    - LIGHTSPEED_BENCH=1 LIGHTSPEED_CORE_DIR="$CI_PROJECT_DIR/apps/core/target/release" bash apps/windows/Tests/run.sh

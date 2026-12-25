@@ -1,5 +1,5 @@
-pub mod phone;
 pub mod nearby;
+pub mod phone;
 // C ABI shared by the Swift and Windows clients. No allocator crosses the ABI.
 #[no_mangle]
 pub extern "C" fn ls_block_size(size: u64) -> u64 {
@@ -38,7 +38,7 @@ pub unsafe extern "C" fn ls_plan(
         return -1;
     }
     for i in 0..count {
-        let end = size.min((i as u64 + 1) * block);
+        let end = size.min((i as u64 + 1).saturating_mul(block));
         let matches = end <= partial
             && std::slice::from_raw_parts(source.add(i * 32), 32)
                 == std::slice::from_raw_parts(saved.add(i * 32), 32);

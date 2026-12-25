@@ -43,6 +43,8 @@ if (measure)
 {
     long allocated = GC.GetTotalAllocatedBytes(true) - before;
     Console.WriteLine($"Download + verification: {clock.Elapsed.TotalSeconds:F3}s, managed allocations {allocated:N0} bytes");
+    // Leave headroom for TLS and runtime differences, but reject a full-file allocation.
+    if (allocated >= bytes.LongLength) throw new Exception("Download allocation budget exceeded");
 }
 var actual = await File.ReadAllBytesAsync(path); if (!bytes.SequenceEqual(actual)) throw new Exception("Download corrupted");
 var hashes = new byte[128];

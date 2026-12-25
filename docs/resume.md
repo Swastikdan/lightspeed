@@ -28,14 +28,14 @@ Windows uses .NET 10 WPF and Go 1.25 or newer. Run `pwsh -File apps/windows/buil
 
 The **Windows x64** GitHub Actions workflow runs on relevant PRs, main pushes, version tags and manual dispatch. It tests Nearby and publishes the ZIP and checksum as workflow artifacts. Install the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), then extract the entire ZIP before launching Lightspeed.exe.
 
-For integration tests, package the Android server and Fixture classes into a JAR on the Android build host. Set LIGHTSPEED_FIXTURE_JAR to the absolute JAR path. Run `bash apps/macos/Tests/wireless.sh` and `bash apps/windows/Tests/run.sh` separately. Both start a temporary TLS fixture on loopback port 48371. The Windows protocol tests run on .NET without loading WPF or the Windows credential store.
+The integration tests compile the Java fixture automatically. To reuse a prebuilt fixture, set LIGHTSPEED_FIXTURE_JAR to the absolute JAR path. Run `bash apps/macos/Tests/wireless.sh` and `bash apps/windows/Tests/run.sh` separately. Both start a temporary TLS fixture on loopback port 48371. The Windows protocol tests run on .NET without loading WPF or the Windows credential store.
 
 ### Measuring desktop transfers
 
 Run `LIGHTSPEED_BENCH=1 bash apps/windows/Tests/run.sh` with Cargo, Java 17 and .NET 10.
 This runs a 64 MiB plus 13 byte transfer on loopback, interrupts the upload, reloads the job,
 and times the resumed download including both checksum checks. It reports managed allocations
-in the .NET process, excluding the fixture, native allocations and setup. Compare repeated
+in the .NET process and fails if those allocations reach the payload size, excluding the fixture, native allocations and setup. Compare repeated
 runs on the same host. Loopback cannot measure Wi-Fi, cable, phone storage or thermal limits.
 
 ### Nearby compatibility

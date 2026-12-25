@@ -65,7 +65,6 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
         long offset = 0, int count = 0, ReadOnlyMemory<byte>? data = null, Memory<byte>? destination = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(op is "hash" or "blocks1" ? 1800 : 45));
         var cancel = deadline.Token;
         if (op.Contains('\0') || token.Contains('\0') || path.Contains('\0') || to.Contains('\0'))
             throw new InvalidDataException("Invalid request.");
@@ -75,6 +74,7 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
             var size = (int)Core.Frame(op, token, path, to, offset, data?.Length ?? count,
                 frame, (nuint)frame.Length);
             if (size == 0) throw new InvalidDataException("Invalid request header.");
+            deadline.CancelAfter(TimeSpan.FromSeconds(op is "hash" or "blocks1" ? 1800 : 45));
             await tls.WriteAsync(frame.AsMemory(0, size), cancel);
             if (data is { } payload) await tls.WriteAsync(payload, cancel);
             await tls.ReadExactlyAsync(frame.AsMemory(0, 4), cancel);
@@ -99,8 +99,13 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
             }
             return body;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { throw new LinkLost("Phone timed out.", new TimeoutException()); }
+        catch (OperationCanceledException)
+        {
+            // A cancelled frame may leave unread bytes on the stream.
+            Dispose();
+            if (ct.IsCancellationRequested) throw;
+            throw new LinkLost("Phone timed out.", new TimeoutException());
+        }
         catch (IOException ex) when (!ct.IsCancellationRequested)
         { throw new LinkLost("Connection interrupted.", ex); }
         finally { requests.Release(); }
