@@ -42,3 +42,7 @@ void *ls_peer_new(const uint8_t *cert, size_t n, const uint8_t *key, size_t k, c
 enum { LS_FEED = 0, LS_DRAIN = 1, LS_READ = 2, LS_WRITE = 3, LS_IDENTITY = 4 };
 int32_t ls_peer_io(void *session, uint32_t operation, uint8_t *buffer, size_t length);
 void ls_peer_free(void *session);
+
+uint32_t ls_queue_delay(uint8_t sync, uint8_t known, uint8_t matches, uint64_t elapsed_ms);
+uint8_t ls_nearby_frame(uint64_t length, uint32_t limit);
+uint8_t ls_peer_returned(uint8_t changed_address, uint64_t elapsed_ms);

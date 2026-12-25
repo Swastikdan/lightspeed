@@ -32,3 +32,13 @@ func (h peerHandle) release()    { C.ls_peer_free(h.ptr) }
 func (h peerHandle) io(op int, b []byte) int {
 	return int(C.ls_peer_io(h.ptr, C.uint32_t(op), (*C.uint8_t)(&b[0]), C.size_t(len(b))))
 }
+
+func queueDelay(sync, known, matches bool, elapsed uint64) uint32 {
+	return uint32(C.ls_queue_delay(C.uint8_t(flagByte(sync)), C.uint8_t(flagByte(known)), C.uint8_t(flagByte(matches)), C.uint64_t(elapsed)))
+}
+func validFrame(size uint64, limit uint32) bool {
+	return C.ls_nearby_frame(C.uint64_t(size), C.uint32_t(limit)) != 0
+}
+func peerReturned(changed bool, elapsed uint64) bool {
+	return C.ls_peer_returned(C.uint8_t(flagByte(changed)), C.uint64_t(elapsed)) != 0
+}

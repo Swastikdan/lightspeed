@@ -199,6 +199,7 @@ func (n *Node) control(c Command) {
 	var j Job
 	e := load(path, &j)
 	if e == nil {
+		delete(n.attempted, c.ID)
 		if c.Op == "discard" {
 			e = n.finishSync(j, true)
 			if e == nil {
@@ -223,12 +224,23 @@ func (n *Node) control(c Command) {
 		n.signal()
 	}
 }
+func (n *Node) delay(j Job, p Peer) uint32 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var r struct{ ID, PeerID, Pending string }
+	key := j.Offer.Sync
+	matches := validID(key) && load(n.rulePath(key), &r) == nil && r.ID == key && r.PeerID == j.Target.ID && r.Pending == j.Offer.ID
+	elapsed := uint64(max(0, time.Since(n.attempted[j.Offer.ID].at).Milliseconds()))
+	return queueDelay(key != "", p.Known && p.ID == j.Target.ID && n.saved[p.ID].Known, matches, elapsed)
+}
+
 func (n *Node) worker() {
 	for {
+		wait := 8 * time.Second
 		paths, _ := filepath.Glob(filepath.Join(n.dir, "*.job"))
 		for _, path := range paths {
 			var j Job
-			if load(path, &j) != nil {
+			if load(path, &j) != nil || !validID(j.Offer.ID) || !validID(j.Target.ID) || n.jobPath(j.Offer.ID) != path {
 				n.status("Cannot read saved transfer")
 				continue
 			}
@@ -238,11 +250,9 @@ func (n *Node) worker() {
 				continue
 			}
 			p := n.peer(j.Target.ID)
-			if j.Offer.Sync != "" {
-				var r rule
-				if !p.Known || load(n.rulePath(j.Offer.Sync), &r) != nil || r.Pending != id {
-					continue
-				}
+			if delay := n.delay(j, p); delay != 0 {
+				wait = min(wait, time.Duration(delay)*time.Millisecond)
+				continue
 			}
 			if p.ID == "" {
 				p = j.Target
@@ -256,6 +266,7 @@ func (n *Node) worker() {
 				n.mu.Unlock()
 				continue
 			}
+			delete(n.attempted, id)
 			var stop stopped
 			switch {
 			case e == nil:
@@ -271,13 +282,17 @@ func (n *Node) worker() {
 				}
 				n.emit(Event{Type: "job", ID: id, Text: p.Name + " · " + j.Hold})
 			default:
+				if n.attempted == nil {
+					n.attempted = make(map[string]attempt)
+				}
+				n.attempted[id] = attempt{p.ID, time.Now()}
 				n.emit(Event{Type: "job", ID: id, Text: "Waiting for " + p.Name + " · will retry"})
 			}
 			n.mu.Unlock()
 		}
 		select {
 		case <-n.wake:
-		case <-time.After(8 * time.Second):
+		case <-time.After(wait):
 		}
 	}
 }

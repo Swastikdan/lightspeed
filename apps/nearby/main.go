@@ -43,7 +43,12 @@ type Event struct {
 	Peers       []Peer `json:",omitempty"`
 	Done, Total int64
 }
+type attempt struct {
+	peer string
+	at   time.Time
+}
 type Node struct {
+	attempted                map[string]attempt
 	dir, downloads, name, id string
 	cert                     tls.Certificate
 	emit                     func(Event)

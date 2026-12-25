@@ -183,7 +183,8 @@ final class NearbyService {
           let id = job.Offer.ID
           if var rule {
             guard devices[peer.ID]?.Known == true,
-              let current = try? load(NearbyRule.self, rule.ID + ".sync"), current.Pending.isEmpty
+              let current = try? load(NearbyRule.self, rule.ID + ".sync"),
+              current.ID == rule.ID, current.PeerID == peer.ID, current.Pending.isEmpty
             else { return }
             rule.Pending = id
             try store(job, id + ".job")
@@ -213,16 +214,20 @@ final class NearbyService {
       if !job.Hold.isEmpty {
         emit(.job(id, peer.displayName + " · " + job.Hold)); continue
       }
-      if let rule = job.Offer.Sync {
-        guard validNearbyID(rule), devices[peer.ID]?.Known == true,
-          let saved = try? load(NearbyRule.self, rule + ".sync"), saved.Pending == id,
-          saved.PeerID == peer.ID
-        else { continue }
+      guard Self.localIP(peer.IP), validNearbyID(peer.ID), peer.ID == job.Target.ID else { continue }
+      let known = devices[peer.ID]?.Known == true
+      var matches = false
+      if let rule = job.Offer.Sync, validNearbyID(rule),
+        let saved = try? load(NearbyRule.self, rule + ".sync")
+      {
+        matches = saved.ID == rule && saved.Pending == id && saved.PeerID == peer.ID
       }
-      guard Self.localIP(peer.IP), validNearbyID(peer.ID) else { continue }
-      if returned != peer.ID, let when = attempted[id], Date().timeIntervalSince(when) < 8 {
-        continue
+      var elapsed = UInt64.max
+      if returned != peer.ID, let when = attempted[id] {
+        elapsed = UInt64(max(0, Date().timeIntervalSince(when) * 1000))
       }
+      guard ls_queue_delay(job.Offer.Sync == nil ? 0 : 1, known ? 1 : 0, matches ? 1 : 0, elapsed) == 0
+      else { continue }
       let conn = NWConnection(
         host: NWEndpoint.Host(peer.IP), port: peerPort, using: identity.parameters())
       guard let channel = try? NearbyChannel(conn, identity: identity, pin: peer.ID) else {
@@ -244,7 +249,7 @@ final class NearbyService {
             case .success:
               if let rule = job.Offer.Sync {
                 var saved = try load(NearbyRule.self, rule + ".sync")
-                if saved.Pending == id {
+                if saved.ID == rule, saved.PeerID == peer.ID, saved.Pending == id {
                   for entry in job.Offer.Files { saved.Delivered[entry.Path] = entry }
                   saved.Pending = ""
                   try store(saved, rule + ".sync")

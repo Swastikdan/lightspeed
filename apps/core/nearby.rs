@@ -212,3 +212,44 @@ pub unsafe extern "C" fn ls_sync_key(sender: *const u8, rule: *const u8) -> u64 
     h.update(std::slice::from_raw_parts(rule, 64));
     u64::from_be_bytes(h.finalize()[..8].try_into().unwrap())
 }
+
+// Zero means dispatch now, positive values are remaining milliseconds.
+// A blocked sync must be reconsidered only after checking the current grant and rule.
+#[no_mangle]
+pub extern "C" fn ls_queue_delay(sync: u8, known: u8, matches: u8, elapsed_ms: u64) -> u32 {
+    if sync != 0 && (known != 1 || matches != 1) {
+        return u32::MAX;
+    }
+    8000u64.saturating_sub(elapsed_ms) as u32
+}
+
+#[no_mangle]
+pub extern "C" fn ls_nearby_frame(length: u64, limit: u32) -> u8 {
+    (length > 0 && length <= u64::from(limit.min(16 << 20))) as u8
+}
+
+#[no_mangle]
+pub extern "C" fn ls_peer_returned(changed_address: u8, elapsed_ms: u64) -> u8 {
+    (changed_address != 0 || elapsed_ms >= 10_000) as u8
+}
+
+#[test]
+fn queue_and_wire_boundaries() {
+    for known in [0, 1] {
+        for matched in [0, 1] {
+            assert_eq!(ls_queue_delay(0, known, matched, 7999), 1);
+            assert_eq!(
+                ls_queue_delay(1, known, matched, u64::MAX) == 0,
+                known == 1 && matched == 1
+            );
+        }
+    }
+    assert_eq!(ls_queue_delay(1, 1, 1, 8000), 0);
+    assert_eq!(ls_peer_returned(0, 9999), 0);
+    assert_eq!(ls_peer_returned(0, 10000), 1);
+    assert_eq!(ls_peer_returned(1, 0), 1);
+    assert_eq!(ls_nearby_frame(0, 4096), 0);
+    assert_eq!(ls_nearby_frame(4096, 4096), 1);
+    assert_eq!(ls_nearby_frame(4097, 4096), 0);
+    assert_eq!(ls_nearby_frame((16 << 20) + 1, u32::MAX), 0);
+}

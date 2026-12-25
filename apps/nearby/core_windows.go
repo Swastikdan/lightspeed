@@ -72,3 +72,20 @@ func (h peerHandle) io(op int, b []byte) int {
 	runtime.KeepAlive(b)
 	return int(int32(n))
 }
+
+var delayProc = transferDLL.NewProc("ls_queue_delay")
+var frameProc = transferDLL.NewProc("ls_nearby_frame")
+var returnedProc = transferDLL.NewProc("ls_peer_returned")
+
+func queueDelay(sync, known, matches bool, elapsed uint64) uint32 {
+	v, _, _ := delayProc.Call(uintptr(flagByte(sync)), uintptr(flagByte(known)), uintptr(flagByte(matches)), uintptr(elapsed))
+	return uint32(v)
+}
+func validFrame(size uint64, limit uint32) bool {
+	v, _, _ := frameProc.Call(uintptr(size), uintptr(limit))
+	return byte(v) != 0
+}
+func peerReturned(changed bool, elapsed uint64) bool {
+	v, _, _ := returnedProc.Call(uintptr(flagByte(changed)), uintptr(elapsed))
+	return byte(v) != 0
+}

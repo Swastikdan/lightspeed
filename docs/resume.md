@@ -42,7 +42,8 @@ runs on the same host. Loopback cannot measure Wi-Fi, cable, phone storage or th
 
 The packaged Windows peer loads transfer.dll beside nearby.exe. macOS links the same
 Cargo library statically. Both use Rust for receipt encoding, comparison codes,
-discovery address filtering and the stable sync folder key. The untagged Go peer
+discovery address filtering, peer return detection, frame limits, sync eligibility,
+retry timing and the stable sync folder key. The untagged Go peer
 remains the independent interoperability reference. Both desktop transports use
 Rust for mutual TLS 1.3 with existing identities and certificate pins. File access,
 approval prompts, queue journals and sync publication still belong to the existing

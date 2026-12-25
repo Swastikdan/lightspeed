@@ -209,12 +209,16 @@ final class NearbyChannel {
 
   func send<T: Encodable>(_ value: T) throws {
     let bytes = try JSONEncoder().encode(value)
-    guard bytes.count <= 16 << 20 else { throw NearbyFailure("Selection metadata exceeds 16 MiB") }
+    guard ls_nearby_frame(UInt64(bytes.count), 16 << 20) != 0 else {
+      throw NearbyFailure("Selection metadata exceeds 16 MiB")
+    }
     try write(withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { Data($0) } + bytes)
   }
   func receive<T: Decodable>(_ type: T.Type, limit: Int = 4096) throws -> T {
     let size = try read(4, timeout: 180).reduce(0) { $0 << 8 | Int($1) }
-    guard size > 0, size <= limit else { throw NearbyFailure("Invalid Nearby message length") }
+    guard ls_nearby_frame(UInt64(size), UInt32(clamping: limit)) != 0 else {
+      throw NearbyFailure("Invalid Nearby message length")
+    }
     return try JSONDecoder().decode(type, from: read(size, timeout: 180))
   }
 }

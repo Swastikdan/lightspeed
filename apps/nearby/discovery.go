@@ -118,7 +118,14 @@ func (n *Node) discover() {
 				n.mu.Unlock()
 				continue
 			}
-			returned := p.Known && (time.Since(n.seen[b.ID]) >= 10*time.Second || p.IP != addr.IP.String())
+			returned := p.Known && peerReturned(p.IP != addr.IP.String(), uint64(max(0, time.Since(n.seen[b.ID]).Milliseconds())))
+			if returned {
+				for id, a := range n.attempted {
+					if a.peer == b.ID {
+						delete(n.attempted, id)
+					}
+				}
+			}
 			if !p.Known {
 				p.Name = label(b.Name)
 			}

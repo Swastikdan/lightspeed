@@ -143,7 +143,8 @@ extension NearbyService {
     let old = devices[id]
     guard old != nil || devices.count < 128 else { return }
     let known = old?.Known == true
-    let returned = Date().timeIntervalSince(seen[id] ?? .distantPast) >= 10 || old?.IP != ip
+    let elapsed = max(0, Date().timeIntervalSince(seen[id] ?? .distantPast) * 1000)
+    let returned = ls_peer_returned(old?.IP != ip ? 1 : 0, UInt64(elapsed)) != 0
     devices[id] = NearbyDevice(
       ID: id, Name: known ? old?.Name ?? "" : Self.label(beacon.Name), IP: ip, Online: true,
       Known: known)

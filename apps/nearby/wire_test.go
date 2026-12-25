@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testNode(t *testing.T, dir string, observe func(Event)) *Node {
@@ -324,5 +325,47 @@ func TestEdgeCasesAndValidation(t *testing.T) {
 		if _, err := bad.validate(); err == nil {
 			t.Errorf("accepted invalid offer: %+v", bad)
 		}
+	}
+}
+
+func TestQueueEligibility(t *testing.T) {
+	n := &Node{dir: t.TempDir()}
+	p := Peer{ID: digest([]byte("destination")), Known: true}
+	n.saved = map[string]Peer{p.ID: p}
+	j := Job{Target: p, Offer: Offer{ID: digest(nil), Sync: digest([]byte("rule"))}}
+	r := rule{ID: j.Offer.Sync, PeerID: p.ID, Pending: j.Offer.ID}
+	check := func(expected bool) {
+		t.Helper()
+		if err := store(n.rulePath(j.Offer.Sync), r); err != nil {
+			t.Fatal(err)
+		}
+		if (n.delay(j, p) == 0) != expected {
+			t.Fatalf("unexpected queue decision for %+v", r)
+		}
+	}
+	check(true)
+	r.PeerID = digest([]byte("other"))
+	check(false)
+	r.PeerID = p.ID
+	r.ID = digest(nil)
+	check(false)
+	r.ID = j.Offer.Sync
+	r.Pending = ""
+	check(false)
+	r.Pending = j.Offer.ID
+	delete(n.saved, p.ID)
+	check(false)
+	p.Known = false
+	check(false)
+	j.Offer.Sync = ""
+	if n.delay(j, p) != 0 {
+		t.Fatal("manual pairing blocked")
+	}
+	n.attempted = map[string]attempt{j.Offer.ID: {p.ID, time.Now()}}
+	if n.delay(j, p) == 0 {
+		t.Fatal("unrelated wake must not retry")
+	}
+	if !validFrame(4096, 4096) || validFrame(0, 4096) || validFrame(4097, 4096) || peerReturned(false, 9999) || !peerReturned(true, 0) {
+		t.Fatal("invalid wire or discovery boundary")
 	}
 }
