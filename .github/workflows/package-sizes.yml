@@ -57,9 +57,12 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.app
-          export MACOSX_DEPLOYMENT_TARGET=26.0
           brew install libmtp libusb
-          bash apps/macos/build.sh
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
+          xcrun --sdk macosx --show-sdk-version
+          swiftc --version
+          MACOSX_DEPLOYMENT_TARGET=26.0 bash apps/macos/build.sh
           mkdir out
           ditto -c -k --keepParent apps/macos/dist/Lightspeed.app out/Lightspeed-macOS.zip
           hdiutil create -quiet -format UDZO -volname Lightspeed -srcfolder apps/macos/dist/Lightspeed.app out/Lightspeed-macOS.dmg

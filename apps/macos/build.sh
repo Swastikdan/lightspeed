@@ -2,9 +2,8 @@
 set -eu
 cd "$(dirname "$0")"
 if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
-  if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
-    export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-  fi
+  SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+  export SDKROOT
 fi
 default_version=$(tr -d '[:space:]' < ../../VERSION 2>/dev/null || echo 0.0.2)
 version=${LIGHTSPEED_VERSION:-$default_version}
