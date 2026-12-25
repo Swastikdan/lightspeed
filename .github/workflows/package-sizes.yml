@@ -15,9 +15,9 @@ jobs:
       matrix:
         os: >-
           ${{ fromJSON(
-            contains(github.event.head_commit.message, '[mac-only]') && '["macos-26"]' ||
+            contains(github.event.head_commit.message, '[mac-only]') && '["macos-15"]' ||
             contains(github.event.head_commit.message, '[no-mac]') && '["ubuntu-latest","windows-latest"]' ||
-            '["ubuntu-latest","windows-latest","macos-26"]') }}
+            '["ubuntu-latest","windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
