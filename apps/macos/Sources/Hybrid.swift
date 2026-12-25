@@ -77,7 +77,7 @@ extension Phone {
 
 final class Chunks {
   let lock = NSLock()
-  var next: UInt64 = 0, completed: UInt64 = 0
+  var completed: UInt64 = 0
   private(set) var usbBytes: UInt64 = 0, wifiBytes: UInt64 = 0
   private(set) var chunksDone = 0
   private(set) var chunksTotal = 0
@@ -86,17 +86,11 @@ final class Chunks {
   func status(_ phase: String, _ count: Int) -> String {
     lock.withLock { "\(phase),\(usbBytes),\(wifiBytes),\(count),\(chunksDone),\(chunksTotal)" }
   }
-  var retries = [Range<UInt64>]()
   var dead = Set<Int>()
   var laneErrors = [Int: Int]()
   private(set) var allWiFiDead = false
   var failure: Error?
   var started = ProcessInfo.processInfo.systemUptime
-  private var tailStart = UInt64.max
-  private let tailStep: UInt64 = 1 << 20
-  func chunkSize(for size: UInt64) -> UInt64 {
-    ls_block_size(size)
-  }
   private func mark(_ range: Range<UInt64>, total: UInt64, state: SegmentState) {
     guard total > 0 else { return }
     let count = CopyProgress.segmentCount
@@ -111,46 +105,34 @@ final class Chunks {
     }
   }
   var reuse = [UInt8]()
-  func claim(_ size: UInt64) -> Range<UInt64>? {
-    lock.withLock {
-      let range: Range<UInt64>
-      if let retry = retries.popLast() {
-        range = retry
-      } else {
-        let step = chunkSize(for: size)
-        while next < size, !reuse.isEmpty, reuse[Int(next / step)] == 1 {
-          next = min(size, next + step)
-        }
-        guard next < size else { return nil }
-        let start = next
-        next = min(next + (next >= tailStart ? tailStep : step), size)
-        range = start..<next
-      }
-      mark(range, total: size, state: .active)
-      return range
-    }
-  }
   func run(
     _ item: Entry, lanes: Int, activeLanes: [Int]? = nil, control: CopyControl?,
     body: (Int, Range<UInt64>) throws -> Void
   ) throws {
     let pool = activeLanes ?? Array(0..<lanes)
-    let step = max(1, chunkSize(for: item.size))
-    chunksTotal = item.size == 0 ? 0 : Int((item.size + step - 1) / step)
-    // Smaller final claims limit idle time when one link is slower. A resume
-    // bitmap uses fixed block indices, so keep its original boundaries intact.
-    if pool.contains(1), pool.count > 1, reuse.isEmpty, step > tailStep {
-      let full = item.size / step
-      tailStart = (full - min(full, 2)) * step
-      chunksTotal = Int(tailStart / step + (item.size - tailStart + tailStep - 1) / tailStep)
+    let step = ls_block_size(item.size)
+    let hybrid = pool.contains(1) && pool.count > 1
+    guard Set(pool).count == pool.count, pool.allSatisfy({ (0..<32).contains($0) }),
+      let schedule = reuse.withUnsafeBufferPointer({
+        ls_schedule_new(item.size, hybrid ? 1 : 0, $0.baseAddress, $0.count)
+      })
+    else { throw Failure("Invalid transfer layout.") }
+    defer { ls_schedule_free(schedule) }
+    func update(_ lane: Int, _ operation: Int) -> LSProgress {
+      var result = LSProgress()
+      let ok = ls_schedule(schedule, UInt32(lane), UInt8(operation), &result)
+      precondition(ok != 0)
+      return result
     }
+    let initial = update(0, Int(LS_STATUS))
+    chunksTotal = Int(initial.total)
+    chunksDone = Int(initial.chunks)
+    completed = initial.completed
     segments = [UInt8](repeating: SegmentState.empty.rawValue, count: CopyProgress.segmentCount)
     for (i, valid) in reuse.enumerated() where valid == 1 {
       let offset = UInt64(i) * step
       let end = min(offset + step, item.size)
       mark(offset..<end, total: item.size, state: .wifi)
-      completed += end - offset
-      chunksDone += 1
     }
     wifiBytes = completed
     control?.publish(item, completed, 0, wifiBytes: wifiBytes, segments: segments, force: true)
@@ -160,19 +142,24 @@ final class Chunks {
       guard !active.isEmpty else { throw failure ?? CopyInterruption.disconnected }
       DispatchQueue.concurrentPerform(iterations: active.count) { i in
         let lane = active[i]
-        while let range = claim(item.size) {
+        while true {
+          let part = update(lane, Int(LS_CLAIM))
+          guard part.length > 0 else { break }
+          let range = part.offset..<(part.offset + part.length)
+          lock.withLock { mark(range, total: item.size, state: .active) }
           do {
             try control?.checkpoint()
             try autoreleasepool { try body(lane, range) }
             lock.withLock {
               laneErrors[lane] = 0
-              completed += UInt64(range.count)
-              chunksDone += 1
+              let result = update(lane, Int(LS_COMPLETE))
+              completed = result.completed
+              chunksDone = Int(result.chunks)
+              usbBytes = result.wired
+              wifiBytes = completed - usbBytes
               if lane == 1 {
-                usbBytes += UInt64(range.count)
                 mark(range, total: item.size, state: .usb)
               } else {
-                wifiBytes += UInt64(range.count)
                 mark(range, total: item.size, state: .wifi)
               }
               control?.publish(
@@ -182,7 +169,7 @@ final class Chunks {
           } catch {
             lock.withLock {
               mark(range, total: item.size, state: .empty)
-              retries.append(range)
+              _ = update(lane, Int(LS_RETRY))
               let count = (laneErrors[lane] ?? 0) + 1
               laneErrors[lane] = count
               let usbAvailable = pool.contains(1) && !dead.contains(1)

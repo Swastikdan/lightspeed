@@ -54,7 +54,6 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
         if (upload && saved == null) await phone.Call("create", ct, Part);
         if (!upload && File.Exists(Temp) && File.GetAttributes(Temp).HasFlag(System.IO.FileAttributes.ReparsePoint))
             throw new InvalidOperationException("Partial file was replaced.");
-        long wired = 0;
         using (var file = upload ? File.OpenRead(Local) : File.Open(Temp, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
             int step = (int)Core.Block(Size);
@@ -76,50 +75,83 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
             // WPD providers may buffer a whole write until Close. Never interleave
             // another writer with that stream, or reopen a saved upload in truncate mode.
             using var usb = cable == null || upload && partial != 0 ? null : await cable.Open(this, upload);
-            bool useUsb = usb?.CanSeek == true;
-            for (long pos = 0; pos < Size; pos += step)
+            bool hybrid = !upload && usb?.CanSeek == true;
+            using var schedule = new Schedule(Size, hybrid, reuse);
+            var reportLock = new object();
+            long reported = -1;
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            async Task Worker(bool cableLane)
             {
-                await checkpoint();
-                ct.ThrowIfCancellationRequested();
-                int length = (int)Math.Min(Size - pos, step);
-                if (reuse.Length == 0 || reuse[pos / step] == 0)
+                uint lane = cableLane ? 1u : 0u;
+                byte[]? storage = cableLane && hybrid ? null : buffer;
+                try
                 {
-                    file.Position = pos;
-                    buffer ??= new byte[(int)Math.Min(Size, step)];
-                    var data = buffer.AsMemory(0, length);
-                    if (upload) await file.ReadExactlyAsync(data, ct);
-                    bool sent = false;
-                    if (useUsb && (upload || pos / step % 2 == 0))
+                    while (true)
                     {
-                        try
+                        stop.Token.ThrowIfCancellationRequested();
+                        var part = schedule.Step(lane, Schedule.Action.Claim);
+                        if (part.Length == 0) return;
+                        await checkpoint();
+                        stop.Token.ThrowIfCancellationRequested();
+                        storage ??= new byte[(int)Math.Min(Size, step)];
+                        var data = storage.AsMemory(0, (int)part.Length);
+                        if (upload)
                         {
-                            usb!.Position = pos;
-                            if (upload) { await usb.WriteAsync(data, ct); await usb.FlushAsync(ct); }
-                            else await usb.ReadExactlyAsync(data, ct);
-                            sent = true;
-                            wired += length;
+                            file.Position = part.Offset;
+                            await file.ReadExactlyAsync(data, stop.Token);
                         }
-                        catch (Exception) when (!ct.IsCancellationRequested)
+                        if (cableLane)
                         {
-                            if (upload) throw new IOException("USB write failed. Disable USB and resume over Wi-Fi.");
-                            useUsb = false;
+                            try
+                            {
+                                usb!.Position = part.Offset;
+                                if (upload)
+                                {
+                                    await usb.WriteAsync(data, stop.Token);
+                                    await usb.FlushAsync(stop.Token);
+                                }
+                                else await usb.ReadExactlyAsync(data, stop.Token);
+                            }
+                            catch (Exception ex) when (!stop.IsCancellationRequested)
+                            {
+                                if (upload) throw new IOException("USB write failed. Disable USB and resume over Wi-Fi.", ex);
+                                schedule.Step(lane, Schedule.Action.Retry);
+                                return;
+                            }
                         }
-                    }
-                    if (!sent)
-                    {
-                        var stats = $"{(upload ? "send" : "receive")},{wired},{pos - wired},{(useUsb ? 2 : 1)},{pos / step},{(Size + step - 1) / step}";
-                        if (upload) await phone.Call("write", ct, Part, stats, offset: pos, data: data);
-                        else await phone.Call("read", ct, Remote, stats, offset: pos, count: length, destination: data);
-                    }
-                    if (!upload)
-                    {
-                        await file.WriteAsync(data, ct);
+                        else
+                        {
+                            var stats = $"{(upload ? "send" : "receive")},{part.Wired},{part.Completed - part.Wired},{(hybrid ? 2 : 1)},{part.Chunks},{part.Total}";
+                            if (upload) await phone.Call("write", stop.Token, Part, stats, offset: part.Offset, data: data);
+                            else await phone.Call("read", stop.Token, Remote, stats, offset: part.Offset, count: data.Length, destination: data);
+                        }
+                        if (!upload) await RandomAccess.WriteAsync(file.SafeFileHandle, data, part.Offset, stop.Token);
+                        var done = schedule.Step(lane, Schedule.Action.Complete);
+                        lock (reportLock)
+                        {
+                            if (done.Completed > reported)
+                            {
+                                reported = done.Completed;
+                                progress(done.Completed, done.Wired);
+                            }
+                        }
                     }
                 }
-                progress(pos + length, wired);
+                catch { stop.Cancel(); throw; }
             }
+
+            if (hybrid)
+            {
+                await Task.WhenAll(Worker(true), Worker(false));
+                // USB may fail after Wi-Fi has exhausted its claims.
+                if (schedule.Step(0, Schedule.Action.Status).Completed < Size)
+                    await Worker(false);
+            }
+            else await Worker(upload && usb?.CanSeek == true);
+            var final = schedule.Step(0, Schedule.Action.Status);
+            if (final.Completed != Size) throw new IOException("Incomplete transfer.");
+            if (reported < Size) progress(Size, final.Wired);
         }
-        if (Size == 0) progress(0, 0);
         var hashes = await Task.WhenAll(RemoteHash(phone, upload ? Part : Remote, ct),
             LocalHash(upload ? Local : Temp, ct));
         if (hashes[0] != Hash || hashes[1] != Hash)

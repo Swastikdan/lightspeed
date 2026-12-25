@@ -1,5 +1,6 @@
 pub mod nearby;
 pub mod phone;
+pub mod schedule;
 // C ABI shared by the Swift and Windows clients. No allocator crosses the ABI.
 #[no_mangle]
 pub extern "C" fn ls_block_size(size: u64) -> u64 {

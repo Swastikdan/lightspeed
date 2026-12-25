@@ -31,3 +31,37 @@ static class Core
         return mask;
     }
 }
+
+// The Rust scheduler serializes range claims. No native pointers refer to managed buffers.
+sealed class Schedule : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusOneIsInvalid
+{
+    internal enum Action : byte { Status, Claim, Complete, Retry }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Progress
+    {
+        internal long Offset, Length, Completed, Wired, Chunks, Total;
+    }
+
+    [DllImport("transfer", EntryPoint = "ls_schedule_new")]
+    static extern IntPtr Create(long size, byte hybrid, byte[] mask, nuint length);
+    [DllImport("transfer", EntryPoint = "ls_schedule")]
+    static extern byte Update(Schedule handle, uint lane, Action action, out Progress result);
+    [DllImport("transfer", EntryPoint = "ls_schedule_free")]
+    static extern void Free(IntPtr handle);
+
+    internal Schedule(long size, bool hybrid, byte[] mask) : base(true)
+    {
+        SetHandle(Create(size, (byte)(hybrid ? 1 : 0), mask, (nuint)mask.Length));
+        if (IsInvalid) throw new InvalidDataException("Invalid transfer layout.");
+    }
+
+    internal Progress Step(uint lane, Action action)
+    {
+        if (Update(this, lane, action, out var result) == 0)
+            throw new InvalidOperationException("Invalid transfer state.");
+        return result;
+    }
+
+    protected override bool ReleaseHandle() { Free(handle); return true; }
+}

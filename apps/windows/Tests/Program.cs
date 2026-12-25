@@ -55,3 +55,37 @@ if (!Core.Reuse(4 << 20, 4 << 20, hashes, damaged).SequenceEqual(new byte[] {1,0
 if (Core.Segment(0, 48, 1, 0.5) != 2 || Core.Segment(47, 48, 1, 0.5) != 3)
     throw new Exception("Bad progress grid");
 Console.WriteLine("PASS Windows protocol, dropped socket, reload, both directions, block repair and progress");
+
+// A blocked USB read must not stall Wi-Fi. Force Wi-Fi to exhaust the remaining
+// ranges before returning the USB result or simulating an unplug.
+foreach (bool unplug in new[] { false, true })
+{
+    File.Delete(path);
+    var cable = new TestCable(bytes, unplug);
+    long last = 0, wired = 0;
+    await restored.Copy(second, false, cable, (done, usb) =>
+    {
+        if (done < last || usb > done) throw new Exception("Non-monotonic progress");
+        last = done;
+        wired = usb;
+        if (done == bytes.Length - Core.Block(bytes.Length)) cable.Release();
+    }, () => Task.CompletedTask, ct);
+    var assembled = await File.ReadAllBytesAsync(path);
+    if (last != bytes.Length || wired != (unplug ? 0 : Core.Block(bytes.Length)) ||
+        !bytes.SequenceEqual(assembled))
+        throw new Exception("Hybrid reassembly failed");
+}
+Console.WriteLine("PASS simultaneous USB and Wi-Fi, late cable loss and range retry");
+
+sealed class TestCable(byte[] data, bool unplug) : MemoryStream(data, writable: false), ICable
+{
+    readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public void Release() => ready.TrySetResult();
+    public Task<Stream?> Open(Item item, bool upload) => Task.FromResult<Stream?>(this);
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+        if (unplug) throw new IOException("Disconnected");
+        return await base.ReadAsync(buffer, token);
+    }
+}

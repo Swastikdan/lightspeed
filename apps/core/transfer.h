@@ -15,3 +15,10 @@ size_t ls_phone_frame(const char *op, const char *token, const char *path, const
 uint8_t ls_receipt(const uint8_t *sender, const uint8_t *json, size_t length, uint8_t *output);
 uint8_t ls_nearby_ipv4(uint32_t address);
 uint64_t ls_sync_key(const uint8_t *sender, const uint8_t *rule);
+
+// Lane 1 is USB. Release only after all callers finish.
+typedef struct { uint64_t offset, length, completed, wired, chunks, total; } LSProgress;
+enum { LS_STATUS = 0, LS_CLAIM = 1, LS_COMPLETE = 2, LS_RETRY = 3 };
+void *ls_schedule_new(uint64_t size, uint8_t hybrid, const uint8_t *mask, size_t length);
+uint8_t ls_schedule(const void *handle, uint32_t lane, uint8_t operation, LSProgress *out);
+void ls_schedule_free(void *handle);
