@@ -41,6 +41,13 @@ nearby:
 
 transfer:
   image: rust:1.85-bookworm
+  variables:
+    CARGO_HOME: "$CI_PROJECT_DIR/.cargo-ci"
+  cache:
+    key:
+      prefix: rust185
+      files: [apps/core/Cargo.lock]
+    paths: [.cargo-ci/registry/, apps/core/target/]
   script:
-    - rustc --edition=2021 --test apps/core/transfer.rs -o /tmp/transfer-tests
-    - /tmp/transfer-tests
+    - cargo test --locked --manifest-path apps/core/Cargo.toml
+    - cargo build --release --locked --manifest-path apps/core/Cargo.toml

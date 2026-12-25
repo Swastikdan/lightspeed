@@ -24,12 +24,9 @@ struct NearbyOffer: Codable {
     paths.reserveCapacity(Files.count)
     var total: Int64 = 0
     for item in Files {
-      let path = item.Path
-      guard !path.isEmpty, path.utf8.count <= 4096, !path.contains("\\"), !path.contains(":"),
-        !path.unicodeScalars.contains(where: { $0.value < 32 || (127...159).contains($0.value) }),
-        !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
-          $0.isEmpty || $0.hasSuffix(".") || $0.hasSuffix(" ")
-        }),
+      var path = item.Path
+      let portable = path.withUTF8 { ls_portable_path($0.baseAddress, $0.count) != 0 }
+      guard portable,
         (0...(1 << 50)).contains(item.Size), item.Size <= (1 << 55) - total,
         item.Directory ? item.Size == 0 && item.Hash.isEmpty : validNearbyID(item.Hash)
       else { throw NearbyFailure("Invalid or duplicate file in selection") }

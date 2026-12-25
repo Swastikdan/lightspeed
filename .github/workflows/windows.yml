@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'apps/windows/**'
+      - 'apps/android/tests/Fixture.java'
+      - 'apps/android/src/local/lightspeed/Server.java'
       - 'apps/nearby/**'
       - 'apps/core/**'
       - 'tests/vectors/**'
@@ -37,6 +39,15 @@ jobs:
         with:
           go-version-file: apps/nearby/go.mod
           cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check native planner and Windows protocol against Android
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path apps/core/Cargo.toml
+          bash apps/windows/Tests/run.sh
       - name: Vet and test Nearby
         working-directory: apps/nearby
         run: |

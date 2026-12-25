@@ -15,3 +15,5 @@ uint64_t ls_block_size(uint64_t size);
 int32_t ls_plan(uint64_t size, uint64_t partial, const uint8_t *source, size_t source_len,
                 const uint8_t *saved, size_t saved_len, uint8_t *reuse, size_t capacity);
 uint8_t ls_segment(uint32_t index, uint32_t count, double fraction, double usb_share);
+uint32_t ls_approval_code(uint32_t material);
+uint8_t ls_portable_path(const uint8_t *bytes, size_t length);

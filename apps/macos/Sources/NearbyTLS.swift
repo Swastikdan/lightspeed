@@ -162,4 +162,4 @@ final class NearbyChannel {
   }
 }
 
-func approvalCode(_ code: UInt32) -> String { String(format: "%06u", code % 1_000_000) }
+func approvalCode(_ code: UInt32) -> String { String(format: "%06u", ls_approval_code(code)) }

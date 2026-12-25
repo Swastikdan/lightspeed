@@ -65,7 +65,9 @@
       ],
       "passThroughEnv": [
         "SDKROOT",
-        "DEVELOPER_DIR"
+        "DEVELOPER_DIR",
+        "CARGO_HOME",
+        "RUSTUP_HOME"
       ]
     },
     "@lightspeed/macos#bundle": {
@@ -209,6 +211,21 @@
       ],
       "passThroughEnv": [
         "JAVA_HOME"
+      ],
+      "outputs": []
+    },
+    "@lightspeed/core#test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tests/vectors/**"
+      ],
+      "env": [
+        "RUSTFLAGS",
+        "RUSTUP_TOOLCHAIN"
+      ],
+      "passThroughEnv": [
+        "CARGO_HOME",
+        "RUSTUP_HOME"
       ],
       "outputs": []
     }

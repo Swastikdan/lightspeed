@@ -22,9 +22,9 @@ For new Mac uploads of 2 MiB or more per file, preparation records the source de
 
 ## Development builds
 
-Android 12+ uses platform TLS APIs. Mac builds need rustc with the host Darwin target, libmtp and libusb. Mac and Android interoperability tests use Go 1.25 or newer.
+Android 12+ uses platform TLS APIs. Mac builds need Cargo and Rust with the host Darwin target, libmtp and libusb. Mac and Android interoperability tests use Go 1.25 or newer.
 
-Windows uses .NET 10 WPF and Go 1.25 or newer. Run `pwsh -File apps/windows/build.ps1` from the repository root to produce a framework-dependent ZIP and SHA-256 file in `apps/windows/dist`. Pass `-NativePlanner` on Windows x64 with MSVC and Rust to include the native block planner. The default build uses the managed planner.
+Windows uses .NET 10 WPF and Go 1.25 or newer. Run `pwsh -File apps/windows/build.ps1` from the repository root to produce a framework-dependent ZIP and SHA-256 file in `apps/windows/dist`. Install Rust with the x86_64-pc-windows-msvc target and MSVC build tools. Publishing builds and checks transfer.dll automatically. Run `cargo test --locked --manifest-path apps/core/Cargo.toml` to verify the shared planner.
 
 The **Windows x64** GitHub Actions workflow runs on relevant PRs, main pushes, version tags and manual dispatch. It tests Nearby and publishes the ZIP and checksum as workflow artifacts. Install the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), then extract the entire ZIP before launching Lightspeed.exe.
 
