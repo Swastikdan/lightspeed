@@ -43,7 +43,8 @@ runs on the same host. Loopback cannot measure Wi-Fi, cable, phone storage or th
 The packaged Windows peer loads transfer.dll beside nearby.exe. macOS links the same
 Cargo library statically. Both use Rust for receipt encoding, comparison codes,
 discovery address filtering and the stable sync folder key. The untagged Go peer
-remains the independent interoperability reference. Native TLS, file access,
+remains the independent interoperability reference. Both desktop transports use
+Rust for mutual TLS 1.3 with existing identities and certificate pins. File access,
 approval prompts, queue journals and sync publication still belong to the existing
 clients. Keep the helper in the Windows ZIP until these responsibilities migrate.
 
@@ -52,6 +53,7 @@ To exercise the shared library on Linux from the repository root, run
 ```sh
 cargo build --locked --release --manifest-path apps/core/Cargo.toml
 (cd apps/nearby && LD_LIBRARY_PATH="$PWD/../core/target/release" go test -race -count=1 -tags nativecore ./...)
+LIGHTSPEED_NATIVE_NEARBY=1 bash apps/android/tests/nearby.sh
 ```
 
 Use `apps/core/target/release/nearby-check SENDER_ID < offer.json` to validate

@@ -14,7 +14,7 @@ extension NearbyService {
     return ls_nearby_ipv4(value) != 0
   }
   func listen(on endpoint: NWEndpoint? = nil) throws {
-    let params = identity.parameters(pin: nil)
+    let params = identity.parameters()
     params.requiredLocalEndpoint = endpoint
     let server = try NWListener(using: params, on: endpoint == nil ? NearbyService.port : .any)
     server.stateUpdateHandler = { [weak self] state in
@@ -31,7 +31,9 @@ extension NearbyService {
       receiving = true
       DispatchQueue.global(qos: .userInitiated).async { [self] in
         defer { conn.cancel(); self.state.async { self.receiving = false } }
-        do { try self.receive(NearbyChannel(conn), ip: ip) } catch {
+        do {
+          try self.receive(NearbyChannel(conn, identity: self.identity, pin: nil), ip: ip)
+        } catch {
           self.status("Nearby receive: " + error.localizedDescription)
         }
       }

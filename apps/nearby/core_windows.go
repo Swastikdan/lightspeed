@@ -51,3 +51,24 @@ func nativeSync(a, b []byte) uint64 {
 	runtime.KeepAlive(b)
 	return uint64(key)
 }
+
+type peerHandle uintptr
+
+var peerNew = transferDLL.NewProc("ls_peer_new")
+var peerIO = transferDLL.NewProc("ls_peer_io")
+var peerFree = transferDLL.NewProc("ls_peer_free")
+
+func beginPeer(cert, key, pin []byte) peerHandle {
+	h, _, _ := peerNew.Call(uintptr(unsafe.Pointer(unsafe.SliceData(cert))), uintptr(len(cert)), uintptr(unsafe.Pointer(unsafe.SliceData(key))), uintptr(len(key)), uintptr(unsafe.Pointer(unsafe.SliceData(pin))))
+	runtime.KeepAlive(cert)
+	runtime.KeepAlive(key)
+	runtime.KeepAlive(pin)
+	return peerHandle(h)
+}
+func (h peerHandle) valid() bool { return h != 0 }
+func (h peerHandle) release()    { peerFree.Call(uintptr(h)) }
+func (h peerHandle) io(op int, b []byte) int {
+	n, _, _ := peerIO.Call(uintptr(h), uintptr(op), uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+	runtime.KeepAlive(b)
+	return int(int32(n))
+}

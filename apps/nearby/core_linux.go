@@ -7,6 +7,7 @@ package main
 #include "../core/transfer.h"
 */
 import "C"
+import "unsafe"
 
 func nativeCode(n uint32) uint32 { return uint32(C.ls_approval_code(C.uint32_t(n))) }
 func nativeReceipt(peer, data []byte) string {
@@ -19,4 +20,15 @@ func nativeReceipt(peer, data []byte) string {
 func nativeLocal(addr uint32) bool { return C.ls_nearby_ipv4(C.uint32_t(addr)) != 0 }
 func nativeSync(a, b []byte) uint64 {
 	return uint64(C.ls_sync_key((*C.uint8_t)(&a[0]), (*C.uint8_t)(&b[0])))
+}
+
+type peerHandle struct{ ptr unsafe.Pointer }
+
+func beginPeer(cert, key, pin []byte) peerHandle {
+	return peerHandle{C.ls_peer_new((*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(cert))), C.size_t(len(cert)), (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(key))), C.size_t(len(key)), (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(pin))))}
+}
+func (h peerHandle) valid() bool { return h.ptr != nil }
+func (h peerHandle) release()    { C.ls_peer_free(h.ptr) }
+func (h peerHandle) io(op int, b []byte) int {
+	return int(C.ls_peer_io(h.ptr, C.uint32_t(op), (*C.uint8_t)(&b[0]), C.size_t(len(b))))
 }

@@ -224,8 +224,11 @@ final class NearbyService {
         continue
       }
       let conn = NWConnection(
-        host: NWEndpoint.Host(peer.IP), port: peerPort, using: identity.parameters(pin: peer.ID))
-      let channel = NearbyChannel(conn)
+        host: NWEndpoint.Host(peer.IP), port: peerPort, using: identity.parameters())
+      guard let channel = try? NearbyChannel(conn, identity: identity, pin: peer.ID) else {
+        status("Cannot initialize Nearby identity")
+        return
+      }
       active = (id, channel)
       emit(.job(id, "Sending to " + peer.displayName))
       DispatchQueue.global(qos: .userInitiated).async { [self] in

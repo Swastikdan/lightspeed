@@ -74,7 +74,7 @@ func (w wire) response() (reply, error) {
 	}
 	return r, e
 }
-func (n *Node) secure(c net.Conn, pin string) (wire, string, string, error) {
+func (n *Node) referenceSecure(c net.Conn, pin string) (wire, string, string, error) {
 	cfg := &tls.Config{Certificates: []tls.Certificate{n.cert}, MinVersion: tls.VersionTLS13}
 	c.SetDeadline(time.Now().Add(12 * time.Second))
 	var conn *tls.Conn
@@ -126,6 +126,7 @@ func (n *Node) transmit(c net.Conn, j Job, p Peer) error {
 	if e != nil {
 		return e
 	}
+	defer w.release()
 	total, e := j.Offer.validate()
 	if e != nil {
 		return e
@@ -249,6 +250,7 @@ func (n *Node) receive(c net.Conn) {
 	if e != nil {
 		return
 	}
+	defer w.release()
 
 	var h hello
 	if w.read(&h, 2048) != nil || h.Count < 1 || h.Count > 50000 || h.Bytes < 0 {
@@ -356,4 +358,11 @@ func (n *Node) receive(c net.Conn) {
 	}
 	w.write(reply{State: "complete"})
 	n.emit(Event{Type: "complete", Total: total, Text: "Received from " + p.Name + " in Downloads/" + folder})
+}
+
+// The socket belongs to the caller. Release the protocol state on its worker.
+func (w wire) release() {
+	if owner, ok := w.Conn.(interface{ release() }); ok {
+		owner.release()
+	}
 }

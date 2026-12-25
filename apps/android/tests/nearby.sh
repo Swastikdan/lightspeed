@@ -35,7 +35,16 @@ fetch org/conscrypt/conscrypt-openjdk-uber/2.5.2/conscrypt-openjdk-uber-2.5.2 tl
 fetch com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1 json dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79
 mkdir "$tmp/go"
 cp ../nearby/{go.mod,*.go} ../macos/Tests/Nearby/interop_test.go "$tmp/go/"
-(cd "$tmp/go" && go test -c -o "$tmp/interop")
+if [ "${LIGHTSPEED_NATIVE_NEARBY:-0}" = 1 ]; then
+  # Keep cgo's relative include and library paths identical to the workspace.
+  mkdir -p "$tmp/core/target"
+  cp ../core/transfer.h "$tmp/core/"
+  ln -s "$PWD/../core/target/release" "$tmp/core/target/release"
+  export LD_LIBRARY_PATH="$tmp/core/target/release:${LD_LIBRARY_PATH:-}"
+  (cd "$tmp/go" && go test -tags nativecore -c -o "$tmp/interop")
+else
+  (cd "$tmp/go" && go test -c -o "$tmp/interop")
+fi
 javac -cp "$tmp/*" -d "$tmp" \
   src/local/lightspeed/Nearby*.java \
   tests/NearbyTest.java \

@@ -16,9 +16,9 @@ use std::{
 };
 
 #[derive(Debug)]
-struct Pin {
-    expected: String,
-    algorithms: WebPkiSupportedAlgorithms,
+pub(crate) struct Pin {
+    pub(crate) expected: String,
+    pub(crate) algorithms: WebPkiSupportedAlgorithms,
 }
 
 impl ServerCertVerifier for Pin {
@@ -31,7 +31,7 @@ impl ServerCertVerifier for Pin {
         _: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         if format!("{:X}", Sha256::digest(leaf.as_ref())) != self.expected {
-            return Err(Error::General("Phone certificate changed".into()));
+            return Err(Error::General("Peer certificate changed".into()));
         }
         Ok(ServerCertVerified::assertion())
     }

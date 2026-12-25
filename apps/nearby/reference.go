@@ -22,3 +22,7 @@ func localIP(ip net.IP) bool {
 func syncFolder(sender, rule string) string {
 	return "Lightspeed-Sync-" + digest([]byte(sender + rule))[:16]
 }
+
+func (n *Node) secure(c net.Conn, pin string) (wire, string, string, error) {
+	return n.referenceSecure(c, pin)
+}

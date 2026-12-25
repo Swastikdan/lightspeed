@@ -1,4 +1,5 @@
 pub mod nearby;
+pub mod peer;
 pub mod phone;
 pub mod schedule;
 pub mod storage;

@@ -36,3 +36,9 @@ int32_t ls_tls_request(const void *phone, const uint8_t *frame, size_t n,
 uint8_t ls_tls_body(const void *phone, uint8_t *out, size_t n);
 void ls_tls_cancel(const void *phone);
 void ls_tls_free(void *phone);
+
+// Nearby requires TLS 1.3 and a certificate from both peers.
+void *ls_peer_new(const uint8_t *cert, size_t n, const uint8_t *key, size_t k, const uint8_t *pin64);
+enum { LS_FEED = 0, LS_DRAIN = 1, LS_READ = 2, LS_WRITE = 3, LS_IDENTITY = 4 };
+int32_t ls_peer_io(void *session, uint32_t operation, uint8_t *buffer, size_t length);
+void ls_peer_free(void *session);

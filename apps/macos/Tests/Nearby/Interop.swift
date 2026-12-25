@@ -55,9 +55,9 @@ func testNearby(_ root: URL, helper: String) throws {
   try bytes.prefix(1024 * 1024).write(to: partial.appendingPathComponent("movie"))
   let conn = NWConnection(
     host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!,
-    using: mac.identity.parameters(pin: target.ID))
+    using: mac.identity.parameters())
   let start = Date()
-  try mac.transmit(job, peer: target, channel: NearbyChannel(conn))
+  try mac.transmit(job, peer: target, channel: NearbyChannel(conn, identity: mac.identity, pin: target.ID))
   print("Swift to Go", Date().timeIntervalSince(start))
   let prompt = try line()
   let code = prompts.first?.split(separator: " ").first {
@@ -68,7 +68,7 @@ func testNearby(_ root: URL, helper: String) throws {
   let received = root.appendingPathComponent("peer/downloads/Lightspeed-" + receipt.prefix(16))
   try NearbyDisk.downloads(received).verify(job.Offer)
 
-  let config = mac.identity.parameters(pin: nil)
+  let config = mac.identity.parameters()
   config.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
   let server = try NWListener(using: config)
   defer { server.cancel() }
@@ -89,7 +89,8 @@ func testNearby(_ root: URL, helper: String) throws {
     guard incoming.wait(timeout: .now() + 10) == .success else {
       throw Failure("No incoming connection")
     }
-    let channel = NearbyChannel(lock.withLock { connections.removeFirst() })
+    let channel = try NearbyChannel(
+      lock.withLock { connections.removeFirst() }, identity: mac.identity, pin: nil)
     do {
       try mac.receive(channel, ip: "127.0.0.1")
       precondition(attempt == 1)

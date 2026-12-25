@@ -25,7 +25,7 @@ pub unsafe extern "C" fn ls_portable_path(ptr: *const u8, len: usize) -> u8 {
     std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).is_ok_and(portable) as u8
 }
 
-fn id(s: &str) -> bool {
+pub(crate) fn id(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))

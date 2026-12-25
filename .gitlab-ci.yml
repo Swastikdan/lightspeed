@@ -63,6 +63,8 @@ native-nearby:
   needs: [transfer]
   script:
     - export LD_LIBRARY_PATH="$CI_PROJECT_DIR/apps/core/target/release"
+    - apt-get update -qq && apt-get install -y --no-install-recommends openjdk-21-jdk-headless libdigest-sha-perl
+    - LIGHTSPEED_NATIVE_NEARBY=1 bash apps/android/tests/nearby.sh
     - cd apps/nearby
     - go test -race -count=1 -tags nativecore ./...
     - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags nativecore -o /tmp/nearby.exe .
