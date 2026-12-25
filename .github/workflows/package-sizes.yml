@@ -56,6 +56,8 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          export MACOSX_DEPLOYMENT_TARGET=26.0
           brew install libmtp libusb
           bash apps/macos/build.sh
           mkdir out

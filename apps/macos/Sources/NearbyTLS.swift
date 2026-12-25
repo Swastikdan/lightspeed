@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 import Network
-import Security
 
 struct NearbyFailure: LocalizedError {
   let errorDescription: String?
@@ -15,6 +14,20 @@ func nearbyHash(_ data: Data) -> String {
 struct NearbyIdentity {
   struct Credentials: Codable {
     let Key, Cert: Data
+    func session(pin: String?) -> UnsafeMutableRawPointer? {
+      if let pin, !validNearbyID(pin) { return nil }
+      let peer = Array((pin ?? "").utf8)
+      return Cert.withUnsafeBytes { cert in
+        Key.withUnsafeBytes { key in
+          peer.withUnsafeBufferPointer { expected in
+            ls_peer_new(
+              cert.bindMemory(to: UInt8.self).baseAddress, cert.count,
+              key.bindMemory(to: UInt8.self).baseAddress, key.count,
+              pin == nil ? nil : expected.baseAddress)
+          }
+        }
+      }
+    }
   }
   let id: String
   let credentials: Credentials
@@ -28,15 +41,11 @@ struct NearbyIdentity {
       try JSONEncoder().encode(stored).write(to: file, options: .atomic)
       try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
-    let key = try P256.Signing.PrivateKey(derRepresentation: stored.Key)
-    let attributes =
-      [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClass: kSecAttrKeyClassPrivate]
-      as CFDictionary
-    guard let privateKey = SecKeyCreateWithData(key.x963Representation as CFData, attributes, nil),
-      let certificate = SecCertificateCreateWithData(nil, stored.Cert as CFData),
-      let pair = SecIdentityCreate(nil, certificate, privateKey),
-      sec_identity_create(pair) != nil
-    else { throw NearbyFailure("Cannot load Nearby identity") }
+    // Validate the stored certificate and SEC1 key with the same backend used for sessions.
+    guard let probe = stored.session(pin: nil) else {
+      throw NearbyFailure("Cannot load Nearby identity")
+    }
+    ls_peer_free(probe)
     id = nearbyHash(stored.Cert)
     credentials = stored
   }
@@ -85,19 +94,7 @@ final class NearbyChannel {
 
   init(_ connection: NWConnection, identity: NearbyIdentity, pin: String?) throws {
     self.connection = connection
-    if let pin, !validNearbyID(pin) { throw NearbyFailure("Invalid peer identity") }
-    let stored = identity.credentials
-    let peer = Array((pin ?? "").utf8)
-    let handle = stored.Cert.withUnsafeBytes { cert in
-      stored.Key.withUnsafeBytes { key in
-        peer.withUnsafeBufferPointer { expected in
-          ls_peer_new(
-            cert.bindMemory(to: UInt8.self).baseAddress, cert.count,
-            key.bindMemory(to: UInt8.self).baseAddress, key.count,
-            pin == nil ? nil : expected.baseAddress)
-        }
-      }
-    }
+    let handle = identity.credentials.session(pin: pin)
     guard let handle else { throw NearbyFailure("Cannot load Nearby identity") }
     session = handle
   }
@@ -188,7 +185,7 @@ final class NearbyChannel {
   }
 
   func read(_ count: Int, timeout: Int = 90) throws -> Data {
-    let deadline = DispatchTime.now() + timeout
+    let deadline = DispatchTime.now() + .seconds(timeout)
     var data = Data(count: count)
     var offset = 0
     while offset < count {
