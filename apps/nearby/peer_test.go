@@ -9,6 +9,8 @@ import (
 	"net"
 	"strings"
 	"testing"
+
+	"lightspeed/nearby/internal/legacy"
 )
 
 func TestMixedTLS(t *testing.T) {
@@ -88,4 +90,9 @@ func TestMixedTLS(t *testing.T) {
 			})
 		}
 	}
+}
+
+func (n *Node) referenceSecure(c net.Conn, pin string) (wire, string, string, error) {
+	conn, id, code, err := legacy.Secure(c, pin, n.cert, n.key)
+	return wire{conn}, id, code, err
 }

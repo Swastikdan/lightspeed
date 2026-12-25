@@ -44,6 +44,10 @@ fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if path.extension().and_then(|s| s.to_str()) != Some("lsresume") || bytes.is_empty() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    replace(path, bytes)
+}
+
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

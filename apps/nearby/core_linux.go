@@ -56,3 +56,7 @@ func frameHeader(h *[4]byte, n, limit uint32) uint32 {
 func portablePath(path string) bool {
 	return C.ls_portable_path(coreBytes([]byte(path)), C.size_t(len(path))) != 0
 }
+
+func nativeUpdate(path, peer, data []byte, confirmed bool) int32 {
+	return int32(C.ls_sync_update((*C.char)(unsafe.Pointer(&path[0])), coreBytes(peer), coreBytes(data), C.size_t(len(data)), C.uint8_t(flagByte(confirmed))))
+}

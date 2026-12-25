@@ -8,7 +8,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -50,7 +49,8 @@ type attempt struct {
 type Node struct {
 	attempted                map[string]attempt
 	dir, downloads, name, id string
-	cert                     tls.Certificate
+	cert                     []byte
+	key                      *ecdsa.PrivateKey
 	emit                     func(Event)
 	mu                       sync.Mutex
 	saved                    map[string]Peer
@@ -148,7 +148,7 @@ func newNode(dir, downloads, name string, emit func(Event)) (*Node, error) {
 	if e != nil {
 		return nil, e
 	}
-	n.cert = tls.Certificate{Certificate: [][]byte{identity.Cert}, PrivateKey: key}
+	n.cert, n.key = identity.Cert, key
 	n.id = digest(identity.Cert)
 	if e = load(filepath.Join(dir, "devices.json"), &n.saved); e != nil && !errors.Is(e, os.ErrNotExist) {
 		return nil, e

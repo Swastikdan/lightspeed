@@ -87,3 +87,18 @@ func decodeBeacon(input []byte) (beacon, bool) {
 	}
 	return beacon{1, string(buf[:64]), string(buf[65:n]), buf[64] != 0}, true
 }
+
+func updateRule(path string, j Job, confirmed bool) (bool, error) {
+	if !validID(j.Target.ID) || !validID(j.Offer.Sync) {
+		return false, stopped("Invalid sync peer or rule")
+	}
+	data, err := json.Marshal(j.Offer)
+	if err != nil {
+		return false, err
+	}
+	result := nativeUpdate(append([]byte(path), 0), []byte(j.Target.ID), data, confirmed)
+	if result < 0 {
+		return false, stopped("Cannot persist sync rule")
+	}
+	return result == 1, nil
+}

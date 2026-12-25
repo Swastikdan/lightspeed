@@ -53,3 +53,6 @@ int64_t ls_nearby_plan(const uint8_t *offer, size_t length, const uint8_t *previ
 // Discovery record layout: 64 ASCII ID bytes, 1 query flag, then UTF-8 display name.
 size_t ls_beacon(uint8_t encode, const uint8_t *input, size_t length, uint8_t *out, size_t capacity);
 uint32_t ls_frame_header(uint8_t *header, uint32_t length, uint32_t limit);
+// Call under the host's rule lock. 1 = persisted, 0 = stale, -1 = invalid or I/O failure.
+int32_t ls_sync_update(const char *path, const uint8_t *peer64, const uint8_t *offer,
+                       size_t length, uint8_t confirmed);

@@ -137,17 +137,16 @@ func (n *Node) scanRule(r rule, p Peer) error {
 	j.Offer.Files = entries
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var current rule
-	if load(n.rulePath(r.ID), &current) != nil || current.ID != r.ID || current.PeerID != p.ID || current.Pending != "" || !n.saved[p.ID].Known {
+	if !n.saved[p.ID].Known || !validID(r.ID) {
 		return nil
 	}
-	r.Pending = j.Offer.ID
-	if e = store(n.jobPath(r.Pending), j); e != nil {
+	path := n.jobPath(j.Offer.ID)
+	if e = store(path, j); e != nil {
 		return e
 	}
-	if e = store(n.rulePath(r.ID), r); e != nil {
-		os.Remove(n.jobPath(r.Pending))
-		return e
+	if updated, err := updateRule(n.rulePath(r.ID), j, false); err != nil || !updated {
+		os.Remove(path)
+		return err
 	}
 	n.signal()
 	return nil
@@ -162,6 +161,10 @@ func (n *Node) finishSync(j Job, discard bool) error {
 	if !validID(id) {
 		return errors.New("Invalid sync rule")
 	}
+	if !discard {
+		_, err := updateRule(n.rulePath(id), j, true)
+		return err
+	}
 	var r rule
 	path := n.rulePath(id)
 	if e := load(path, &r); e != nil {
@@ -173,18 +176,8 @@ func (n *Node) finishSync(j Job, discard bool) error {
 	if r.ID != id || r.PeerID != j.Target.ID || r.Pending != j.Offer.ID {
 		return nil
 	}
-	if discard {
-		n.emit(Event{Type: "unsync", ID: id})
-		return os.Remove(path)
-	}
-	if r.Delivered == nil {
-		r.Delivered = map[string]Entry{}
-	}
-	for _, f := range j.Offer.Files {
-		r.Delivered[f.Path] = f
-	}
-	r.Pending = ""
-	return store(path, r)
+	n.emit(Event{Type: "unsync", ID: id})
+	return os.Remove(path)
 }
 
 // Move verified changes into a stable per-pair folder. Preserve every

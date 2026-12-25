@@ -411,3 +411,126 @@ fn discovery_and_frames() {
         assert_eq!(ls_frame_header(h.as_mut_ptr(), 0, 65537), 65537);
     }
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct SyncRule {
+    #[serde(rename = "ID")]
+    id: String,
+    #[serde(rename = "PeerID")]
+    peer: String,
+    folder: String,
+    delivered: std::collections::BTreeMap<String, Entry>,
+    pending: String,
+}
+
+impl SyncRule {
+    // A rescan cannot displace an in-flight job. Late acknowledgements must
+    // never advance a recreated rule or a newer selection.
+    fn advance(&mut self, peer: &str, offer: Offer, confirmed: bool) -> bool {
+        if self.id != offer.sync
+            || self.peer != peer
+            || !id(peer)
+            || offer.sync.is_empty()
+            || offer.validate().is_none()
+        {
+            return false;
+        }
+        if confirmed {
+            if self.pending != offer.id {
+                return false;
+            }
+            for entry in offer.files {
+                self.delivered.insert(entry.path.clone(), entry);
+            }
+            self.pending.clear();
+        } else {
+            if !self.pending.is_empty() {
+                return false;
+            }
+            self.pending = offer.id;
+        }
+        true
+    }
+}
+
+/// # Safety
+/// Path is NUL-terminated UTF-8, peer has 64 bytes and offer has len bytes.
+/// The caller serializes operations with grant changes, stop and discard.
+#[no_mangle]
+pub unsafe extern "C" fn ls_sync_update(
+    path: *const std::ffi::c_char,
+    peer: *const u8,
+    offer: *const u8,
+    len: usize,
+    confirmed: u8,
+) -> i32 {
+    if path.is_null() || peer.is_null() || offer.is_null() || len > 32 << 20 || confirmed > 1 {
+        return -1;
+    }
+    let Ok(path) = std::ffi::CStr::from_ptr(path).to_str() else {
+        return -1;
+    };
+    let path = std::path::Path::new(path);
+    let Ok(peer) = std::str::from_utf8(std::slice::from_raw_parts(peer, 64)) else {
+        return -1;
+    };
+    let Ok(offer) = serde_json::from_slice::<Offer>(std::slice::from_raw_parts(offer, len)) else {
+        return -1;
+    };
+    if !id(&offer.sync)
+        || path.file_name() != Some(std::ffi::OsStr::new(&format!("{}.sync", offer.sync)))
+    {
+        return -1;
+    }
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return 0,
+        Err(_) => return -1,
+    };
+    let Ok(mut rule) = serde_json::from_slice::<SyncRule>(&bytes) else {
+        return -1;
+    };
+    if !rule.advance(peer, offer, confirmed == 1) {
+        return 0;
+    }
+    let Ok(updated) = serde_json::to_vec(&rule) else {
+        return -1;
+    };
+    if crate::storage::replace(path, &updated).is_ok() {
+        1
+    } else {
+        -1
+    }
+}
+
+#[test]
+fn sync_advances_only_on_matching_ack() {
+    let mut rule = SyncRule {
+        id: "a".repeat(64),
+        peer: "b".repeat(64),
+        pending: String::new(),
+        folder: "source".into(),
+        delivered: Default::default(),
+    };
+    let offer = |c: &str| Offer {
+        sync: "a".repeat(64),
+        id: c.repeat(64),
+        files: vec![Entry {
+            path: "docs".into(),
+            hash: String::new(),
+            directory: true,
+            size: 0,
+        }],
+    };
+    let peer = rule.peer.clone();
+    assert!(!rule.advance(&"e".repeat(64), offer("c"), false));
+    assert!(rule.advance(&peer, offer("c"), false));
+    assert!(!rule.advance(&peer, offer("d"), false));
+    assert!(!rule.advance(&peer, offer("d"), true));
+    assert!(rule.delivered.is_empty());
+    assert!(rule.advance(&peer, offer("c"), true));
+    assert!(rule.pending.is_empty());
+    assert!(rule.delivered.contains_key("docs"));
+    assert!(!rule.advance(&peer, offer("c"), true));
+}

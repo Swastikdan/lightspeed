@@ -10,6 +10,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 prefix=$(brew --prefix)
 mkdir "$tmp/peer"
+cp -R ../nearby/internal "$tmp/peer/"
 cp ../nearby/{go.mod,*.go} Tests/Nearby/interop_test.go "$tmp/peer/"
 (cd "$tmp/peer" && GOOS=darwin go test -c -o "$tmp/interop")
 bash core.sh "$tmp/libtransfer.a"

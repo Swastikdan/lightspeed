@@ -118,3 +118,13 @@ func portablePath(path string) bool {
 	runtime.KeepAlive(path)
 	return byte(v) != 0
 }
+
+var updateProc = transferDLL.NewProc("ls_sync_update")
+
+func nativeUpdate(path, peer, data []byte, confirmed bool) int32 {
+	n, _, _ := updateProc.Call(uintptr(unsafe.Pointer(&path[0])), uintptr(unsafe.Pointer(&peer[0])), uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), uintptr(flagByte(confirmed)))
+	runtime.KeepAlive(path)
+	runtime.KeepAlive(peer)
+	runtime.KeepAlive(data)
+	return int32(n)
+}

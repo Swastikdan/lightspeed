@@ -41,13 +41,17 @@ runs on the same host. Loopback cannot measure Wi-Fi, cable, phone storage or th
 ### Nearby compatibility
 
 The packaged Windows peer loads transfer.dll beside nearby.exe. macOS links the same
-Cargo library statically. Both use Rust for receipt encoding, comparison codes,
-discovery address filtering, peer return detection, frame limits, sync eligibility,
-retry timing and the stable sync folder key. The untagged Go peer
-remains the independent interoperability reference. Both desktop transports use
-Rust for mutual TLS 1.3 with existing identities and certificate pins. File access,
-approval prompts, queue journals and sync publication still belong to the existing
-clients. Keep the helper in the Windows ZIP until these responsibilities migrate.
+Cargo library statically. Rust handles mutual TLS 1.3, beacon encoding and decoding,
+frame headers and limits, receipt keys, offer validation, dispatch eligibility,
+retry timing, sync deltas and atomic updates to sync rules. A pending selection
+advances only after acknowledgement from its original peer. The desktop hosts
+serialize journal access with stop, discard and forget operations.
+
+Windows still launches nearby.exe for device discovery sockets, UI commands,
+queue processing, directory scans and safe publication with version history.
+The native build excludes the reference peer's Go TLS implementation.
+The untagged Go peer remains an independent interoperability check. macOS uses
+Swift for Network.framework, user approvals and filesystem operations.
 
 To exercise the shared library on Linux from the repository root, run
 

@@ -34,6 +34,7 @@ fetch() {
 fetch org/conscrypt/conscrypt-openjdk-uber/2.5.2/conscrypt-openjdk-uber-2.5.2 tls eaf537d98e033d0f0451cd1b8cc74e02d7b55ec882da63c88060d806ba89c348
 fetch com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1 json dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79
 mkdir "$tmp/go"
+cp -R ../nearby/internal "$tmp/go/"
 cp ../nearby/{go.mod,*.go} ../macos/Tests/Nearby/interop_test.go "$tmp/go/"
 if [ "${LIGHTSPEED_NATIVE_NEARBY:-0}" = 1 ]; then
   # Keep cgo's relative include and library paths identical to the workspace.

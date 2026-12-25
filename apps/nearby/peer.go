@@ -3,7 +3,6 @@
 package main
 
 import (
-	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/binary"
 	"errors"
@@ -105,15 +104,14 @@ func (n *Node) secure(c net.Conn, pin string) (wire, string, string, error) {
 		}
 		expected = []byte(pin)
 	}
-	key, ok := n.cert.PrivateKey.(*ecdsa.PrivateKey)
-	if !ok || len(n.cert.Certificate) != 1 {
+	if n.key == nil || len(n.cert) == 0 {
 		return wire{}, "", "", stopped("Invalid local identity")
 	}
-	der, err := x509.MarshalECPrivateKey(key)
+	der, err := x509.MarshalECPrivateKey(n.key)
 	if err != nil {
 		return wire{}, "", "", err
 	}
-	handle := beginPeer(n.cert.Certificate[0], der, expected)
+	handle := beginPeer(n.cert, der, expected)
 	clear(der)
 	if !handle.valid() {
 		return wire{}, "", "", stopped("Cannot load local identity")

@@ -2,8 +2,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"crypto/tls"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,34 +73,6 @@ func (w wire) response() (reply, error) {
 		e = stopped("Receiver could not save files. Check space and permissions.")
 	}
 	return r, e
-}
-func (n *Node) referenceSecure(c net.Conn, pin string) (wire, string, string, error) {
-	cfg := &tls.Config{Certificates: []tls.Certificate{n.cert}, MinVersion: tls.VersionTLS13}
-	c.SetDeadline(time.Now().Add(12 * time.Second))
-	var conn *tls.Conn
-	if pin == "" {
-		cfg.ClientAuth = tls.RequireAnyClientCert
-		conn = tls.Server(c, cfg)
-	} else {
-		// Nearby uses exact certificate pins instead of public DNS identities.
-		cfg.InsecureSkipVerify = true
-		cfg.VerifyConnection = func(s tls.ConnectionState) error {
-			if len(s.PeerCertificates) != 1 || digest(s.PeerCertificates[0].Raw) != pin {
-				return errors.New("Device identity changed")
-			}
-			return nil
-		}
-		conn = tls.Client(c, cfg)
-	}
-	if e := conn.Handshake(); e != nil {
-		return wire{}, "", "", e
-	}
-	state := conn.ConnectionState()
-	material, e := state.ExportKeyingMaterial("lightspeed-nearby-1", nil, 4)
-	if e != nil {
-		return wire{}, "", "", e
-	}
-	return wire{conn}, digest(state.PeerCertificates[0].Raw), approvalCode(binary.BigEndian.Uint32(material)), nil
 }
 func (n *Node) send(j Job, p Peer) error {
 	if p.ID != j.Target.ID || !localIP(net.ParseIP(p.IP)) {

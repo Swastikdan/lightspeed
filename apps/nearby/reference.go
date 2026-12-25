@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"unicode"
+
+	"lightspeed/nearby/internal/legacy"
 )
 
 func approvalCode(n uint32) string { return fmt.Sprintf("%06d", n%1000000) }
@@ -29,7 +32,8 @@ func syncFolder(sender, rule string) string {
 }
 
 func (n *Node) secure(c net.Conn, pin string) (wire, string, string, error) {
-	return n.referenceSecure(c, pin)
+	conn, id, code, err := legacy.Secure(c, pin, n.cert, n.key)
+	return wire{conn}, id, code, err
 }
 
 func queueDelay(sync, known, matches bool, elapsed uint64) uint32 {
@@ -115,4 +119,36 @@ func (o Offer) validate() (int64, error) {
 		}
 	}
 	return total, nil
+}
+
+func updateRule(path string, j Job, confirmed bool) (bool, error) {
+	var r rule
+	if err := load(path, &r); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if r.ID != j.Offer.Sync || r.PeerID != j.Target.ID {
+		return false, nil
+	}
+	if confirmed {
+		if r.Pending != j.Offer.ID {
+			return false, nil
+		}
+		if r.Delivered == nil {
+			r.Delivered = map[string]Entry{}
+		}
+		for _, f := range j.Offer.Files {
+			r.Delivered[f.Path] = f
+		}
+		r.Pending = ""
+	} else {
+		if r.Pending != "" {
+			return false, nil
+		}
+		r.Pending = j.Offer.ID
+	}
+	err := store(path, r)
+	return err == nil, err
 }

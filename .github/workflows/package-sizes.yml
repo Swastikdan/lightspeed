@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -61,9 +61,15 @@ jobs:
           for file in out/*; do
             echo "$(basename "$file") $(wc -c < "$file" | tr -d ' ') bytes" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-          for file in out/*.zip; do
-            if test -f "$file"; then unzip -l "$file"; fi
-          done
+          if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
+          "$py" - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          for path in Path("out").glob("*.zip"):
+              with ZipFile(path) as package:
+                  for member in package.infolist():
+                      print(member.filename, member.file_size, member.compress_size)
+          PYTHON
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: preview-${{ runner.os }}
