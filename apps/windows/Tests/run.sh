@@ -8,10 +8,13 @@ fixture=${LIGHTSPEED_FIXTURE_JAR:-$tmp}
 if [ -z "${LIGHTSPEED_FIXTURE_JAR:-}" ]; then
   javac -d "$tmp" apps/android/src/local/lightspeed/Server.java apps/android/tests/Fixture.java
 fi
-cargo build --locked --manifest-path apps/core/Cargo.toml
-export LD_LIBRARY_PATH="$PWD/apps/core/target/debug:${LD_LIBRARY_PATH:-}"
-export DYLD_LIBRARY_PATH="$PWD/apps/core/target/debug:${DYLD_LIBRARY_PATH:-}"
-export PATH="$PWD/apps/core/target/debug:$PATH"
+if [ -z "${LIGHTSPEED_CORE_DIR:-}" ]; then
+  cargo build --locked --manifest-path apps/core/Cargo.toml
+  LIGHTSPEED_CORE_DIR="$PWD/apps/core/target/debug"
+fi
+export LD_LIBRARY_PATH="$LIGHTSPEED_CORE_DIR:${LD_LIBRARY_PATH:-}"
+export DYLD_LIBRARY_PATH="$LIGHTSPEED_CORE_DIR:${DYLD_LIBRARY_PATH:-}"
+export PATH="$LIGHTSPEED_CORE_DIR:$PATH"
 dotnet build apps/windows/Tests/Wire.csproj
 keytool -genkeypair -alias test -keyalg EC -groupname secp256r1 -storepass fixture -keystore "$tmp/key.p12" -dname CN=fixture >/dev/null 2>&1
 java -cp "$fixture" local.lightspeed.Fixture "$tmp/key.p12" "$tmp/shared" > "$tmp/pin" &

@@ -48,6 +48,8 @@ jobs:
         run: |
           cargo test --locked --manifest-path apps/core/Cargo.toml
           bash apps/windows/Tests/run.sh
+          (cd apps/nearby && go test -tags nativecore -c -o ../core/target/debug/nearby-test.exe)
+          (cd apps/nearby && ../core/target/debug/nearby-test.exe -test.run "^(TestSharedVectors|TestLegacyReceiptEncoding|TestEdgeCasesAndValidation)$")
       - name: Vet and test Nearby
         working-directory: apps/nearby
         run: |

@@ -1,3 +1,5 @@
+stages: [test, interoperability]
+
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -51,3 +53,25 @@ transfer:
   script:
     - cargo test --locked --manifest-path apps/core/Cargo.toml
     - cargo build --release --locked --manifest-path apps/core/Cargo.toml
+  artifacts:
+    paths: [apps/core/target/release/libtransfer.so, apps/core/target/release/nearby-check]
+    expire_in: 1 day
+
+native-nearby:
+  stage: interoperability
+  image: golang:1.25-trixie
+  needs: [transfer]
+  script:
+    - export LD_LIBRARY_PATH="$CI_PROJECT_DIR/apps/core/target/release"
+    - cd apps/nearby
+    - go test -race -count=1 -tags nativecore ./...
+    - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags nativecore -o /tmp/nearby.exe .
+
+desktop-wire:
+  stage: interoperability
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [transfer]
+  script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends openjdk-21-jdk-headless
+    - LIGHTSPEED_CORE_DIR="$CI_PROJECT_DIR/apps/core/target/release" bash apps/windows/Tests/run.sh

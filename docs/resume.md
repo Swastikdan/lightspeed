@@ -37,3 +37,23 @@ This runs a 64 MiB plus 13 byte transfer on loopback, interrupts the upload, rel
 and times the resumed download including both checksum checks. It reports managed allocations
 in the .NET process, excluding the fixture, native allocations and setup. Compare repeated
 runs on the same host. Loopback cannot measure Wi-Fi, cable, phone storage or thermal limits.
+
+### Nearby compatibility
+
+The packaged Windows peer loads transfer.dll beside nearby.exe. macOS links the same
+Cargo library statically. Both use Rust for receipt encoding, comparison codes,
+discovery address filtering and the stable sync folder key. The untagged Go peer
+remains the independent interoperability reference. Native TLS, file access,
+approval prompts, queue journals and sync publication still belong to the existing
+clients. Keep the helper in the Windows ZIP until these responsibilities migrate.
+
+To exercise the shared library on Linux from the repository root, run
+
+```sh
+cargo build --locked --release --manifest-path apps/core/Cargo.toml
+(cd apps/nearby && LD_LIBRARY_PATH="$PWD/../core/target/release" go test -race -count=1 -tags nativecore ./...)
+```
+
+Use `apps/core/target/release/nearby-check SENDER_ID < offer.json` to validate
+a saved offer and print its receipt key offline. A receipt key identifies an offer.
+It never authorizes a transfer or authenticates a sender.

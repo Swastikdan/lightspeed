@@ -16,9 +16,6 @@ type beacon struct {
 	Query      bool
 }
 
-func localIP(ip net.IP) bool {
-	return ip.To4() != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLoopback())
-}
 func (n *Node) announce(ip net.IP, query bool) {
 	if ip.To4() == nil || n.udp == nil || n.hidden.Load() {
 		return

@@ -114,6 +114,29 @@ impl Offer {
 mod tests {
     use super::*;
     #[test]
+    fn local_discovery_and_sync() {
+        for address in [
+            "127.0.0.1",
+            "169.254.5.1",
+            "10.1.1.1",
+            "172.31.1.2",
+            "192.168.1.2",
+        ] {
+            assert_eq!(
+                ls_nearby_ipv4(u32::from(address.parse::<std::net::Ipv4Addr>().unwrap())),
+                1
+            );
+        }
+        for address in ["0.0.0.0", "172.32.0.1", "8.8.8.8", "224.0.0.1"] {
+            assert_eq!(
+                ls_nearby_ipv4(u32::from(address.parse::<std::net::Ipv4Addr>().unwrap())),
+                0
+            );
+        }
+        let value = unsafe { ls_sync_key([b'a'; 64].as_ptr(), [b'b'; 64].as_ptr()) };
+        assert_eq!(value, 0xfa0dafbf43f1f551);
+    }
+    #[test]
     fn parity() {
         let v: serde_json::Value =
             serde_json::from_str(include_str!("../../tests/vectors/core.json")).unwrap();
@@ -143,4 +166,49 @@ mod tests {
         offer.files[0].path = "CAFÉ/A&B/child".into();
         assert_eq!(offer.validate(), None);
     }
+}
+
+/// Validate a decoded desktop offer and return the historical receipt key.
+/// The sender must be the authenticated peer, never an advertised identity.
+///
+/// # Safety
+/// sender points to 64 bytes, json to len bytes and out to 64 disjoint writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ls_receipt(
+    sender: *const u8,
+    json: *const u8,
+    len: usize,
+    out: *mut u8,
+) -> u8 {
+    if sender.is_null() || json.is_null() || out.is_null() || len > 32 << 20 {
+        return 0;
+    }
+    let Ok(peer) = std::str::from_utf8(std::slice::from_raw_parts(sender, 64)) else {
+        return 0;
+    };
+    let Ok(offer) = serde_json::from_slice::<Offer>(std::slice::from_raw_parts(json, len)) else {
+        return 0;
+    };
+    let Some(key) = offer.receipt(peer) else {
+        return 0;
+    };
+    std::ptr::copy_nonoverlapping(key.as_ptr(), out, 64);
+    1
+}
+
+/// IPv4 address in network order, identical to Go's private, link-local and loopback ranges.
+#[no_mangle]
+pub extern "C" fn ls_nearby_ipv4(value: u32) -> u8 {
+    let ip = std::net::Ipv4Addr::from(value);
+    (ip.is_private() || ip.is_link_local() || ip.is_loopback()) as u8
+}
+
+/// # Safety
+/// Both arguments point to validated 64-byte lowercase hexadecimal IDs.
+#[no_mangle]
+pub unsafe extern "C" fn ls_sync_key(sender: *const u8, rule: *const u8) -> u64 {
+    let mut h = Sha256::new();
+    h.update(std::slice::from_raw_parts(sender, 64));
+    h.update(std::slice::from_raw_parts(rule, 64));
+    u64::from_be_bytes(h.finalize()[..8].try_into().unwrap())
 }

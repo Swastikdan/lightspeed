@@ -9,8 +9,9 @@ private struct NearbyBeacon: Codable {
 
 extension NearbyService {
   static func localIP(_ ip: String) -> Bool {
-    guard IPv4Address(ip) != nil else { return false }
-    return CableOffer.validIP(ip) || ip.hasPrefix("169.254.") || ip.hasPrefix("127.")
+    guard let address = IPv4Address(ip) else { return false }
+    let value = address.rawValue.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    return ls_nearby_ipv4(value) != 0
   }
   func listen(on endpoint: NWEndpoint? = nil) throws {
     let params = identity.parameters(pin: nil)

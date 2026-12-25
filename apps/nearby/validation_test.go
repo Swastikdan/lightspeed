@@ -73,6 +73,9 @@ func TestRePairRequiresReceiptApproval(t *testing.T) {
 }
 
 func TestSharedVectors(t *testing.T) {
+	if syncFolder(strings.Repeat("a", 64), strings.Repeat("b", 64)) != "Lightspeed-Sync-fa0dafbf43f1f551" {
+		t.Fatal("sync destination changed")
+	}
 	var v struct {
 		Sender, Receipt string
 		Offer           Offer
@@ -97,6 +100,24 @@ func TestSharedVectors(t *testing.T) {
 	for n, code := range v.Codes {
 		if approvalCode(n) != code {
 			t.Errorf("code %d", n)
+		}
+	}
+}
+
+// Existing grants and partial files are addressed by the Go JSON digest.
+func TestLegacyReceiptEncoding(t *testing.T) {
+	sender := digest([]byte("sender"))
+	for _, sync := range []string{"", digest([]byte("rule"))} {
+		o := Offer{Sync: sync, ID: digest(nil), Files: []Entry{
+			{Path: "旅行", Directory: true},
+			{Path: "旅行/a<&>\u2028\u2029\".jpg", Hash: digest(nil), Size: 1 << 40},
+		}}
+		encoded, err := json.Marshal(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if receiptID(sender, o) != digest(append([]byte(sender), encoded...)) {
+			t.Fatal("receipt key changed")
 		}
 	}
 }

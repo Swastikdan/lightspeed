@@ -147,9 +147,14 @@ extension NearbyService {
     let existing = try? load(String.self, receipt)
     // Forget removes pending approvals along with the device’s other grants.
     let approval = key + ".grant"
-    let folder =
-      offer.Sync.map { "Lightspeed-Sync-" + nearbyHash(Data((id + $0).utf8)).prefix(16) }
-      ?? "Lightspeed-" + key.prefix(16)
+    let folder: String
+    if let rule = offer.Sync {
+      // Both identifiers have been validated before crossing the fixed-size ABI.
+      let prefix = ls_sync_key(Array(id.utf8), Array(rule.utf8))
+      folder = String(format: "Lightspeed-Sync-%016llx", prefix)
+    } else {
+      folder = "Lightspeed-" + key.prefix(16)
+    }
     if existing == "complete" { try channel.send(NearbyReply(State: "complete")); return }
     // Only the identity authenticated by this TLS channel may use a local grant.
     // Do not turn an automatic decision into a lasting manual receipt on retry.

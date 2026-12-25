@@ -177,10 +177,6 @@ func (n *Node) finishSync(j Job, discard bool) error {
 	return store(path, r)
 }
 
-func syncFolder(sender, rule string) string {
-	return "Lightspeed-Sync-" + digest([]byte(sender + rule))[:16]
-}
-
 // Move verified changes into a stable per-pair folder. Preserve every
 // replaced version, including edits made locally on the receiving device.
 func (n *Node) publishSync(o Offer, key, folder string) error {

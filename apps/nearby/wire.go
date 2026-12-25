@@ -287,6 +287,9 @@ func (n *Node) receive(c net.Conn) {
 		return
 	}
 	key := receiptID(id, o)
+	if !validID(key) {
+		return
+	}
 	receipt := filepath.Join(n.dir, key+".receipt")
 	var state string
 	load(receipt, &state)
@@ -353,10 +356,4 @@ func (n *Node) receive(c net.Conn) {
 	}
 	w.write(reply{State: "complete"})
 	n.emit(Event{Type: "complete", Total: total, Text: "Received from " + p.Name + " in Downloads/" + folder})
-}
-func approvalCode(n uint32) string { return fmt.Sprintf("%06d", n%1000000) }
-
-func receiptID(id string, o Offer) string {
-	b, _ := json.Marshal(o)
-	return digest(append([]byte(id), b...))
 }

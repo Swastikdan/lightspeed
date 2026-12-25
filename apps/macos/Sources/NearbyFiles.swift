@@ -49,23 +49,15 @@ struct NearbyOffer: Codable {
   func receipt(_ sender: String) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
-    func quote(_ path: String) throws -> String {
-      String(decoding: try encoder.encode(path), as: UTF8.self)
-        .replacingOccurrences(of: "&", with: "\\u0026")
-        .replacingOccurrences(of: "<", with: "\\u003c")
-        .replacingOccurrences(of: ">", with: "\\u003e")
-        .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
-        .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    let json = try encoder.encode(self)
+    let peer = Array(sender.utf8)
+    guard peer.count == 64 else { throw NearbyFailure("Invalid sender") }
+    var output = [UInt8](repeating: 0, count: 64)
+    let ok = json.withUnsafeBytes { bytes in
+      ls_receipt(peer, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &output)
     }
-    var text = sender + "{"
-    if let Sync { text += "\"Sync\":\"\(Sync)\"," }
-    text += "\"ID\":\"\(ID)\",\"Files\":["
-    for (i, file) in Files.enumerated() {
-      if i > 0 { text += "," }
-      text +=
-        "{\"Path\":\(try quote(file.Path)),\"Hash\":\"\(file.Hash)\",\"Size\":\(file.Size),\"Directory\":\(file.Directory)}"
-    }
-    return nearbyHash(Data((text + "]}").utf8))
+    guard ok != 0 else { throw NearbyFailure("Invalid receipt metadata") }
+    return String(decoding: output, as: UTF8.self)
   }
 }
 
