@@ -16,11 +16,16 @@ func digest(_ data: Data) -> String {
 final class Wire {
   let ip: String, pin: String, token: String
   private let lock = NSLock()
-  private var socket: NWConnection?
-  private var activeGate: DispatchSemaphore?
+  final class Connection {
+    let handle: UnsafeMutableRawPointer
+    init(_ handle: UnsafeMutableRawPointer) { self.handle = handle }
+    deinit { ls_tls_free(handle) }
+  }
+  private var socket: Connection?
+  private var generation: UInt64 = 0
   private var stoppedByHost = false
+  private let requests = NSLock()
   var isStoppedByHost: Bool { lock.withLock { stoppedByHost } }
-  private let queue = DispatchQueue(label: "lightspeed.tls")
   init(_ ip: String, _ pin: String, _ token: String) {
     self.ip = ip
     self.pin = pin
@@ -28,112 +33,46 @@ final class Wire {
   }
   deinit { close() }
   func close() {
-    let (conn, gate) = lock.withLock { () -> (NWConnection?, DispatchSemaphore?) in
-      let c = socket
-      socket = nil
-      let g = activeGate
-      activeGate = nil
-      return (c, g)
+    let old = lock.withLock { () -> Connection? in
+      generation &+= 1
+      defer { socket = nil }
+      return socket
     }
-    conn?.cancel()
-    gate?.signal()
+    if let old {
+      withExtendedLifetime(old) { ls_tls_cancel(old.handle) }
+    }
   }
-  func start() throws -> NWConnection {
-    if let existing = lock.withLock({ socket }) { return existing }
-    let tls = NWProtocolTLS.Options()
-    sec_protocol_options_set_verify_block(
-      tls.securityProtocolOptions,
-      { [pin] _, trust, finish in
-        let sec = sec_trust_copy_ref(trust).takeRetainedValue()
-        guard let certificate = (SecTrustCopyCertificateChain(sec) as? [SecCertificate])?.first
-        else {
-          finish(false)
-          return
-        }
-        finish(
-          pin.count == 64 && digest(SecCertificateCopyData(certificate) as Data) == pin)
-      }, queue)
-    let tcp = NWProtocolTCP.Options()
-    tcp.noDelay = true
-    tcp.enableKeepalive = true
-    let conn = NWConnection(
-      host: NWEndpoint.Host(ip), port: 48371,
-      using: NWParameters(tls: tls, tcp: tcp))
-    let gate = DispatchSemaphore(value: 0)
-    let gateLock = NSLock()
-    var settled = false
-    conn.stateUpdateHandler = { [weak self, weak conn] state in
-      guard let self, let conn else { return }
-      switch state {
-      case .ready:
-        let shouldSignal = gateLock.withLock {
-          if !settled {
-            settled = true
-            return true
-          }
-          return false
-        }
-        if shouldSignal { gate.signal() }
-      case .failed, .waiting, .cancelled:
-        let shouldSignal = gateLock.withLock {
-          if !settled {
-            settled = true
-            return true
-          }
-          return false
-        }
-        if shouldSignal {
-          gate.signal()
-        } else if self.lock.withLock({ self.socket === conn }) {
-          // Tear down mid-stream drops immediately instead of waiting for read timeouts.
-          self.close()
-        }
-      default: break
-      }
+  func start() throws -> Connection {
+    let (current, epoch) = lock.withLock { (socket, generation) }
+    if let current { return current }
+    guard pin.utf8.count == 64, !pin.utf8.contains(0), !ip.utf8.contains(0),
+      let handle = ls_tls_open(ip, pin, 5000)
+    else {
+      throw WireError("Cannot verify the phone. Check its identity, network and sharing settings.")
     }
-    conn.start(queue: queue)
-    guard gate.wait(timeout: .now() + 5) == .success, case .ready = conn.state else {
-      conn.stateUpdateHandler = nil
-      conn.cancel()
-      throw WireError(
-        "Cannot connect. Check that both devices are on the same network and sharing is on.")
+    let connected = Connection(handle)
+    return try lock.withLock {
+      guard generation == epoch else { throw WireError("Connection cancelled.") }
+      if let socket { return socket }
+      socket = connected
+      return connected
     }
-    lock.withLock { socket = conn }
-    return conn
-  }
-  private func read(_ count: Int, _ connection: NWConnection, _ timeout: Double) throws -> Data {
-    if count == 0 { return Data() }
-    if lock.withLock({ socket !== connection }) {
-      throw WireError("Wi-Fi connection interrupted.")
-    }
-    let gate = DispatchSemaphore(value: 0)
-    let received = Received()
-    lock.withLock { activeGate = gate }
-    defer { lock.withLock { if activeGate === gate { activeGate = nil } } }
-    connection.receive(minimumIncompleteLength: count, maximumLength: count) {
-      data, _, _, error in
-      received.data = error == nil ? data : nil
-      gate.signal()
-    }
-    guard gate.wait(timeout: .now() + timeout) == .success,
-      lock.withLock({ socket === connection }),
-      let bytes = received.data,
-      bytes.count == count
-    else { throw WireError("Wi-Fi connection interrupted.") }
-    return bytes
   }
   private final class Received: @unchecked Sendable { var data: Data? }
   @discardableResult func call(
     _ op: String, _ path: String = "", to: String = "", offset: UInt64 = 0, count: Int = 0,
     data: Data? = nil, timeout: Double = 18
   ) throws -> Data {
+    requests.lock()
+    defer { requests.unlock() }
     let conn = try start()
+    defer { withExtendedLifetime(conn) {} }
     do {
       let length = data?.count ?? count
       guard length >= 0, ![op, token, path, to].contains(where: { $0.utf8.contains(0) }) else {
         throw WireError("Invalid request.")
       }
-      // Only metadata crosses the bridge. Network.framework sends the original payload.
+      // Rust borrows the original payload for the duration of the request.
       let names = path.utf8.count + to.utf8.count
       let capacity = min(96 * 1024 + 4, 64 + op.utf8.count + token.utf8.count + 4 * (names / 3 + 2))
       var frame = Data(count: capacity)
@@ -143,19 +82,23 @@ final class Wire {
           capacity)
       }
       guard used > 0 else { throw WireError("Invalid request header.") }
-      frame.count = used
-      if let data {
-        conn.batch {
-          conn.send(content: frame, completion: .idempotent)
-          conn.send(content: data, completion: .idempotent)
+      let ms = UInt32(max(1, min(Double(UInt32.max), timeout * 1000)))
+      let payload = data ?? Data()
+      let n = frame.withUnsafeBytes { header in
+        payload.withUnsafeBytes { bytes in
+          ls_tls_request(
+            conn.handle, header.bindMemory(to: UInt8.self).baseAddress, used,
+            bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, ms)
         }
-      } else {
-        conn.send(content: frame, completion: .idempotent)
       }
-      let n = Int(
-        try read(4, conn, timeout).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian })
-      guard ls_response_valid(Int32(n)) != 0 else { throw WireError("Unexpected Wi-Fi response.") }
-      let body = try read(abs(n), conn, timeout)
+      guard n != Int32.min else { throw WireError("Wi-Fi connection interrupted.") }
+      var body = Data(count: abs(Int(n)))
+      if n != 0 {
+        let ok = body.withUnsafeMutableBytes { bytes in
+          ls_tls_body(conn.handle, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+        }
+        guard ok != 0 else { throw WireError("Wi-Fi response interrupted.") }
+      }
       if n < 0 {
         let message = String(decoding: body, as: UTF8.self)
         if message == "STOPPED_SHARING" {

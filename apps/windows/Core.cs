@@ -94,3 +94,73 @@ sealed class TransferDigest : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusO
     }
     protected override bool ReleaseHandle() { Free(handle); return true; }
 }
+
+sealed class PairedChannel : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusOneIsInvalid
+{
+    [DllImport("transfer", EntryPoint = "ls_tls_open")]
+    static extern IntPtr Open([MarshalAs(UnmanagedType.LPUTF8Str)] string ip,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string pin, uint timeout);
+    [DllImport("transfer", EntryPoint = "ls_tls_request")]
+    static extern int Request(PairedChannel channel, byte[] frame, nuint size,
+        byte[]? payload, nuint length, uint timeout);
+    [DllImport("transfer", EntryPoint = "ls_tls_body")]
+    static extern byte Read(PairedChannel channel, [Out] byte[] data, nuint count);
+    [DllImport("transfer", EntryPoint = "ls_tls_cancel")]
+    static extern void Cancel(PairedChannel channel);
+    [DllImport("transfer", EntryPoint = "ls_tls_free")]
+    static extern void Free(IntPtr channel);
+
+    public PairedChannel(string address, string pin) : base(true)
+    {
+        if (pin.Length != 64 || !pin.All(char.IsAsciiHexDigit))
+            throw new InvalidDataException("Invalid phone identity.");
+        SetHandle(Open(address, pin, 12000));
+        if (IsInvalid) throw new IOException("Cannot connect to the paired phone. Check its identity and network.");
+    }
+
+    public void Interrupt()
+    {
+        try { if (!IsClosed && !IsInvalid) Cancel(this); }
+        catch (ObjectDisposedException) { }
+    }
+
+    protected override bool ReleaseHandle() { Free(handle); return true; }
+
+    public byte[] Exchange(byte[] frame, int size, ReadOnlyMemory<byte>? payload,
+        Memory<byte>? destination, uint timeout, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var registration = ct.Register(Interrupt);
+        byte[]? bytes = null;
+        if (payload is { } input)
+            bytes = MemoryMarshal.TryGetArray(input, out var segment) && segment.Offset == 0
+                ? segment.Array : input.ToArray();
+        int result = Request(this, frame, (nuint)size, bytes, (nuint)(payload?.Length ?? 0), timeout);
+        ct.ThrowIfCancellationRequested();
+        if (result == int.MinValue) throw new IOException("Phone request interrupted.");
+        int count = Math.Abs(result);
+        if (result >= 0 && destination is { } target && target.Length != count)
+        {
+            Interrupt();
+            throw new InvalidDataException("Unexpected response length.");
+        }
+        byte[] body;
+        if (result >= 0 && destination is { } output &&
+            MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)output, out var buffer) && buffer.Offset == 0)
+            body = buffer.Array!;
+        else body = new byte[count];
+        if (count != 0 && Read(this, body, (nuint)count) == 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new IOException("Phone response interrupted.");
+        }
+        if (result < 0)
+        {
+            string reason = System.Text.Encoding.UTF8.GetString(body);
+            throw new InvalidOperationException(reason == "STOPPED_SHARING" ? "Android stopped sharing." : reason);
+        }
+        if (destination is not { } dest) return body;
+        if (!body.AsMemory(0, count).Equals(dest)) body.AsMemory(0, count).CopyTo(dest);
+        return [];
+    }
+}

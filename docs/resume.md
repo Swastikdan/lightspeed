@@ -57,3 +57,18 @@ cargo build --locked --release --manifest-path apps/core/Cargo.toml
 Use `apps/core/target/release/nearby-check SENDER_ID < offer.json` to validate
 a saved offer and print its receipt key offline. A receipt key identifies an offer.
 It never authorizes a transfer or authenticates a sender.
+
+### Paired phone connections
+
+The shared rustls client connects to port 48371 and checks the enrolled SHA-256
+certificate fingerprint and TLS handshake signature before sending a token.
+The first contact on Windows and the Mac certificate probe remain native. A failed
+pin check never retries with a new identity. The caller owns cancellation and
+serializes each request through its complete response.
+
+Both desktops use a common range scheduler and stream SHA-256 updates to Rust.
+The faster lane claims more ranges. A failed USB download returns its unfinished
+range to Wi-Fi, even if the Wi-Fi worker has already finished. Windows MTP writes
+stay exclusive because a provider can buffer writes until the handle closes.
+Recovery files keep the existing JSON layouts. Rust syncs the replacement file
+before renaming it in the same directory.

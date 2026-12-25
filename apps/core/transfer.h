@@ -28,3 +28,11 @@ void ls_hash_update(void *context, const uint8_t *data, size_t count);
 void ls_hash_finish(void *context, uint8_t *out32);
 void ls_hash_free(void *context);
 uint8_t ls_save_job(const char *path, const uint8_t *data, size_t count);
+
+// A paired phone accepts one request at a time. INT32_MIN indicates link loss.
+void *ls_tls_open(const char *host, const char *pin, uint32_t timeout_ms);
+int32_t ls_tls_request(const void *phone, const uint8_t *frame, size_t n,
+                       const uint8_t *data, size_t length, uint32_t timeout_ms);
+uint8_t ls_tls_body(const void *phone, uint8_t *out, size_t n);
+void ls_tls_cancel(const void *phone);
+void ls_tls_free(void *phone);

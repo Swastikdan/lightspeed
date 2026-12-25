@@ -22,7 +22,15 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
     public string Pin { get; private set; } = "";
     public string Marker { get; private set; } = "";
     public bool Trusted { get; private set; }
-    public void Dispose() => tcp.Dispose();
+    PairedChannel? paired;
+    int disposed;
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref disposed, 1);
+        paired?.Interrupt();
+        paired?.Dispose();
+        tcp.Dispose();
+    }
     // One request at a time per TLS connection, including its response.
     readonly SemaphoreSlim requests = new(1, 1);
     readonly byte[] frame = new byte[96 * 1024 + 4];
@@ -31,16 +39,17 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        await tcp.ConnectAsync(IPAddress.Parse(address), 48371, timeout.Token);
-        tls = new SslStream(tcp.GetStream(), false, (_, cert, _, _) =>
-        {
-            if (cert == null) return false;
-            Pin = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
-            return pin == null || pin == Pin;
-        });
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = address }, timeout.Token);
         if (pin == null)
         {
+            // First-use pairing still requires the native confirmation flow.
+            await tcp.ConnectAsync(IPAddress.Parse(address), 48371, timeout.Token);
+            tls = new SslStream(tcp.GetStream(), false, (_, cert, _, _) =>
+            {
+                if (cert == null) return false;
+                Pin = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
+                return true;
+            });
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = address }, timeout.Token);
             token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var bytes = Encoding.UTF8.GetBytes(Pin + token);
             var code = Core.PhoneCode(bytes, (nuint)bytes.Length);
@@ -48,6 +57,14 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
         }
         else
         {
+            paired = await Task.Run(() => new PairedChannel(IPAddress.Parse(address).ToString(), pin), timeout.Token);
+            if (Volatile.Read(ref disposed) != 0 || timeout.IsCancellationRequested)
+            {
+                paired.Dispose();
+                timeout.Token.ThrowIfCancellationRequested();
+                throw new ObjectDisposedException(nameof(Phone));
+            }
+            Pin = pin;
             token = retrieve(Pin);
         }
         var fields = Encoding.UTF8.GetString(await Call(pin == null ? "pair" : "resume", ct,
@@ -74,7 +91,10 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
             var size = (int)Core.Frame(op, token, path, to, offset, data?.Length ?? count,
                 frame, (nuint)frame.Length);
             if (size == 0) throw new InvalidDataException("Invalid request header.");
-            deadline.CancelAfter(TimeSpan.FromSeconds(op is "hash" or "blocks1" ? 1800 : 45));
+            uint milliseconds = op is "hash" or "blocks1" ? 1800000u : 45000u;
+            deadline.CancelAfter(TimeSpan.FromMilliseconds(milliseconds));
+            if (paired is { } channel)
+                return await Task.Run(() => channel.Exchange(frame, size, data, destination, milliseconds, cancel), cancel);
             await tls.WriteAsync(frame.AsMemory(0, size), cancel);
             if (data is { } payload) await tls.WriteAsync(payload, cancel);
             await tls.ReadExactlyAsync(frame.AsMemory(0, 4), cancel);

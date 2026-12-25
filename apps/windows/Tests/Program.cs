@@ -12,6 +12,16 @@ var material = System.Text.Encoding.UTF8.GetBytes(pin + new string('a', 64));
 if (Core.PhoneCode(material, (nuint)material.Length).ToString("D4") != args[2])
     throw new Exception("Android pairing code mismatch");
 Phone Open() => new(_ => new string('b', 64), (_, _) => throw new Exception("Unexpected pairing"));
+using (var mismatch = new Phone(_ => throw new Exception("Credentials requested before authentication"),
+    (_, _) => throw new Exception("Unexpected enrollment")))
+{
+    try
+    {
+        await mismatch.Connect("127.0.0.1", new string('0', 64), Console.WriteLine, ct);
+        throw new Exception("Accepted the wrong certificate");
+    }
+    catch (IOException) { }
+}
 var path = Path.Combine(root, "local.bin");
 var measure = Environment.GetEnvironmentVariable("LIGHTSPEED_BENCH") == "1";
 var bytes = RandomNumberGenerator.GetBytes(((measure ? 64 : 5) << 20) + 13);
@@ -80,6 +90,17 @@ foreach (bool unplug in new[] { false, true })
         throw new Exception("Hybrid reassembly failed");
 }
 Console.WriteLine("PASS simultaneous USB and Wi-Fi, late cable loss and range retry");
+
+await File.WriteAllBytesAsync(Path.Combine(root, "stopByUser"), []);
+bool stopped = false;
+for (int attempt = 0; attempt < 40 && !stopped; attempt++)
+{
+    await Task.Delay(50);
+    try { await second.Call("hello", ct); }
+    catch (InvalidOperationException e) when (e.Message == "Android stopped sharing.") { stopped = true; }
+}
+if (!stopped) throw new Exception("Missing stop-sharing notice");
+Console.WriteLine("PASS Android stop-sharing notice");
 
 sealed class TestCable(byte[] data, bool unplug) : MemoryStream(data, writable: false), ICable
 {
