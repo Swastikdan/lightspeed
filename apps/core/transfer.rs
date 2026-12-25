@@ -45,3 +45,39 @@ pub extern "C" fn ls_segment(index: u32, count: u32, fraction: f64, usb_share: f
         if index < (filled as f64 * share).round() as u32 { 2 } else { 3 }
     } else if index == filled && fraction > 0. { 1 } else { 0 }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_skips_only_complete_matching_blocks() {
+        let size = (2 << 20) + 17;
+        let source = [7; 96];
+        let mut saved = source;
+        saved[32] = 8;
+        for (partial, expected) in [(size - 1, [1, 0, 0]), (size, [1, 0, 1])] {
+            let mut reuse = [9; 3];
+            let result = unsafe {
+                ls_plan(
+                    size, partial, source.as_ptr(), source.len(),
+                    saved.as_ptr(), saved.len(), reuse.as_mut_ptr(), reuse.len(),
+                )
+            };
+            assert_eq!(result, 0);
+            assert_eq!(reuse, expected);
+        }
+    }
+
+    #[test]
+    fn invalid_manifest_does_not_overwrite_callers_buffer() {
+        let source = [0; 32];
+        let saved = [0; 31];
+        let mut reuse = 42;
+        let result = unsafe {
+            ls_plan(1, 1, source.as_ptr(), source.len(), saved.as_ptr(), saved.len(), &mut reuse, 1)
+        };
+        assert_eq!(result, -1);
+        assert_eq!(reuse, 42);
+    }
+}

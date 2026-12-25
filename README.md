@@ -227,9 +227,13 @@ The existing `./createkit/build.sh` entry point accepts `android`, `mac`, `site`
 
 Biome checks Astro markup, scripts, CSS and JSON. Android uses Google Java Format and Android Lint. The formatter downloads from Maven Central on first use and its SHA-256 is verified. Swift uses the Xcode formatter and strict lint checks. CI rejects formatting changes and lint errors before signing or deployment. Android Lint warnings remain visible.
 
-Turbo caches web output and unsigned native compilation. Packaging, signing, tests and source checks run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip the GitHub Actions compilation cache. With the `TURBO_TEAM` repository variable and `TURBO_TOKEN` secret configured, builds on main read and write the Vercel Remote Cache. PRs request read-only access. Jobs without credentials use the local cache.
+Run `pnpm run validate:web` with Node 22.18+ to snapshot release metadata, build the site, check the generated download links and run web tests and style checks. Turbo includes the snapshot in the validation build key. An API outage produces an empty snapshot and links to the releases page. Ordinary `build:web` builds fetch live metadata and bypass caching.
+
+Turbo also caches unsigned native compilation. Packaging and signing run each time. After changing local SDKs, run `pnpm run build --force` to refresh compiled outputs. Releases skip the GitHub Actions compilation cache. With the `TURBO_TEAM` repository variable and `TURBO_TOKEN` secret configured, builds on main read and write the Vercel Remote Cache. PRs request read-only access. Jobs without credentials use the local cache.
 
 ## CI/CD & Releases
+
+[GitLab CI](.gitlab-ci.yml) runs web validation, Go race and Android interoperability tests, and shared Rust transfer tests in parallel. Download the site from the web job for seven days. Keep protected and unprotected caches separate. An unchanged merge can restore the validation build when the runner has the same cache, platform, toolchain and release data. Cache misses rebuild automatically. Never publish a merge request APK with its temporary key. Native signing and publication remain in the existing release workflow.
 
 [PR validation](.github/workflows/ci.yml) selects Android, macOS and web from the diff against the PR base. The jobs run in parallel. Android server and fixture changes also run the Mac TLS tests. Successful workspace checks are cached by input tree within the PR, even when another job fails. A failed check runs again on the next push. PR APKs use a temporary signing key.
 
@@ -262,7 +266,7 @@ The Android Java sources live in `apps/android/src/local/lightspeed`. The Androi
 
 **Live site:** **https://lightspeedapp.vercel.app/**
 
-The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is hosted on **Vercel**, which automatically builds and deploys on each push to `main`, while GitHub Actions only validates formatting and linting.
+The static landing page lives in [`apps/web/`](apps/web/) and builds into `apps/web/dist/` via Astro and Tailwind using `pnpm run build:web`. It is hosted on **Vercel**, which automatically builds and deploys on each push to `main`, while GitHub Actions validates the generated site and runs web checks.
 
 ## Contributing
 

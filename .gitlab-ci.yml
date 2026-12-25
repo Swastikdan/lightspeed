@@ -1,0 +1,46 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
+default:
+  interruptible: true
+
+web:
+  image: node:22-bookworm
+  cache:
+    key:
+      prefix: web-v1
+      files: [pnpm-lock.yaml]
+    paths: [.pnpm-store/, .turbo/cache/]
+  script:
+    - npm install -g pnpm@10.30.3
+    - pnpm install --ignore-scripts --frozen-lockfile --store-dir .pnpm-store
+    - export BUILD_PLATFORM="$(uname -sm)-$(node -v)"
+    - node --test createkit/*.test.mjs
+    - pnpm run validate:web
+  artifacts:
+    paths: [apps/web/dist/]
+    expire_in: 7 days
+
+nearby:
+  image: golang:1.25-trixie
+  variables:
+    GOCACHE: "$CI_PROJECT_DIR/.go-cache"
+  cache:
+    key: nearby-go125
+    paths: [.go-cache/, apps/android/node_modules/.cache/test-jars/]
+  script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends openjdk-21-jdk-headless
+    - (cd apps/nearby && go vet ./... && go test -race ./...)
+    - bash apps/android/tests/run.sh
+    - bash apps/android/tests/nearby.sh
+
+transfer:
+  image: rust:1.85-bookworm
+  script:
+    - rustc --edition=2021 --test apps/core/transfer.rs -o /tmp/transfer-tests
+    - /tmp/transfer-tests

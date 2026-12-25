@@ -276,8 +276,7 @@ jobs:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: |
-          pnpm run check --filter=@lightspeed/web
-          pnpm run build:web
+          pnpm run validate:web
 
   handoff:
     name: macOS App & Tests (disabled — local only)

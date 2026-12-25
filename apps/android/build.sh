@@ -22,10 +22,6 @@ if [ "${1:-}" != package ]; then
   aapt2 compile --dir res -o "$compiled/res.zip"
   aapt2 link "$compiled/res.zip" -I "$jar" --manifest "$manifest" --custom-package local.lightspeed --java "$tmp/gen" -o "$tmp/resources.apk"
   javac -source 11 -target 11 -classpath "$jar" -d "$compiled/classes" "${sources[@]}" "$tmp"/gen/local/lightspeed/*.java
-  if [ "${1:-}" != fdroid ]; then
-    javac -cp "$compiled/classes" -d "$tmp/tests" tests/ReleaseNotesTest.java
-    java -cp "$compiled/classes:$tmp/tests" local.lightspeed.ReleaseNotesTest
-  fi
   d8 --release --min-api 31 --lib "$jar" --output "$compiled" "$compiled"/classes/local/lightspeed/*.class
   if [ "${1:-}" = compile ]; then exit 0; fi
 fi

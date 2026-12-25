@@ -14,6 +14,12 @@ public final class ReleaseNotesBehaviorTest {
             .isEmpty(),
         "headings and PR links only must return empty string");
 
+    check(
+        ReleaseNotes.summary(
+                "**Update both apps.**\n- Copy files. More detail.\n- Use **Auto-reconnect**.")
+            .equals("• Update both apps.\n• Copy files.\n• Use Auto-reconnect."),
+        "opening paragraph and list items should share the same summary");
+
     String crlf =
         "### Changes\r\n"
             + "- Fixed **crash** on startup. Extra details ignored.\r\n"

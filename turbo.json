@@ -93,7 +93,8 @@
       ],
       "outputs": [
         "dist/**"
-      ]
+      ],
+      "cache": false
     },
     "test": {
       "cache": false,
@@ -180,6 +181,36 @@
         "JAVA_HOME",
         "DEVELOPER_DIR"
       ]
+    },
+    "@lightspeed/web#validate": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/screenshots/**",
+        ".release-snapshot"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": [
+        "CI_RELEASE_SNAPSHOT"
+      ]
+    },
+    "@lightspeed/web#test": {
+      "inputs": [
+        "src/releases.ts",
+        "*.test.mjs"
+      ],
+      "outputs": []
+    },
+    "@lightspeed/android#test": {
+      "inputs": [
+        "src/**",
+        "tests/**"
+      ],
+      "passThroughEnv": [
+        "JAVA_HOME"
+      ],
+      "outputs": []
     }
   }
 }
