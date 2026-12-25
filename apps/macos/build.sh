@@ -36,6 +36,11 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>Lightspeed</string>
 <key>LSMinimumSystemVersion</key><string>$target</string>
 <key>NSBonjourServices</key><array><string>_lightspeed._tcp</string></array>
+<!-- Only the in-process media server uses plain HTTP. Phone traffic stays on pinned TLS. -->
+<key>NSAppTransportSecurity</key><dict>
+<key>NSExceptionDomains</key><dict>
+<key>127.0.0.1</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+</dict></dict>
 <key>NSLocalNetworkUsageDescription</key><string>Discover nearby devices and transfer files over your local network.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key>

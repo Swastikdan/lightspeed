@@ -439,6 +439,8 @@ final class FilePreview: NSPanel {
     if media {
       let view = AVPlayerView(frame: bounds)
       let item = AVPlayerItem(url: url)
+      // The loopback URL looks fast to AVPlayer, but its bytes still come from the phone.
+      if !url.isFileURL { item.preferredForwardBufferDuration = 3 }
       view.player = AVPlayer(playerItem: item)
       contentView = view
       observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in

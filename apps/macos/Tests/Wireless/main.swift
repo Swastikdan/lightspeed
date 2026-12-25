@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 func run() throws {
@@ -435,6 +436,12 @@ func run() throws {
     return (box.code, box.data)
   }
 
+  let (probeCode, probe) = try fetch(streamURL, range: "bytes=0-1")
+  precondition(probeCode == 206 && probe == sampleData.prefix(2))
+  let (tailCode, tail) = try fetch(streamURL, range: "bytes=-4096")
+  precondition(tailCode == 206 && tail == sampleData.suffix(4096))
+  let (seekCode, seek) = try fetch(streamURL, range: "bytes=262140-")
+  precondition(seekCode == 206 && seek == sampleData.suffix(4))
   let (partialCode, partialData) = try fetch(streamURL, range: "bytes=1024-5119")
   precondition(partialCode == 206 && partialData == sampleData.subdata(in: 1024..<5120))
   let (fullCode, fullData) = try fetch(streamURL)
@@ -448,6 +455,11 @@ func run() throws {
   precondition(oobCode == 416)
   print(
     "PASS localhost HTTP-Range streaming (206 partial, 200 full, 403 bad token, 416 out-of-range)")
+
+  streamer.unregister(streamURL)
+  let (gone, _) = try fetch(streamURL)
+  precondition(gone == 404)
+  try checkMoviePreview()
 
   try checkQueue(Wire("127.0.0.1", pin, token), root: root)
 
@@ -532,4 +544,59 @@ func checkQueue(_ wire: Wire, root: URL) throws {
   print(
     "PASS queue while running and paused, cancel queued item, browse concurrently and preserve destinations"
   )
+}
+
+// Two seconds of silent, all-keyframe H.264 (blue then red). Insert a large free
+// atom before the trailing movie index so a player must seek to avoid a full copy.
+func checkMoviePreview() throws {
+  let sample = try Data(contentsOf: URL(fileURLWithPath: "Tests/Wireless/seek.mp4"))
+  let index = sample.range(of: Data("moov".utf8))!.lowerBound - 4
+  let gap = 32 << 20
+  var movie = Data(sample.prefix(index))
+  withUnsafeBytes(of: UInt32(gap).bigEndian) { movie.append(contentsOf: $0) }
+  movie.append(Data("free".utf8))
+  movie.append(Data(count: gap - 8))
+  movie.append(sample.suffix(from: index))
+
+  final class Reader: StreamReader {
+    let movie: Data
+    let lock = NSLock()
+    var opens = 0
+    var bytes = 0
+    var closes = 0
+    init(_ movie: Data) { self.movie = movie }
+    func read(path: String, offset: UInt64, count: Int) throws -> Data {
+      // Simulate a phone link instead of letting loopback buffer the entire movie instantly.
+      Thread.sleep(forTimeInterval: 0.005)
+      return try lock.withLock {
+        guard closes == 0 else { throw Failure("Preview closed.") }
+        bytes += count
+        return movie.subdata(in: Int(offset)..<(Int(offset) + count))
+      }
+    }
+    func close() { lock.withLock { closes += 1 } }
+  }
+  let reader = Reader(movie)
+  let server = StreamServer(chunkSize: 64 * 1024) {
+    reader.lock.withLock { reader.opens += 1 }
+    return reader
+  }
+  defer { server.stop() }
+  let url = try server.register(
+    remotePath: "clip", name: "Test video.mp4", size: UInt64(movie.count))
+  let frames = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+  frames.requestedTimeToleranceBefore = .zero
+  frames.requestedTimeToleranceAfter = .zero
+  for tick: Int64 in [0, 3, 1] {
+    var actual = CMTime.invalid
+    let image = try frames.copyCGImage(at: CMTime(value: tick, timescale: 2), actualTime: &actual)
+    precondition(
+      image.width == 96 && image.height == 64 && actual == CMTime(value: tick, timescale: 2))
+  }
+  server.unregister(url)
+  reader.lock.withLock {
+    precondition(
+      reader.opens == 1 && reader.closes == 1 && reader.bytes > 0 && reader.bytes < movie.count)
+  }
+  print("PASS video startup and bidirectional seeking without a full transfer")
 }
