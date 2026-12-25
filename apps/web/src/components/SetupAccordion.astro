@@ -3,22 +3,22 @@ const modes = [
   {
     title: 'Wi-Fi only',
     open: true,
-    body: 'Tap Start sharing on Android while on the same trusted Wi-Fi network. Enter the address on your Mac and match the four digits on both devices. Choose Trust this Mac on Android and Trust and Connect on the Mac. Under Trusted phones, match the six-character phone ID, add a nickname and choose whether to auto-reconnect.',
+    body: 'Tap Start sharing on Android while both devices are on the same trusted Wi-Fi. Type the address on your Mac, confirm the 4-digit code matches, and trust each device. Under Trusted phones, match the 6-character ID, add a nickname, and turn on auto-reconnect if you want.',
   },
   {
     title: 'USB only',
     open: false,
-    body: 'Unlock your phone, connect a USB data cable, and pick File transfer in the Android notification. USB works without the phone app or USB debugging. Files transfer one at a time while the Mac prepares the next uploads or finishes saving the previous download.',
+    body: 'Unlock your phone, plug in a data cable, and pick File transfer from the Android notification. No phone app or USB debugging needed. Files move one at a time while your Mac gets the next upload ready or finishes saving the last download.',
   },
   {
     title: 'Nearby sharing & one-way sync',
     open: false,
-    body: 'Install Lightspeed on any two Mac, Windows or Android devices on the same private network. Select files or folders, pick the recipient, and compare the six digits shown on both screens before approving. On Mac, enable Automatically receive files for a paired device to save new transfers to Downloads while Nearby is visible. One-way folder sync requires separate approval.',
+    body: 'Install Lightspeed on any two Mac, Windows, or Android devices on the same private network. Pick files or folders, choose a device, and match the 6-digit code before accepting. On Mac, you can turn on auto-receive for trusted devices; folder sync always asks separately.',
   },
   {
-    title: 'USB + Wi-Fi speed bonding',
+    title: 'USB + Wi-Fi together',
     open: false,
-    body: 'Start sharing on Wi-Fi, then plug in USB and choose File transfer. Match the code and trust the computer once. Lightspeed can use both links for one large file while two more transfers run over Wi-Fi, and resume interrupted verified transfers from local journals.',
+    body: 'Start sharing on Wi-Fi, then plug in USB and pick File transfer. Trust the computer once and Lightspeed can split one large file across both links while two more transfers run over Wi-Fi. Interrupted transfers can resume from verified blocks.',
   },
 ]
 ---
@@ -33,7 +33,7 @@ const modes = [
       </h2>
       <p class="mt-3 text-[15.5px] leading-[1.6] text-zinc-400">
         Drag between panes, drop files on the MacBook notch or menu bar icon, or right-click in
-        Finder and choose <strong class="font-medium text-zinc-200">Share → Lightspeed</strong>.
+        Finder and pick <strong class="font-medium text-zinc-200">Share → Lightspeed</strong>.
       </p>
     </div>
 
@@ -60,10 +60,10 @@ const modes = [
       ))}
     </div>
     <p class="mt-6 max-w-3xl text-[14px] leading-relaxed text-zinc-400">
-      <strong class="font-medium text-zinc-200">Coming back to Wi-Fi?</strong>
-      Leave sharing on in Android and Lightspeed running in the Mac menu bar. Bonjour can find
-      trusted phones after an address change. If your router blocks discovery, enter the current
-      phone address or reserve one in your router’s DHCP settings.
+      <strong class="font-medium text-zinc-200">Reconnecting later?</strong>
+      Keep sharing on in Android and Lightspeed open in the Mac menu bar. Bonjour finds trusted
+      phones even if their address changes. If your router blocks discovery, enter the current
+      address or reserve one in DHCP.
     </p>
   </div>
 </section>

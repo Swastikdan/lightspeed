@@ -1,10 +1,14 @@
 ---
+import CommandBlock from '../components/CommandBlock.astro'
 import Footer from '../components/Footer.astro'
 import Header from '../components/Header.astro'
 import Layout from '../layouts/Layout.astro'
 
 import { releasesUrl as releases } from '../releases'
 import { downloadUrl } from '../snapshot'
+
+const brewCommand = `brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
+brew install --cask swastikdan/lightspeed/lightspeed`
 
 const files = [
   {
@@ -14,7 +18,7 @@ const files = [
     name: 'Lightspeed-macOS.dmg',
     type: 'DMG',
     instructions:
-      'Open the disk image and drag Lightspeed to Applications. Eject the image, then open Lightspeed from Applications.',
+      'Open the DMG, drag Lightspeed into Applications, eject the image, and launch it from there.',
     icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
   },
   {
@@ -25,7 +29,7 @@ const files = [
     name: 'Lightspeed-win-x64.zip',
     type: 'ZIP',
     instructions:
-      'Install the .NET 10 Desktop Runtime (x64), extract the full ZIP, then run Lightspeed.exe.',
+      'Install the .NET 10 Desktop Runtime (x64), extract the whole ZIP, then run Lightspeed.exe.',
     icon: 'M3 5l8-1v7H3z M13 3.7l8-1.2V11h-8z M3 13h8v7l-8-1z M13 13h8v8.5l-8-1.2z',
   },
   {
@@ -35,7 +39,7 @@ const files = [
     name: 'Lightspeed.apk',
     type: 'APK',
     instructions:
-      'Supports all processor architectures. Open from Files, allow installation from this source if prompted, then grant All files access.',
+      'Works on every CPU architecture. Open from Files, allow installs from this source when asked, and grant All files access.',
     icon: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18h2',
   },
 ]
@@ -49,7 +53,7 @@ const files = [
   <main class="mx-auto max-w-6xl px-5 py-14 sm:px-6 sm:py-18">
     <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Downloads</h1>
     <p class="mt-3 text-zinc-400">
-      Install Lightspeed on your Mac, Windows PC, and Android phone.
+      Pick your platform below.
       <a
         href="/changelog/"
         class="text-zinc-200 underline decoration-white/25 underline-offset-4 hover:text-white"
@@ -106,18 +110,20 @@ const files = [
     <h2 class="mt-12 mb-3 text-xl font-semibold">More options</h2>
     <div class="divide-y divide-white/[0.08] border-y border-white/[0.08] text-sm">
       <div class="flex flex-wrap items-center justify-between gap-3 py-4">
-        <span
-          >Mac archive<span class="text-zinc-400" data-asset="Lightspeed-macOS.zip"></span></span
-        >
+        <span>
+          Mac archive<span class="text-zinc-400" data-asset="Lightspeed-macOS.zip"></span>
+        </span>
         <div class="flex gap-4">
-          <a hidden data-sums="Lightspeed-macOS.zip" href={releases} class="text-zinc-400"
-            >SHA-256</a
-          ><a
+          <a hidden data-sums="Lightspeed-macOS.zip" href={releases} class="text-zinc-400">
+            SHA-256
+          </a>
+          <a
             data-download="Lightspeed-macOS.zip"
             href={downloadUrl('Lightspeed-macOS.zip')}
             class="text-zinc-200 hover:underline"
-            >Download ZIP</a
           >
+            Download ZIP
+          </a>
         </div>
       </div>
       <details class="py-4">
@@ -138,14 +144,11 @@ const files = [
             <path d="m4 6 4 4 4-4" />
           </svg>
         </summary>
-        <pre
-          class="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg bg-surface p-4 font-mono text-xs leading-6 text-zinc-300"
-        ><code>brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
-brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
+        <CommandBlock command={brewCommand} class="mt-4 bg-surface" />
       </details>
       <div class="flex justify-between gap-3 py-4">
-        <span>Previous versions and source</span
-        ><a class="text-zinc-200 hover:underline" href={releases}>GitHub Releases ↗</a>
+        <span>Previous versions and source</span>
+        <a class="text-zinc-200 hover:underline" href={releases}>GitHub Releases ↗</a>
       </div>
     </div>
     <p class="mt-6 text-sm leading-relaxed text-zinc-400">

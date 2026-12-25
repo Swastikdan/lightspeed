@@ -16,7 +16,7 @@ const sections = [
 
 <Layout
   title="Docs — Lightspeed"
-  description="Installation guides, connection modes, Wi-Fi security details, and license information for Lightspeed."
+  description="Everything you need to install, connect, and verify Lightspeed."
 >
   <Header />
   <main>
@@ -24,7 +24,7 @@ const sections = [
       <div class="mx-auto max-w-6xl px-5 sm:px-6">
         <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Docs</h1>
         <p class="mt-3 max-w-2xl text-zinc-400">
-          Setup instructions, connection modes, security notes, and licensing details.
+          Everything you need to install, connect, and verify Lightspeed.
         </p>
         <nav
           aria-label="Documentation sections"
@@ -54,29 +54,29 @@ const sections = [
             How Wi-Fi transfers are protected
           </h2>
           <p class="mt-3 text-[15.5px] leading-[1.6] text-zinc-400">
-            Local transfers never pass through a cloud server.
+            Nothing leaves your network. No servers in the middle.
           </p>
         </div>
         <div class="mt-10 grid gap-8 sm:grid-cols-2">
           <div>
-            <h3 class="text-[16px] font-semibold text-white">Device verification</h3>
+            <h3 class="text-[16px] font-semibold text-white">Verify the device</h3>
             <p class="mt-2 text-[14.5px] leading-[1.65] text-zinc-400">
-              Compare the pairing code on both screens before approving. TLS encrypts the connection
-              directly between devices. Certificate pinning lets Lightspeed recognize the same
-              device when it reconnects, even if its IP address changes.
+              Match the pairing code on both screens before approving. TLS encrypts the link
+              directly between devices, and certificate pinning recognizes trusted devices even when
+              their IP changes.
             </p>
           </div>
           <div>
-            <h3 class="text-[16px] font-semibold text-white">File integrity</h3>
+            <h3 class="text-[16px] font-semibold text-white">Verify the file</h3>
             <p class="mt-2 text-[14.5px] leading-[1.65] text-zinc-400">
-              Each device calculates a SHA-256 fingerprint of the file. If even one byte changes,
-              the fingerprints will not match and Lightspeed rejects the copy.
+              Both devices compute a SHA-256 checksum for every file. If a single byte is off, the
+              transfer is rejected instead of saving a bad copy.
             </p>
           </div>
         </div>
         <p class="mt-6 max-w-3xl text-[13.5px] leading-relaxed text-zinc-400">
-          TLS covers the Wi-Fi portion of a transfer. Standard USB file transfer (MTP) runs outside
-          that encrypted connection. Received files are saved as ordinary files.
+          TLS covers Wi-Fi transfers. Standard USB file transfer (MTP) runs separately. Received
+          files are saved as normal files on your device.
         </p>
       </div>
     </section>
