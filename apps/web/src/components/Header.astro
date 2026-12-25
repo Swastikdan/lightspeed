@@ -2,14 +2,12 @@
 const links = [
   { label: 'Features', href: '/#features' },
   { label: 'Android', href: '/#mobile' },
+  { label: 'Docs', href: '/docs/' },
   { label: 'Changelog', href: '/changelog/' },
-  { label: 'Compare', href: '/#why' },
-  { label: 'Install', href: '/#install' },
-  { label: 'How it works', href: '/#setup' },
 ]
 ---
 
-<header class="sticky top-0 z-30 border-b border-white/[0.08] bg-canvas/80 backdrop-blur-xl">
+<header class="sticky top-0 z-30 border-b border-white/[0.08] bg-canvas">
   <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
     <a
       href="/"
@@ -27,13 +25,12 @@ const links = [
       ))}
     </nav>
 
-    <div class="flex items-center gap-2.5">
-      <a href="/downloads/" class="text-[13px] font-medium text-zinc-300 hover:text-white"
-        >Downloads</a
-      >
+    <div class="flex shrink-0 items-center gap-3 text-[13px] font-medium sm:gap-4">
+      <a href="/docs/" class="text-zinc-300 hover:text-white lg:hidden">Docs</a>
+      <a href="/downloads/" class="text-zinc-300 hover:text-white">Downloads</a>
       <a
         href="https://github.com/Swastikdan/lightspeed"
-        class="hidden sm:inline-flex items-center gap-1.5 rounded-[8px] border border-white/[0.14] bg-surface px-3 py-1.5 text-[13px] font-medium text-zinc-100 transition-colors hover:border-white/[0.24] hover:bg-surface-2"
+        class="hidden items-center gap-1.5 rounded-[8px] border border-white/[0.14] bg-surface px-3 py-1.5 text-[13px] font-medium text-zinc-100 transition-colors hover:border-white/[0.24] hover:bg-surface-2 sm:inline-flex"
       >
         <span>GitHub</span>
         <span class="text-zinc-500" aria-hidden="true">↗</span>

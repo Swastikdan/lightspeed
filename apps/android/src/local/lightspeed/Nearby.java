@@ -110,7 +110,7 @@ final class Nearby {
             }
             submit(network, this::broadcast);
             submit(network, this::discover);
-            status("Nearby · Ready");
+            status("Nearby ready");
           } catch (Exception e) {
             if (listener == null || !listener.isBound()) {
               destroy();
@@ -469,7 +469,7 @@ final class Nearby {
     if (p == null) p = target;
     String name = p.getString("Name");
     if (!job.optString("Hold").isEmpty()) {
-      event("job", id, name + " · " + job.getString("Hold"));
+      event("job", id, name + ": " + job.getString("Hold"));
       return;
     }
     Socket socket;
@@ -505,8 +505,8 @@ final class Nearby {
                 "Type", "complete", "ID", id, "Text", "Sent to " + name, "Total", validate(offer)));
       } else if (failure instanceof Hold || failure instanceof JSONException) {
         store(path, job.put("Hold", failure.getMessage()));
-        event("job", id, name + " · " + failure.getMessage());
-      } else event("job", id, "Waiting for " + name + " · will retry");
+        event("job", id, name + ": " + failure.getMessage());
+      } else event("job", id, "Waiting for " + name + " to retry");
     }
   }
 
