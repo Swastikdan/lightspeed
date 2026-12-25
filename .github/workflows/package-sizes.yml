@@ -15,8 +15,7 @@ jobs:
       matrix:
         os: >-
           ${{ fromJSON(
-            contains(github.event.head_commit.message, '[mac-only]') && '["macos-15"]' ||
-            contains(github.event.head_commit.message, '[no-mac]') && '["ubuntu-latest","windows-latest"]' ||
+            contains(github.event.head_commit.message, '[android-only]') && '["ubuntu-latest"]' ||
             '["ubuntu-latest","windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -45,6 +44,11 @@ jobs:
           bash apps/android/build.sh
           mkdir out
           cp apps/android/dist/Lightspeed.apk out/
+      - name: Verify unsigned F-Droid build without updater
+        if: runner.os == 'Linux'
+        run: |
+          bash apps/android/check-fdroid.sh
+          cp apps/android/dist/Lightspeed-unsigned.apk out/
       - name: Build Windows
         if: runner.os == 'Windows'
         run: |
