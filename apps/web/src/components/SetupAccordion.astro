@@ -23,31 +23,28 @@ const modes = [
 ]
 ---
 
-<section id="setup" class="py-20 sm:py-24">
-  <div class="mx-auto max-w-3xl px-5 sm:px-6">
-    <div class="text-center">
-      <p class="text-[12.5px] font-medium tracking-[0.02em] text-zinc-500 uppercase">Workflow</p>
+<section id="modes" class="border-b border-white/[0.08] py-16 sm:py-20">
+  <div class="mx-auto max-w-6xl px-5 sm:px-6">
+    <div class="max-w-2xl">
       <h2
-        class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
+        class="text-[clamp(1.75rem,3.2vw,2.4rem)] leading-[1.12] font-bold tracking-[-0.035em] text-white"
       >
         Four ways to connect
       </h2>
-      <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400">
+      <p class="mt-3 text-[15.5px] leading-[1.6] text-zinc-400">
         Drag between panes, drop files on the MacBook notch or menu bar icon, or right-click in
         Finder and choose <strong class="font-medium text-zinc-200">Share → Lightspeed</strong>.
       </p>
     </div>
 
-    <div
-      class="mt-10 divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface"
-    >
+    <div class="mt-8 divide-y divide-white/[0.08] border-y border-white/[0.08]">
       {modes.map((item) => (
         <details class="group" open={item.open}>
-          <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 text-[15.5px] font-semibold tracking-[-0.015em] text-white transition-colors hover:bg-white/[0.025] [&::-webkit-details-marker]:hidden">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[15.5px] font-semibold tracking-[-0.015em] text-white transition-colors hover:text-zinc-200 [&::-webkit-details-marker]:hidden">
             <span>{item.title}</span>
             <svg
               viewBox="0 0 16 16"
-              class="ls-chevron h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200"
+              class="ls-chevron h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200"
               fill="none"
               stroke="currentColor"
               stroke-width="1.8"
@@ -58,11 +55,11 @@ const modes = [
               <path d="m4 6 4 4 4-4" />
             </svg>
           </summary>
-          <p class="px-6 pb-5 text-[14.5px] leading-[1.65] text-zinc-400">{item.body}</p>
+          <p class="max-w-3xl pb-5 text-[14.5px] leading-[1.65] text-zinc-400">{item.body}</p>
         </details>
       ))}
     </div>
-    <p class="mt-5 text-[14px] leading-relaxed text-zinc-400">
+    <p class="mt-6 max-w-3xl text-[14px] leading-relaxed text-zinc-400">
       <strong class="font-medium text-zinc-200">Coming back to Wi-Fi?</strong>
       Leave sharing on in Android and Lightspeed running in the Mac menu bar. Bonjour can find
       trusted phones after an address change. If your router blocks discovery, enter the current

@@ -1,52 +1,39 @@
 ---
-const stats = [
-  { value: 'Up to 50', label: 'Small files per batch' },
-  { value: 'Up to 3', label: 'Parallel Wi-Fi transfers' },
-  { value: '~90 MB/s', label: 'Wi-Fi + USB example' },
-  { value: 'SHA-256', label: 'Wi-Fi file verification' },
-]
-
 const phones = [
   {
     src: '/screenshots/android-home.png',
-    alt: 'Lightspeed Android companion home screen with Start sharing button, summary tiles, Read-only over Wi-Fi toggle, and Trusted computers section',
-    title: 'Redesigned companion workspace',
+    alt: 'Lightspeed Android home screen with Start sharing button, Read-only over Wi-Fi toggle, and Trusted computers section',
+    title: 'Home screen',
     description:
-      'Crisp monochrome interface with one-tap sharing, summary tiles, Read-only over Wi-Fi toggle, Trusted computers, and live progress.',
+      'One-tap sharing, read-only Wi-Fi toggle, trusted computers, and live transfer progress.',
   },
   {
     src: '/screenshots/android-access-gate.png',
-    alt: 'Lightspeed Android first-run setup screen with grouped permissions list and circular check badges',
-    title: 'Clean permission gate',
+    alt: 'Lightspeed Android first-run setup screen with grouped permissions list and check indicators',
+    title: 'First-run permissions',
     description:
-      'Grouped setup screen checks shared storage access upfront and keeps optional permissions one tap away.',
+      'Checks shared storage access upfront and keeps optional permissions one tap away.',
   },
 ]
 ---
 
-<section id="mobile" class="border-b border-white/[0.08] py-20 sm:py-24">
+<section id="mobile" class="border-b border-white/[0.08] py-16 sm:py-20">
   <div class="mx-auto max-w-6xl px-5 sm:px-6">
-    <div class="mx-auto max-w-2xl text-center">
-      <p class="text-[12.5px] font-medium tracking-[0.02em] text-zinc-500 uppercase">
-        Android companion
-      </p>
+    <div class="max-w-2xl">
       <h2
-        class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
+        class="text-[clamp(1.75rem,3.2vw,2.4rem)] leading-[1.12] font-bold tracking-[-0.035em] text-white"
       >
         Share straight from Android
       </h2>
-      <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400 sm:text-[16.5px]">
-        On Android 12+, turn on Read-only over Wi-Fi to let your Mac browse and download files
-        without changing them. Select files in your gallery or file manager and choose
-        <strong class="font-medium text-zinc-200">Send with Lightspeed</strong>, or send directly
-        with Nearby to any Mac, Windows PC, or Android device.
+      <p class="mt-2.5 text-[15.5px] leading-[1.55] text-zinc-400">
+        Share files with one tap, toggle Read-only over Wi-Fi, or send straight from your gallery.
       </p>
     </div>
 
-    <div class="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
       {phones.map((phone) => (
-        <article class="flex flex-col items-center rounded-2xl border border-white/[0.08] bg-surface p-7 text-center transition-colors hover:border-white/[0.14] sm:p-9">
-          <div class="w-full max-w-[260px] rounded-[28px] border border-white/[0.12] bg-[#060607] p-2 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+        <article class="flex flex-col items-start rounded-2xl bg-surface p-7 sm:p-8">
+          <div class="w-full max-w-[260px] self-center rounded-[28px] border border-white/[0.12] bg-[#060607] p-2">
             <img
               src={phone.src}
               alt={phone.alt}
@@ -56,25 +43,11 @@ const phones = [
               loading="lazy"
             />
           </div>
-          <h3 class="mt-7 text-[18px] font-semibold tracking-[-0.02em] text-white">
+          <h3 class="mt-6 text-[17px] font-semibold tracking-[-0.02em] text-white">
             {phone.title}
           </h3>
-          <p class="mt-2 max-w-md text-[14.5px] leading-[1.6] text-zinc-400">{phone.description}</p>
+          <p class="mt-1.5 text-[14.5px] leading-[1.6] text-zinc-400">{phone.description}</p>
         </article>
-      ))}
-    </div>
-
-    <!-- Cal.com hairline 4-column stats grid -->
-    <div
-      class="mt-10 grid grid-cols-2 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.08] gap-px md:grid-cols-4"
-    >
-      {stats.map((stat) => (
-        <div class="flex flex-col items-center justify-center bg-surface px-5 py-7 text-center">
-          <strong class="text-[clamp(1.45rem,2.8vw,1.9rem)] leading-none font-bold tracking-[-0.03em] text-white tabular-nums">
-            {stat.value}
-          </strong>
-          <span class="mt-2 text-[12.5px] font-medium text-zinc-400">{stat.label}</span>
-        </div>
       ))}
     </div>
   </div>

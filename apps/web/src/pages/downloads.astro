@@ -8,8 +8,9 @@ import { downloadUrl } from '../snapshot'
 
 const files = [
   {
+    os: 'mac',
     title: 'macOS',
-    system: 'Apple Silicon · macOS 26+',
+    system: 'Apple Silicon, macOS 26+',
     name: 'Lightspeed-macOS.dmg',
     type: 'DMG',
     instructions:
@@ -17,22 +18,24 @@ const files = [
     icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
   },
   {
+    os: 'windows',
     title: 'Windows',
     badge: 'Alpha',
-    system: 'Alpha · Windows 10/11 · x64',
+    system: 'Windows 10/11 (x64)',
     name: 'Lightspeed-win-x64.zip',
     type: 'ZIP',
     instructions:
-      'Install the .NET 10 Desktop Runtime (x64), then extract the entire ZIP before launching Lightspeed.exe. Supports Nearby sharing, resumable transfers, and optional Explorer Send to integration.',
+      'Install the .NET 10 Desktop Runtime (x64), extract the full ZIP, then run Lightspeed.exe.',
     icon: 'M3 5l8-1v7H3z M13 3.7l8-1.2V11h-8z M3 13h8v7l-8-1z M13 13h8v8.5l-8-1.2z',
   },
   {
+    os: 'android',
     title: 'Android',
     system: 'Android 12+',
     name: 'Lightspeed.apk',
     type: 'APK',
     instructions:
-      'One APK supports all processor architectures. Open the APK from Files. Allow installation from this source if prompted, then grant All files access to share your files.',
+      'Supports all processor architectures. Open from Files, allow installation from this source if prompted, then grant All files access.',
     icon: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18h2',
   },
 ]
@@ -43,21 +46,22 @@ const files = [
   description="Download Lightspeed for Apple Silicon Macs, Windows PCs and Android phones. Get the DMG, ZIP, APK or Homebrew command."
 >
   <Header />
-  <main class="mx-auto max-w-5xl px-5 py-14 sm:py-20">
+  <main class="mx-auto max-w-6xl px-5 py-14 sm:px-6 sm:py-18">
     <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Downloads</h1>
     <p class="mt-3 text-zinc-400">
-      Install Lightspeed on your Mac, Windows PC and Android phone.
-      <a href="/changelog/" class="text-white underline underline-offset-4">See what changed</a>
+      Install Lightspeed on your Mac, Windows PC, and Android phone.
+      <a
+        href="/changelog/"
+        class="text-zinc-200 underline decoration-white/25 underline-offset-4 hover:text-white"
+        >See what changed</a
+      >
     </p>
     <div class="mt-9 grid gap-4 sm:grid-cols-3">
       {files.map((file) => (
-        <article
-          id={file.title.toLowerCase()}
-          class="flex flex-col rounded-2xl border border-white/10 bg-surface p-6"
-        >
+        <article id={file.title.toLowerCase()} class="flex flex-col rounded-2xl bg-surface p-6">
           <svg
             aria-hidden="true"
-            class="mb-5 size-8"
+            class="mb-5 size-8 text-zinc-200"
             viewBox="0 0 24 24"
             stroke="currentColor"
             stroke-width="1.65"
@@ -70,7 +74,7 @@ const files = [
           <div class="flex items-center gap-2.5">
             <h2 class="text-2xl font-semibold tracking-tight">{file.title}</h2>
             {file.badge && (
-              <span class="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider text-amber-300">
+              <span class="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-300">
                 {file.badge}
               </span>
             )}
@@ -79,9 +83,10 @@ const files = [
           <a
             href={downloadUrl(file.name)}
             data-download={file.name}
-            class="mt-6 rounded-lg bg-white px-4 py-3 text-center text-sm font-semibold text-black hover:bg-zinc-200"
+            data-os={file.os}
+            class="mt-6 rounded-lg bg-white/[0.1] px-4 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-white/[0.16]"
           >
-            ↓ Download {file.type}
+            Download {file.type}
           </a>
           <div class="mt-3 flex flex-wrap justify-between gap-2 text-xs text-zinc-400">
             <span>
@@ -92,14 +97,14 @@ const files = [
               SHA-256
             </a>
           </div>
-          <p class="mt-6 border-t border-white/10 pt-5 text-sm leading-relaxed text-zinc-300">
+          <p class="mt-6 border-t border-white/[0.08] pt-5 text-sm leading-relaxed text-zinc-300">
             {file.instructions}
           </p>
         </article>
       ))}
     </div>
-    <h2 class="mt-10 mb-3 text-xl font-semibold">More options</h2>
-    <div class="divide-y divide-white/10 text-sm">
+    <h2 class="mt-12 mb-3 text-xl font-semibold">More options</h2>
+    <div class="divide-y divide-white/[0.08] border-y border-white/[0.08] text-sm">
       <div class="flex flex-wrap items-center justify-between gap-3 py-4">
         <span
           >Mac archive<span class="text-zinc-400" data-asset="Lightspeed-macOS.zip"></span></span
@@ -110,30 +115,60 @@ const files = [
           ><a
             data-download="Lightspeed-macOS.zip"
             href={downloadUrl('Lightspeed-macOS.zip')}
-            class="hover:underline"
-            >Download ZIP ↓</a
+            class="text-zinc-200 hover:underline"
+            >Download ZIP</a
           >
         </div>
       </div>
       <details class="py-4">
-        <summary class="cursor-pointer">Install with Homebrew</summary>
+        <summary
+          class="flex cursor-pointer list-none items-center justify-between gap-4 [&::-webkit-details-marker]:hidden"
+        >
+          <span>Install with Homebrew</span>
+          <svg
+            viewBox="0 0 16 16"
+            class="ls-chevron h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </summary>
         <pre
-          class="mt-4 overflow-auto rounded-lg bg-surface p-4 text-xs leading-6"
+          class="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg bg-surface p-4 font-mono text-xs leading-6 text-zinc-300"
         ><code>brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
 brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
       </details>
       <div class="flex justify-between gap-3 py-4">
         <span>Previous versions and source</span
-        ><a class="hover:underline" href={releases}>GitHub Releases ↗</a>
+        ><a class="text-zinc-200 hover:underline" href={releases}>GitHub Releases ↗</a>
       </div>
     </div>
     <p class="mt-6 text-sm leading-relaxed text-zinc-400">
       Mac releases are self-signed.
-      <a class="text-white underline underline-offset-4" href="/#install">Installation guide</a>
+      <a
+        class="text-zinc-200 underline decoration-white/25 underline-offset-4 hover:text-white"
+        href="/docs/#install"
+        >Installation guide</a
+      >
     </p>
   </main>
   <Footer />
 </Layout>
 <script>
 import '../downloads'
+import { platform } from '../platform'
+
+const os = platform(navigator.userAgent, navigator.maxTouchPoints)
+if (os) {
+  const primary = document.querySelector<HTMLAnchorElement>(`a[data-os="${os}"]`)
+  if (primary) {
+    primary.classList.remove('bg-white/[0.1]', 'text-white', 'hover:bg-white/[0.16]')
+    primary.classList.add('bg-white', 'text-black', 'hover:bg-zinc-200')
+  }
+}
 </script>

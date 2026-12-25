@@ -26,7 +26,7 @@ final class AppUpdates {
   String footer(LinearLayout footer) {
     button = app.ghostButton(footer, "Check for updates", app.SECONDARY);
     button.setOnClickListener(v -> checkUpdates(button, false));
-    return "·  " + app.version;
+    return "";
   }
 
   void start() {

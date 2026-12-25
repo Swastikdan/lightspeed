@@ -11,7 +11,7 @@ final class AppUpdates {
   }
 
   String footer(LinearLayout footer) {
-    return app.version;
+    return "";
   }
 
   void start() {}

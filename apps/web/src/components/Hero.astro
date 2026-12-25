@@ -7,7 +7,7 @@ const downloads = [
     os: 'mac',
     name: 'Lightspeed-macOS.dmg',
     title: 'Download for Mac',
-    system: 'Apple Silicon · macOS 26+',
+    system: 'Apple Silicon, macOS 26+',
     icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
   },
   {
@@ -21,30 +21,26 @@ const downloads = [
     os: 'windows',
     name: 'Lightspeed-win-x64.zip',
     title: 'Windows Alpha ZIP',
-    system: 'Windows x64 · .NET 10 Desktop',
+    system: 'Windows x64, .NET 10 Desktop',
     icon: 'M3 5l8-1v7H3z M13 3.7l8-1.2V11h-8z M3 13h8v7l-8-1z M13 13h8v8.5l-8-1.2z',
   },
 ]
 ---
 
-<section class="relative overflow-hidden border-b border-white/[0.08]">
-  <div class="hero-grid pointer-events-none absolute inset-0" aria-hidden="true"></div>
+<section class="border-b border-white/[0.08]">
   <div
-    class="pointer-events-none absolute -top-44 left-1/2 h-[360px] w-[820px] -translate-x-1/2 rounded-full bg-white/[0.045] blur-3xl"
-    aria-hidden="true"
-  ></div>
-
-  <div
-    class="relative mx-auto flex max-w-6xl flex-col items-center px-5 pt-16 pb-16 text-center sm:px-6 sm:pt-20 sm:pb-20"
+    class="mx-auto flex max-w-6xl flex-col items-center px-5 pt-10 pb-12 text-center sm:px-6 sm:pt-12 sm:pb-14"
   >
-    <!-- Unboxed eyebrow link (deliberately not a pill) -->
     <a
       href="/changelog/"
-      class="group mb-5 inline-flex items-center gap-1.5 text-[13px] font-medium tracking-[-0.01em] text-zinc-400 transition-colors hover:text-white"
+      class="group mb-4 inline-flex items-center gap-2 text-[13px] font-medium tracking-[-0.01em] text-zinc-400 transition-colors hover:text-white"
     >
-      <span><span data-latest>{snapshot[0]?.tag_name ?? 'Lightspeed'}</span> · Release notes</span>
+      <span class="font-mono text-[12px] text-zinc-300" data-latest>
+        {snapshot[0]?.tag_name ?? 'Lightspeed'}
+      </span>
+      <span>Release notes</span>
       <span
-        class="text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-zinc-200"
+        class="text-zinc-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white"
         aria-hidden="true"
       >
         →
@@ -52,7 +48,7 @@ const downloads = [
     </a>
 
     <h1
-      class="flex flex-wrap items-center justify-center gap-x-[0.22em] text-[clamp(2.85rem,7vw,4.75rem)] leading-[1.03] font-bold tracking-[-0.045em] text-white"
+      class="flex flex-wrap items-center justify-center gap-x-[0.22em] text-[clamp(2.5rem,6vw,4.1rem)] leading-[1.04] font-bold tracking-[-0.045em] text-white"
     >
       <span>Mac &amp; Windows</span>
       <svg
@@ -69,7 +65,7 @@ const downloads = [
     </h1>
 
     <p
-      class="mt-5 max-w-xl text-balance text-[16.5px] leading-[1.6] tracking-[-0.01em] text-zinc-400 sm:text-[18px]"
+      class="mt-4 max-w-xl text-balance text-[16px] leading-[1.55] tracking-[-0.01em] text-zinc-400 sm:text-[17px]"
     >
       Send files over local Wi-Fi with Nearby. On Mac, browse your Android phone over USB, or use
       both connections together for large transfers.
@@ -80,11 +76,11 @@ const downloads = [
       data-options={JSON.stringify(
         downloads.map((item) => ({ ...item, url: downloadUrl(item.name) })),
       )}
-      class="mt-7 flex flex-col items-center gap-2"
+      class="mt-6 flex flex-col items-center gap-2"
     >
       <a
         href="/downloads/"
-        class="inline-flex h-11 items-center justify-center gap-2.5 rounded-[9px] bg-white px-6 text-sm font-semibold text-black transition hover:-translate-y-px hover:bg-zinc-200"
+        class="inline-flex h-11 items-center justify-center gap-2.5 rounded-[9px] bg-white px-6 text-sm font-semibold text-black transition hover:bg-zinc-200"
       >
         <svg
           viewBox="0 0 24 24"
@@ -105,13 +101,12 @@ const downloads = [
 
     <a
       href="/downloads/"
-      class="mt-5 inline-flex items-center gap-1.5 text-[12.5px] text-zinc-500 underline decoration-white/[0.14] underline-offset-4 transition-colors hover:text-zinc-300 hover:decoration-white/[0.32]"
+      class="mt-3 text-[13px] text-zinc-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white hover:decoration-white/50"
     >
-      <span>All downloads, Homebrew and installation help</span>
-      <span aria-hidden="true">ⓘ</span>
+      All downloads and Homebrew
     </a>
 
-    <div class="mt-12 w-full">
+    <div class="mt-8 w-full">
       <HeroMockup />
     </div>
   </div>

@@ -161,7 +161,7 @@ final class NearbyProtocol {
                   "Type",
                   "progress",
                   "Text",
-                  (sending ? "Sending" : "Receiving") + " · " + e.getString("Path"),
+                  (sending ? "Sending " : "Receiving ") + e.getString("Path"),
                   "Done",
                   done + offset,
                   "Total",
@@ -252,7 +252,7 @@ final class NearbyProtocol {
           | EOFException
           | InterruptedIOException
           | javax.net.ssl.SSLException e) {
-        node.status("Interrupted · waiting for " + name);
+        node.status("Interrupted, waiting for " + name);
         return;
       } catch (Exception e) {
         node.status("Receive failed: " + e.getMessage());
