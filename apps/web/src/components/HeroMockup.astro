@@ -66,23 +66,25 @@ const segments = Array.from({ length: 40 }, (_, i) => {
   >
     <!-- macOS Window Toolbar -->
     <div
-      class="flex items-center gap-2.5 border-b border-app-line bg-app-bar px-3.5 py-2 text-[12.5px] text-zinc-400"
+      class="flex items-center gap-2 border-b border-app-line bg-app-bar px-3 py-2 text-[12.5px] text-zinc-400 sm:gap-2.5 sm:px-3.5"
     >
-      <i class="ls-lights" aria-hidden="true"></i>
+      <i class="ls-lights shrink-0" aria-hidden="true"></i>
       <img src="/mark-dark.svg" alt="" class="ml-0.5 hidden h-5 w-5 opacity-95 sm:block">
-      <b class="text-[14px] font-bold tracking-[-0.02em] text-zinc-100">Lightspeed</b>
+      <b class="shrink-0 text-[13.5px] font-bold tracking-[-0.02em] text-zinc-100 sm:text-[14px]">
+        Lightspeed
+      </b>
 
       <button
         type="button"
         id="mode-toggle"
         title="Toggle between Wi-Fi and USB + Wi-Fi"
         aria-label="Preview transfer mode: USB plus Wi-Fi"
-        class="ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400"
+        class="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400 sm:ml-0.5 sm:gap-1.5"
       >
         <span
-          class="ls-chip-usb inline-flex items-center gap-1 rounded-full border border-[#4f77f6]/30 bg-[#4f77f6]/15 px-2 py-0.5 text-[11px] font-semibold text-[#93b0ff]"
+          class="ls-chip-usb inline-flex shrink-0 items-center gap-1 rounded-full border border-[#4f77f6]/30 bg-[#4f77f6]/15 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[#93b0ff]"
         >
-          <svg viewBox="0 0 16 16" class="h-3 w-3" aria-hidden="true">
+          <svg viewBox="0 0 16 16" class="h-3 w-3 shrink-0" aria-hidden="true">
             <path
               d="M8 2v9m0-9L6 4m2-2 2 2M5 7v2a3 3 0 0 0 3 3m3-4v1a3 3 0 0 1-3 3m0 0v2"
               fill="none"
@@ -96,9 +98,9 @@ const segments = Array.from({ length: 40 }, (_, i) => {
         </span>
         <span class="ls-chip-plus text-[11px] font-semibold text-zinc-500">+</span>
         <span
-          class="inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-400/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/30 bg-sky-400/15 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-sky-300"
         >
-          <svg viewBox="0 0 16 16" class="h-3 w-3" aria-hidden="true">
+          <svg viewBox="0 0 16 16" class="h-3 w-3 shrink-0" aria-hidden="true">
             <path
               d="M2 6.2a9 9 0 0 1 12 0M4.5 8.8a5.5 5.5 0 0 1 7 0M7 11.4a2 2 0 0 1 2 0"
               fill="none"
@@ -111,7 +113,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
         </span>
       </button>
 
-      <div class="ml-auto flex items-center gap-2">
+      <div class="ml-auto hidden items-center gap-2 sm:flex">
         <span
           class="hidden w-40 items-center gap-1.5 rounded-full border border-white/[0.06] bg-white/[0.055] px-2.5 py-1 text-[12px] text-zinc-400 md:inline-flex"
           aria-hidden="true"
@@ -128,7 +130,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
           Filter files
         </span>
         <span
-          class="hidden h-7 w-7 items-center justify-center rounded-full text-zinc-400 sm:inline-flex"
+          class="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-400"
           aria-hidden="true"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" class="h-[15px] w-[15px]">
@@ -144,7 +146,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
           </svg>
         </span>
         <span
-          class="hidden h-7 w-7 items-center justify-center rounded-full text-zinc-400 sm:inline-flex"
+          class="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-400"
           aria-hidden="true"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" class="h-[15px] w-[15px]">
@@ -171,7 +173,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
               stroke-linecap="round"
             />
           </svg>
-          <span class="hidden sm:inline">Connection</span>
+          <span>Connection</span>
         </span>
       </div>
     </div>
@@ -404,24 +406,24 @@ const segments = Array.from({ length: 40 }, (_, i) => {
 
   <!-- Mode Comparison Switcher -->
   <fieldset
-    class="mt-4 inline-flex flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-white/[0.08] bg-surface p-1"
+    class="mt-4 inline-flex max-w-full flex-nowrap items-center justify-center gap-1 rounded-[10px] border border-white/[0.08] bg-surface p-1 sm:gap-1.5"
     aria-label="Compare Wi-Fi and USB + Wi-Fi speeds"
   >
     <button
       type="button"
       data-set-mode="wifi"
-      class="mode-btn inline-flex cursor-pointer items-center gap-2 rounded-[7px] px-3 py-1.5 text-[12.5px] font-medium text-zinc-400 transition-colors hover:text-zinc-200"
+      class="mode-btn inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-zinc-400 transition-colors hover:text-zinc-200 sm:gap-2 sm:px-3 sm:text-[12.5px]"
     >
-      <span class="h-2 w-2 rounded-full bg-app-wifi"></span>
-      <span>Wi-Fi only</span>
+      <span class="h-2 w-2 shrink-0 rounded-full bg-app-wifi"></span>
+      <span>Wi-Fi</span>
       <span class="text-zinc-500 tabular-nums">49.7 MB/s</span>
     </button>
     <button
       type="button"
       data-set-mode="bonded"
-      class="mode-btn inline-flex cursor-pointer items-center gap-2 rounded-[7px] bg-white/[0.09] px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors"
+      class="mode-btn inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] bg-white/[0.09] px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-white transition-colors sm:gap-2 sm:px-3 sm:text-[12.5px]"
     >
-      <span class="inline-flex items-center gap-1">
+      <span class="inline-flex shrink-0 items-center gap-1">
         <span class="h-2 w-2 rounded-full bg-app-usb"></span>
         <span class="h-2 w-2 rounded-full bg-app-wifi"></span>
       </span>
