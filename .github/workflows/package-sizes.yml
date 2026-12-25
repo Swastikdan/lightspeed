@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-26]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[mac-only]') && '["macos-26"]' || '["ubuntu-latest","windows-latest","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -21,10 +21,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: runner.os != 'macOS'
         with:
           distribution: temurin
           java-version: '17'
       - uses: actions/setup-go@v6
+        if: runner.os != 'macOS'
         with:
           go-version-file: apps/nearby/go.mod
           cache: false
@@ -79,6 +81,10 @@ jobs:
       - name: Native Mac compatibility
         if: runner.os == 'macOS'
         run: |
+          # Java and Go are fixture dependencies only. Keep them out of packaging.
+          brew install go openjdk@17
+          export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
+          export PATH="$JAVA_HOME/bin:$PATH"
           bash apps/macos/test.sh
           bash apps/macos/Tests/wireless.sh
       - name: Windows protocol and native peer
