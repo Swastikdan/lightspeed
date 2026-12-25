@@ -5,6 +5,9 @@ namespace Lightspeed;
 
 static class Core
 {
+    [DllImport("transfer", EntryPoint = "ls_save_job")]
+    internal static extern byte SaveJob([MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        byte[] json, nuint length);
     [DllImport("transfer", EntryPoint = "ls_phone_code")]
     public static extern uint PhoneCode(byte[] input, nuint length);
     [DllImport("transfer", EntryPoint = "ls_response_valid")]
@@ -63,5 +66,31 @@ sealed class Schedule : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusOneIsIn
         return result;
     }
 
+    protected override bool ReleaseHandle() { Free(handle); return true; }
+}
+
+sealed class TransferDigest : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusOneIsInvalid
+{
+    [DllImport("transfer", EntryPoint = "ls_hash_new")]
+    static extern IntPtr Create();
+    [DllImport("transfer", EntryPoint = "ls_hash_update")]
+    static extern void Update(TransferDigest handle, byte[] data, nuint length);
+    [DllImport("transfer", EntryPoint = "ls_hash_finish")]
+    static extern void Finish(TransferDigest handle, [Out] byte[] result);
+    [DllImport("transfer", EntryPoint = "ls_hash_free")]
+    static extern void Free(IntPtr handle);
+
+    internal TransferDigest() : base(true) => SetHandle(Create());
+    internal void Append(byte[] data, int length)
+    {
+        if ((uint)length > data.Length) throw new ArgumentOutOfRangeException(nameof(length));
+        Update(this, data, (nuint)length);
+    }
+    internal byte[] FinishBlock()
+    {
+        byte[] result = new byte[32];
+        Finish(this, result);
+        return result;
+    }
     protected override bool ReleaseHandle() { Free(handle); return true; }
 }

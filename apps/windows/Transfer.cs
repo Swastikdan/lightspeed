@@ -1,5 +1,5 @@
 using System.IO;
-using System.Security.Cryptography;
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 
@@ -13,8 +13,18 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
     public string Temp => Path.Combine(Path.GetDirectoryName(Local)!, $".{Id}.partial");
     public static async Task<string> LocalHash(string path, CancellationToken ct)
     {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var digest = new TransferDigest();
+        var bytes = ArrayPool<byte>.Shared.Rent((int)Math.Clamp(stream.Length, 4096, 1 << 20));
+        try
+        {
+            int n;
+            while ((n = await stream.ReadAsync(bytes.AsMemory(), ct).ConfigureAwait(false)) != 0)
+                digest.Append(bytes, n);
+            return Convert.ToHexStringLower(digest.FinishBlock());
+        }
+        finally { ArrayPool<byte>.Shared.Return(bytes, clearArray: true); }
     }
     public static async Task<string> RemoteHash(Phone phone, string path, CancellationToken ct) =>
         Encoding.ASCII.GetString(await phone.Call("hash", ct, path));
@@ -22,13 +32,15 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
     static async Task<byte[]> Blocks(Stream file, byte[] buffer, CancellationToken ct)
     {
         using var hashes = new MemoryStream();
+        using var digest = new TransferDigest();
         int block = buffer.Length;
         file.Position = 0;
         while (file.Position < file.Length)
         {
             var data = buffer.AsMemory(0, (int)Math.Min(block, file.Length - file.Position));
             await file.ReadExactlyAsync(data, ct);
-            hashes.Write(SHA256.HashData(data.Span));
+            digest.Append(buffer, data.Length);
+            hashes.Write(digest.FinishBlock());
         }
         return hashes.ToArray();
     }
@@ -171,10 +183,12 @@ record Job(string Pin, bool Upload, List<Item> Files, bool Automatic = true)
 {
     public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lightspeed");
     public static readonly string Journal = Path.Combine(Root, "queue.lsresume");
-    public void Save()
+    public void Save() => SaveTo(Journal);
+    internal void SaveTo(string path)
     {
-        Directory.CreateDirectory(Root);
-        File.WriteAllText(Journal + ".new", JsonSerializer.Serialize(this));
-        File.Move(Journal + ".new", Journal, true);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(this);
+        if (Core.SaveJob(path, bytes, (nuint)bytes.Length) == 0)
+            throw new IOException("Could not commit the transfer journal.");
     }
 }

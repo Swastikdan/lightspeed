@@ -22,3 +22,9 @@ enum { LS_STATUS = 0, LS_CLAIM = 1, LS_COMPLETE = 2, LS_RETRY = 3 };
 void *ls_schedule_new(uint64_t size, uint8_t hybrid, const uint8_t *mask, size_t length);
 uint8_t ls_schedule(const void *handle, uint32_t lane, uint8_t operation, LSProgress *out);
 void ls_schedule_free(void *handle);
+
+void *ls_hash_new(void);
+void ls_hash_update(void *context, const uint8_t *data, size_t count);
+void ls_hash_finish(void *context, uint8_t *out32);
+void ls_hash_free(void *context);
+uint8_t ls_save_job(const char *path, const uint8_t *data, size_t count);

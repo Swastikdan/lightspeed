@@ -18,7 +18,9 @@ var bytes = RandomNumberGenerator.GetBytes(((measure ? 64 : 5) << 20) + 13);
 await File.WriteAllBytesAsync(path, bytes);
 var item = new Item(path, "remote.bin", bytes.Length, await Item.LocalHash(path, ct), Guid.NewGuid());
 var job = new Job(pin, true, [item]);
-var saved = JsonSerializer.Serialize(job);
+var journal = Path.Combine(Path.GetDirectoryName(root)!, "test.lsresume");
+(job with { Automatic = false }).SaveTo(journal);
+job.SaveTo(journal);
 using (var first = Open())
 {
     await first.Connect("127.0.0.1", pin, Console.WriteLine, ct);
@@ -31,7 +33,9 @@ using (var first = Open())
 }
 using var second = Open();
 await second.Connect("127.0.0.1", pin, Console.WriteLine, ct);
-var restored = JsonSerializer.Deserialize<Job>(saved)!.Files.Single();
+var loaded = JsonSerializer.Deserialize<Job>(await File.ReadAllBytesAsync(journal))!;
+if (!loaded.Automatic || loaded.Pin != pin) throw new Exception("Wrong journal revision");
+var restored = loaded.Files.Single();
 await restored.Copy(second, true, null, (_, _) => { }, () => Task.CompletedTask, ct);
 File.Delete(path);
 await File.WriteAllBytesAsync(item.Temp, bytes[..(3 << 20)]);

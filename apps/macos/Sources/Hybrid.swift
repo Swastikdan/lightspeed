@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 extension Phone {
@@ -358,14 +357,16 @@ extension Wireless {
   private func fileHash(_ size: UInt64, _ control: CopyControl?, read: (UInt64, Int) throws -> Data)
     throws -> String
   {
-    var hash = SHA256()
+    let hash = TransferDigest()
     var offset: UInt64 = 0
     while offset < size {
       try control?.checkpoint()
       let length = Int(min(size - offset, 4 * 1024 * 1024))
-      hash.update(data: try read(offset, length))
+      let bytes = try read(offset, length)
+      guard bytes.count == length else { throw Failure("Short verification read.") }
+      bytes.withUnsafeBytes { hash.append($0) }
       offset += UInt64(length)
     }
-    return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    return hash.finishBlock().map { String(format: "%02x", $0) }.joined()
   }
 }
