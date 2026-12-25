@@ -1,3 +1,4 @@
+pub mod phone;
 pub mod nearby;
 // C ABI shared by the Swift and Windows clients. No allocator crosses the ABI.
 #[no_mangle]

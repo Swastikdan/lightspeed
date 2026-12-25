@@ -129,13 +129,21 @@ final class Wire {
   ) throws -> Data {
     let conn = try start()
     do {
-      let fields = [
-        op, token, Data(path.utf8).base64EncodedString(), Data(to.utf8).base64EncodedString(),
-        String(offset), String(data?.count ?? count),
-      ]
-      let header = Data(fields.joined(separator: "\n").utf8)
-      var frame = withUnsafeBytes(of: UInt32(header.count).bigEndian) { Data($0) }
-      frame.append(header)
+      let length = data?.count ?? count
+      guard length >= 0, ![op, token, path, to].contains(where: { $0.utf8.contains(0) }) else {
+        throw WireError("Invalid request.")
+      }
+      // Only metadata crosses the bridge. Network.framework sends the original payload.
+      let names = path.utf8.count + to.utf8.count
+      let capacity = min(96 * 1024 + 4, 64 + op.utf8.count + token.utf8.count + 4 * (names / 3 + 2))
+      var frame = Data(count: capacity)
+      let used = frame.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+        ls_phone_frame(
+          op, token, path, to, offset, UInt64(length), bytes.bindMemory(to: UInt8.self).baseAddress,
+          capacity)
+      }
+      guard used > 0 else { throw WireError("Invalid request header.") }
+      frame.count = used
       if let data {
         conn.batch {
           conn.send(content: frame, completion: .idempotent)
@@ -146,7 +154,7 @@ final class Wire {
       }
       let n = Int(
         try read(4, conn, timeout).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian })
-      guard abs(n) <= 64 * 1024 * 1024 else { throw WireError("Unexpected Wi-Fi response.") }
+      guard ls_response_valid(Int32(n)) != 0 else { throw WireError("Unexpected Wi-Fi response.") }
       let body = try read(abs(n), conn, timeout)
       if n < 0 {
         let message = String(decoding: body, as: UTF8.self)
@@ -486,10 +494,9 @@ extension Wire {
     return digest(data)
   }
   static func code(_ pin: String, _ token: String) -> String {
-    let value = SHA256.hash(data: Data((pin + token).utf8)).prefix(3).reduce(0) {
-      ($0 << 8) + Int($1)
-    }
-    return String(format: "%04d", value % 10000)
+    let value = Array((pin + token).utf8)
+    let code = value.withUnsafeBufferPointer { ls_phone_code($0.baseAddress, $0.count) }
+    return String(format: "%04u", code)
   }
 }
 

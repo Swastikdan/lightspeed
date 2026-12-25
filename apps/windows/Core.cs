@@ -5,6 +5,17 @@ namespace Lightspeed;
 
 static class Core
 {
+    [DllImport("transfer", EntryPoint = "ls_phone_code")]
+    public static extern uint PhoneCode(byte[] input, nuint length);
+    [DllImport("transfer", EntryPoint = "ls_response_valid")]
+    public static extern byte ResponseValid(int length);
+    [DllImport("transfer", EntryPoint = "ls_phone_frame")]
+    public static extern nuint Frame(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string op,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string token,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string to,
+        long offset, long count, [Out] byte[] output, nuint capacity);
     [DllImport("transfer", EntryPoint = "ls_block_size")]
     public static extern long Block(long size);
     [DllImport("transfer", EntryPoint = "ls_segment")]

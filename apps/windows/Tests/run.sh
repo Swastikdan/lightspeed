@@ -16,10 +16,10 @@ dotnet build apps/windows/Tests/Wire.csproj
 keytool -genkeypair -alias test -keyalg EC -groupname secp256r1 -storepass fixture -keystore "$tmp/key.p12" -dname CN=fixture >/dev/null 2>&1
 java -cp "$fixture" local.lightspeed.Fixture "$tmp/key.p12" "$tmp/shared" > "$tmp/pin" &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 for _ in {1..100}; do
-  test -s "$tmp/pin" && break
+  test "$(wc -l < "$tmp/pin")" -ge 2 && break
   sleep 0.1
 done
-test -s "$tmp/pin" || { echo "Fixture failed to start" >&2; exit 1; }
-dotnet run --project apps/windows/Tests/Wire.csproj --no-build -- "$(head -1 "$tmp/pin" | tr -d "\r")" "$tmp/shared"
+test "$(wc -l < "$tmp/pin")" -ge 2 || { echo "Fixture failed to start" >&2; exit 1; }
+dotnet run --project apps/windows/Tests/Wire.csproj --no-build -- "$(head -1 "$tmp/pin" | tr -d "\r")" "$tmp/shared" "$(sed -n '2p' "$tmp/pin" | tr -d "\r")"

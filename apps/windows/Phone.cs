@@ -23,7 +23,9 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
     public string Marker { get; private set; } = "";
     public bool Trusted { get; private set; }
     public void Dispose() => tcp.Dispose();
-    static string Encode(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+    // One request at a time per TLS connection, including its response.
+    readonly SemaphoreSlim requests = new(1, 1);
+    readonly byte[] frame = new byte[96 * 1024 + 4];
 
     public async Task Connect(string address, string? pin, Action<string> status, CancellationToken ct)
     {
@@ -40,8 +42,8 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
         if (pin == null)
         {
             token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(Pin + token));
-            var code = (BinaryPrimitives.ReadUInt32BigEndian(bytes) >> 8) % 10000;
+            var bytes = Encoding.UTF8.GetBytes(Pin + token);
+            var code = Core.PhoneCode(bytes, (nuint)bytes.Length);
             status($"Approve only if your phone shows {code:D4}");
         }
         else
@@ -60,23 +62,34 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
     }
 
     public async Task<byte[]> Call(string op, CancellationToken ct, string path = "", string to = "",
-        long offset = 0, int count = 0, byte[]? data = null)
+        long offset = 0, int count = 0, ReadOnlyMemory<byte>? data = null, Memory<byte>? destination = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(op is "hash" or "blocks1" ? 1800 : 45));
         var cancel = deadline.Token;
-        var header = Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"{op}\n{token}\n{Encode(path)}\n{Encode(to)}\n{offset}\n{data?.Length ?? count}"));
-        var frame = new byte[header.Length + 4];
-        BinaryPrimitives.WriteInt32BigEndian(frame, header.Length);
-        header.CopyTo(frame, 4);
+        if (op.Contains('\0') || token.Contains('\0') || path.Contains('\0') || to.Contains('\0'))
+            throw new InvalidDataException("Invalid request.");
+        await requests.WaitAsync(ct);
         try
         {
-            await tls.WriteAsync(frame, cancel);
-            if (data != null) await tls.WriteAsync(data, cancel);
+            var size = (int)Core.Frame(op, token, path, to, offset, data?.Length ?? count,
+                frame, (nuint)frame.Length);
+            if (size == 0) throw new InvalidDataException("Invalid request header.");
+            await tls.WriteAsync(frame.AsMemory(0, size), cancel);
+            if (data is { } payload) await tls.WriteAsync(payload, cancel);
             await tls.ReadExactlyAsync(frame.AsMemory(0, 4), cancel);
             int length = BinaryPrimitives.ReadInt32BigEndian(frame);
-            if (length is < -65536 or > 67108864) throw new InvalidDataException("Unexpected response.");
+            if (Core.ResponseValid(length) == 0 ||
+                (length >= 0 && destination is { } target && target.Length != length))
+            {
+                Dispose();
+                throw new InvalidDataException("Unexpected response length.");
+            }
+            if (length >= 0 && destination is { } buffer)
+            {
+                await tls.ReadExactlyAsync(buffer, cancel);
+                return [];
+            }
             var body = new byte[Math.Abs(length)];
             await tls.ReadExactlyAsync(body, cancel);
             if (length < 0)
@@ -90,6 +103,7 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
         { throw new LinkLost("Phone timed out.", new TimeoutException()); }
         catch (IOException ex) when (!ct.IsCancellationRequested)
         { throw new LinkLost("Connection interrupted.", ex); }
+        finally { requests.Release(); }
     }
 
     public static bool Safe(string name) => name.Length > 0 && name.TrimEnd(' ', '.') == name

@@ -19,10 +19,10 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
     public static async Task<string> RemoteHash(Phone phone, string path, CancellationToken ct) =>
         Encoding.ASCII.GetString(await phone.Call("hash", ct, path));
 
-    static async Task<byte[]> Blocks(Stream file, int block, CancellationToken ct)
+    static async Task<byte[]> Blocks(Stream file, byte[] buffer, CancellationToken ct)
     {
         using var hashes = new MemoryStream();
-        byte[] buffer = new byte[block];
+        int block = buffer.Length;
         file.Position = 0;
         while (file.Position < file.Length)
         {
@@ -60,10 +60,17 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
             int step = (int)Core.Block(Size);
             long partial = upload ? saved?.Size ?? 0 : file.Length;
             byte[] reuse = [];
+            if (partial < 0 || partial > Size) throw new InvalidDataException("Invalid partial size.");
+            byte[]? buffer = null;
             if (partial > 0)
             {
-                var local = await Blocks(file, step, ct);
-                var remote = await phone.Call("blocks1", ct, upload ? Part : Remote, count: step);
+                // Join both reads before reusing the stream or issuing another request.
+                buffer = new byte[(int)Math.Min(Size, step)];
+                var manifests = await Task.WhenAll(
+                    phone.Call("blocks1", ct, upload ? Part : Remote, count: step),
+                    Blocks(file, buffer, ct));
+                var remote = manifests[0];
+                var local = manifests[1];
                 reuse = Core.Reuse(Size, partial, upload ? local : remote, upload ? remote : local);
             }
             // WPD providers may buffer a whole write until Close. Never interleave
@@ -78,7 +85,8 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
                 if (reuse.Length == 0 || reuse[pos / step] == 0)
                 {
                     file.Position = pos;
-                    byte[] data = new byte[length];
+                    buffer ??= new byte[(int)Math.Min(Size, step)];
+                    var data = buffer.AsMemory(0, length);
                     if (upload) await file.ReadExactlyAsync(data, ct);
                     bool sent = false;
                     if (useUsb && (upload || pos / step % 2 == 0))
@@ -101,11 +109,10 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
                     {
                         var stats = $"{(upload ? "send" : "receive")},{wired},{pos - wired},{(useUsb ? 2 : 1)},{pos / step},{(Size + step - 1) / step}";
                         if (upload) await phone.Call("write", ct, Part, stats, offset: pos, data: data);
-                        else data = await phone.Call("read", ct, Remote, stats, offset: pos, count: length);
+                        else await phone.Call("read", ct, Remote, stats, offset: pos, count: length, destination: data);
                     }
                     if (!upload)
                     {
-                        if (data.Length != length) throw new InvalidDataException("Short read.");
                         await file.WriteAsync(data, ct);
                     }
                 }
@@ -113,8 +120,9 @@ record Item(string Local, string Remote, long Size, string Hash, Guid Id)
             }
         }
         if (Size == 0) progress(0, 0);
-        if (await LocalHash(upload ? Local : Temp, ct) != Hash ||
-            await RemoteHash(phone, upload ? Part : Remote, ct) != Hash)
+        var hashes = await Task.WhenAll(RemoteHash(phone, upload ? Part : Remote, ct),
+            LocalHash(upload ? Local : Temp, ct));
+        if (hashes[0] != Hash || hashes[1] != Hash)
             throw new InvalidOperationException("Verification failed. Resume to repair damaged blocks.");
         if (upload) await phone.Call("move", ct, Part, Remote);
         else File.Move(Temp, Local);

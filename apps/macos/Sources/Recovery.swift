@@ -213,14 +213,14 @@ extension Wireless {
     defer { group.wait() }
     let length = upload ? size : partial
     var local = Data()
+    var bytes = Data(count: Int(min(block, length)))
     var offset: UInt64 = 0
     while offset < length {
       try control?.checkpoint()
       let n = Int(min(block, length - offset))
-      var bytes = Data(count: n)
       guard bytes.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
       else { throw Failure("Cannot read saved transfer.") }
-      local.append(contentsOf: SHA256.hash(data: bytes))
+      local.append(contentsOf: SHA256.hash(data: bytes.prefix(n)))
       offset += UInt64(n)
     }
     group.wait()
