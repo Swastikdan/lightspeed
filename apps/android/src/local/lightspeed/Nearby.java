@@ -201,9 +201,14 @@ final class Nearby {
           if (op.equals("probe")) {
             InetAddress target = null;
             if (ip != null && ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
-              try {
-                target = InetAddress.getByName(ip);
-              } catch (UnknownHostException ignored) {
+              // Parse literals locally so invalid octets never trigger DNS on the control thread.
+              String[] parts = ip.split("\\.");
+              byte[] address = new byte[4];
+              for (int i = 0; i < parts.length; i++) {
+                int octet = Integer.parseInt(parts[i]);
+                if (octet > 255) break;
+                address[i] = (byte) octet;
+                if (i == 3) target = InetAddress.getByAddress(address);
               }
             }
             if (target == null || !local(target)) {
