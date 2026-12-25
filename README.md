@@ -273,6 +273,16 @@ Lightspeed is built for community contributions — everyone is welcome to help 
 - **Review & merge timing:** PRs will be reviewed and merged, though it may take some time.
 - **Need your changes right away?** Don't wait on a merge or release — just follow the [Build locally with CreateKit](#build-locally-with-createkit) instructions above (`./createkit/build.sh`) to build and run your own copy of Lightspeed immediately.
 
+### F-Droid
+
+The [F-Droid submission](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/63286) is awaiting review. It uses the same Android package ID, `local.lightspeed`. Run
+`LIGHTSPEED_VERSION=0.0.10 LIGHTSPEED_BUILD=10 bash apps/android/check-fdroid.sh`
+to build and check the unsigned APK in `apps/android/dist/Lightspeed-unsigned.apk`.
+This variant omits the installer permission, APK provider and self-update client.
+F-Droid signs the APK and handles updates after acceptance. Switching between
+F-Droid and direct downloads requires uninstalling the differently signed build
+and pairing again. The submission recipe lives in `docs/fdroid/local.lightspeed.yml`.
+
 ## License
 
 Lightspeed is released under the [MIT License](LICENSE). macOS builds dynamically link and bundle `libmtp` and `libusb` (licenses included inside `Lightspeed.app/Contents/Resources/`).

@@ -31,4 +31,4 @@ case "${1:-check}" in
   write) args=(--replace) ;;
   *) exit 2 ;;
 esac
-find src tests -name '*.java' -print0 | xargs -0 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$jar" "${args[@]}"
+find src tests fdroid -name '*.java' -print0 | xargs -0 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$jar" "${args[@]}"
