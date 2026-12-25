@@ -7,6 +7,7 @@ on:
       - 'apps/windows/**'
       - 'apps/nearby/**'
       - 'apps/core/**'
+      - 'tests/vectors/**'
       - '.github/workflows/windows.yml'
   push:
     branches: [main]

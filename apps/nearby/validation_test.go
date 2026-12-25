@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,5 +69,34 @@ func TestRePairRequiresReceiptApproval(t *testing.T) {
 	}
 	if !asked {
 		t.Fatal("re-pair reused previous acceptance")
+	}
+}
+
+func TestSharedVectors(t *testing.T) {
+	var v struct {
+		Sender, Receipt string
+		Offer           Offer
+		Paths           map[string]bool
+		Codes           map[uint32]string
+	}
+	data, err := os.ReadFile("../../tests/vectors/core.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := v.Offer.validate(); err != nil || n != 7 || receiptID(v.Sender, v.Offer) != v.Receipt {
+		t.Fatal("receipt mismatch", err)
+	}
+	for p, ok := range v.Paths {
+		if portablePath(p) != ok {
+			t.Errorf("path %q", p)
+		}
+	}
+	for n, code := range v.Codes {
+		if approvalCode(n) != code {
+			t.Errorf("code %d", n)
+		}
 	}
 }

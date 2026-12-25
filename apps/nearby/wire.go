@@ -100,7 +100,7 @@ func (n *Node) secure(c net.Conn, pin string) (wire, string, string, error) {
 	if e != nil {
 		return wire{}, "", "", e
 	}
-	return wire{conn}, digest(state.PeerCertificates[0].Raw), fmt.Sprintf("%06d", binary.BigEndian.Uint32(material)%1000000), nil
+	return wire{conn}, digest(state.PeerCertificates[0].Raw), approvalCode(binary.BigEndian.Uint32(material)), nil
 }
 func (n *Node) send(j Job, p Peer) error {
 	if p.ID != j.Target.ID || !localIP(net.ParseIP(p.IP)) {
@@ -354,6 +354,8 @@ func (n *Node) receive(c net.Conn) {
 	w.write(reply{State: "complete"})
 	n.emit(Event{Type: "complete", Total: total, Text: "Received from " + p.Name + " in Downloads/" + folder})
 }
+func approvalCode(n uint32) string { return fmt.Sprintf("%06d", n%1000000) }
+
 func receiptID(id string, o Offer) string {
 	b, _ := json.Marshal(o)
 	return digest(append([]byte(id), b...))

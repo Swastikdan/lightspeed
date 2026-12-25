@@ -17,6 +17,10 @@ import javax.net.ssl.*;
 import org.json.*;
 
 final class NearbyTLS {
+  static String approvalCode(int value) {
+    return String.format(Locale.ROOT, "%06d", Integer.toUnsignedLong(value) % 1000000);
+  }
+
   final String id;
   final X509Certificate certificate;
   final PrivateKey key;
@@ -198,11 +202,7 @@ final class NearbyTLS {
         require(!client || peer.equals(pin), "Device identity changed");
         byte[] material = exporter.export(created);
         require(material != null && material.length == 4, "Could not verify pairing");
-        code =
-            String.format(
-                Locale.ROOT,
-                "%06d",
-                Integer.toUnsignedLong(ByteBuffer.wrap(material).getInt()) % 1000000);
+        code = approvalCode(ByteBuffer.wrap(material).getInt());
         created.setSoTimeout(180000);
         in = new DataInputStream(created.getInputStream());
         out = new DataOutputStream(created.getOutputStream());

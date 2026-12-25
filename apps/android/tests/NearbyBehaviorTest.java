@@ -19,6 +19,30 @@ public final class NearbyBehaviorTest {
   }
 
   public static void main(String[] args) throws Exception {
+    JSONObject vectors =
+        new JSONObject(Files.readString(Paths.get("../../tests/vectors/core.json")));
+    JSONObject offer = vectors.getJSONObject("offer");
+    check(validate(offer) == 7, "offer total");
+    check(
+        receipt(vectors.getString("sender"), offer).equals(vectors.getString("receipt")),
+        "receipt");
+    JSONObject codes = vectors.getJSONObject("codes");
+    for (Iterator<String> keys = codes.keys(); keys.hasNext(); ) {
+      String key = keys.next();
+      check(
+          NearbyTLS.approvalCode(Integer.parseUnsignedInt(key)).equals(codes.getString(key)), key);
+    }
+    JSONObject cases = vectors.getJSONObject("paths");
+    for (Iterator<String> keys = cases.keys(); keys.hasNext(); ) {
+      String key = keys.next();
+      offer.getJSONArray("Files").getJSONObject(1).put("Path", key);
+      try {
+        validate(offer);
+        check(cases.getBoolean(key), "accepted " + key);
+      } catch (Hold rejected) {
+        check(!cases.getBoolean(key), "rejected " + key);
+      }
+    }
     Security.insertProviderAt(Conscrypt.newProvider(), 1);
     Path base = Paths.get(args[0]).resolve("behavior");
     Files.createDirectories(base);

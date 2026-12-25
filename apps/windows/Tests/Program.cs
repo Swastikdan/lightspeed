@@ -2,6 +2,9 @@ using Lightspeed;
 using System.Security.Cryptography;
 using System.Text.Json;
 
+using var vectors = JsonDocument.Parse(File.ReadAllText("tests/vectors/core.json"));
+foreach (var row in vectors.RootElement.GetProperty("blocks").EnumerateObject())
+    if (Core.Block(long.Parse(row.Name)) != row.Value.GetInt64()) throw new Exception("Block size mismatch");
 var ct = CancellationToken.None;
 var pin = args[0];
 var root = args[1];

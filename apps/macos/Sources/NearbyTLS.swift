@@ -121,7 +121,7 @@ final class NearbyChannel {
       let secret = sec_protocol_metadata_create_secret(metadata, label.utf8.count, label, 4)
     else { throw Failure("Cannot authenticate Nearby connection") }
     let code = Data(secret as DispatchData).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-    return (peer, String(format: "%06u", code % 1_000_000))
+    return (peer, approvalCode(code))
   }
 
   func read(_ count: Int, timeout: Int = 90) throws -> Data {
@@ -161,3 +161,5 @@ final class NearbyChannel {
     return try JSONDecoder().decode(type, from: read(size, timeout: 180))
   }
 }
+
+func approvalCode(_ code: UInt32) -> String { String(format: "%06u", code % 1_000_000) }

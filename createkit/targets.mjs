@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 
 const git = (...args) => execFileSync('git', args, { maxBuffer: 32 * 1024 * 1024 })
-const shared = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json', 'VERSION']
+const shared = [
+  'tests/vectors',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'turbo.json',
+  'VERSION',
+]
 const inputs = {
   android: ['apps/android', 'apps/nearby', 'apps/macos/Tests/Nearby/interop_test.go'],
   macos: [
