@@ -168,10 +168,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.staged == 'true'
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
   publish:
-    needs: [prepare, build, sign-mac]
+    needs: [prepare, build, sign-mac, windows]
     if: >-
       !cancelled() && needs.build.result == 'success' &&
+      (needs.prepare.outputs.staged != 'true' || needs.windows.result == 'success') &&
       (needs.sign-mac.result == 'success' ||
        (needs.build.outputs.macos == 'false' && needs.build.outputs.android == 'true'))
     runs-on: ubuntu-latest
@@ -194,6 +202,12 @@ jobs:
         with:
           name: lightspeed-android
           path: android-downloads
+      - name: Restore Windows Alpha for staged releases
+        if: needs.windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Lightspeed-win-x64
+          path: windows
       - name: Verify and select release assets
         working-directory: dist
         env:
@@ -210,6 +224,10 @@ jobs:
             test -s Lightspeed.apk
           else
             rm -f Lightspeed.apk
+          fi
+          if [[ "${{ needs.windows.result }}" == success ]]; then
+            (cd ../windows && sha256sum -c Lightspeed-win-x64.zip.sha256)
+            cp ../windows/Lightspeed-win-x64.zip .
           fi
           sha256sum Lightspeed* > SHA256SUMS.txt
       - name: Publish the merged PR's release notes and verified builds

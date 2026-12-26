@@ -149,6 +149,11 @@ extension NearbyService {
       offer.Sync.map { "Lightspeed-Sync-" + nearbyHash(Data((id + $0).utf8)).prefix(16) }
       ?? "Lightspeed-" + key.prefix(16)
     if existing == "complete" { try channel.send(NearbyReply(State: "complete")); return }
+    // Only the identity authenticated by this TLS channel may use a local grant.
+    // Do not turn an automatic decision into a lasting manual receipt on retry.
+    let automatic = !pair && state.sync {
+      !hidden && devices[id]?.Known == true && automaticReceivers.contains(id)
+    }
     if offer.Sync != nil {
       let grant = folder + ".grant"
       if !known || (try? load(String.self, grant)) != id {
@@ -161,7 +166,7 @@ extension NearbyService {
         }
         try store(id, grant)
       }
-    } else if existing != "accepted" {
+    } else if !automatic && existing != "accepted" {
       guard
         approve(
           "Receive \(hello.Count) items (\(formatBytes(UInt64(total)))) from \(peer.displayName) in Downloads? First item: \(Self.label(offer.Files[0].Path))"

@@ -3,6 +3,57 @@ import Security
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Pairing tokens are plaintext. Keep the directory private even while replacing the file.
+final class PairingStore {
+  private let directory: URL
+  private var file: URL { directory.appendingPathComponent("devices.json") }
+  private let lock = NSLock()
+
+  init(directory: URL) { self.directory = directory }
+
+  private func read() throws -> [String: String] {
+    do {
+      return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+    } catch CocoaError.fileReadNoSuchFile {
+      return [:]
+    }
+  }
+
+  private func write(_ tokens: [String: String]) throws {
+    try fm.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    let staged = directory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: staged) }
+    try JSONEncoder().encode(tokens).write(to: staged, options: .withoutOverwriting)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+    guard rename(staged.path, file.path) == 0 else { throw Failure("Could not save pairings.") }
+  }
+
+  func token(for pin: String) -> String? {
+    lock.withLock { try? read()[pin] }
+  }
+
+  func set(_ token: String?, for pin: String) throws {
+    try lock.withLock {
+      var tokens = try read()
+      tokens[pin] = token
+      try write(tokens)
+    }
+  }
+
+  func migrate(_ pins: [String], lookup: (String) -> String?) throws -> Bool {
+    try lock.withLock {
+      // An empty file also marks migration complete, including after Forget All.
+      guard !fm.fileExists(atPath: file.path), !pins.isEmpty else { return false }
+      var tokens = [String: String]()
+      for pin in Set(pins) { tokens[pin] = lookup(pin) }
+      try write(tokens)
+      return tokens.count < Set(pins).count
+    }
+  }
+}
+
 enum Navigation { case visit, back, forward }
 struct History<Location: Equatable> {
   private(set) var past = [Location]()
@@ -54,13 +105,52 @@ final class Browser: ObservableObject {
   @Published var wirelessAddress: String?
   @Published var testResult: String?
   private var streamServer: StreamServer?
+  private var activeStreamURL: URL?
   private lazy var previewWindow: FilePreview = {
     let panel = FilePreview(
       contentRect: .zero, styleMask: [.titled, .closable, .resizable],
       backing: .buffered, defer: true)
     panel.isReleasedWhenClosed = false
+    panel.onClose = { [weak self] in
+      guard let self, let url = self.activeStreamURL else { return }
+      self.activeStreamURL = nil
+      self.streamServer?.unregister(url)
+    }
     return panel
   }()
+
+  private func makeUSBStreamReader(itemID: UInt32, expectedSession: UUID) -> StreamReader {
+    final class USBStreamReader: StreamReader {
+      private let owner: Browser
+      private let itemID: UInt32
+      private let expectedSession: UUID
+      private let lock = NSLock()
+      private var closed = false
+      init(owner: Browser, itemID: UInt32, expectedSession: UUID) {
+        self.owner = owner
+        self.itemID = itemID
+        self.expectedSession = expectedSession
+      }
+      func read(path: String, offset: UInt64, count: Int) throws -> Data {
+        if lock.withLock({ closed }) { throw Failure("Stream closed.") }
+        var result: Result<Data, Error>!
+        owner.queue.sync {
+          if lock.withLock({ closed }) {
+            result = .failure(Failure("Stream closed."))
+            return
+          }
+          guard owner.phone.session == expectedSession, owner.phone.wifi == nil, !owner.busy else {
+            result = .failure(Failure("Stream interrupted."))
+            return
+          }
+          result = Result { try owner.phone.readRange(itemID, offset: offset, count: count) }
+        }
+        return try result.get()
+      }
+      func close() { lock.withLock { closed = true } }
+    }
+    return USBStreamReader(owner: self, itemID: itemID, expectedSession: expectedSession)
+  }
 
   func preview(_ item: Entry) {
     guard !item.directory else { return }
@@ -71,18 +161,60 @@ final class Browser: ObservableObject {
       return
     }
     guard online, !busy else { return }
-    if !wireless || !media {
+    let downloadFallback = { [weak self] in
+      guard let self else { return }
       let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       do {
         try validate(item.name)
         try fm.createDirectory(
           at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        promise([item])(dir) { [weak self] error in
+        self.promise([item])(dir) { [weak self] error in
           guard let self, error == nil else { try? fm.removeItem(at: dir); return }
           self.previewWindow.show(
             dir.appendingPathComponent(item.name), name: item.name, media: media, temporary: dir)
         }
       } catch { self.error = error.localizedDescription }
+    }
+    if !media {
+      downloadFallback()
+      return
+    }
+    if !wireless {
+      guard let key = session else { return }
+      queue.async { [weak self] in
+        guard let self, self.phone.session == key, self.phone.wifi == nil else { return }
+        let canStream = self.phone.supportsPartialRead
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.session == key, !self.busy, !self.wireless else { return }
+          guard canStream else {
+            downloadFallback()
+            return
+          }
+          do {
+            let server = StreamServer(chunkSize: 512 * 1024) { [weak self] in
+              guard let self else {
+                final class Closed: StreamReader {
+                  func read(path: String, offset: UInt64, count: Int) throws -> Data {
+                    throw Failure("Stream closed.")
+                  }
+                  func close() {}
+                }
+                return Closed()
+              }
+              return self.makeUSBStreamReader(itemID: item.id, expectedSession: key)
+            }
+            self.streamServer?.stop()
+            self.streamServer = server
+            let url = try server.register(
+              remotePath: String(item.id), name: item.name, size: item.size)
+            self.message = "Streaming \(item.name)…"
+            self.previewWindow.show(url, name: item.name, media: true)
+            self.activeStreamURL = url
+          } catch {
+            self.error = error.localizedDescription
+          }
+        }
+      }
       return
     }
     guard let link = phone.wifi else {
@@ -101,6 +233,7 @@ final class Browser: ObservableObject {
       let url = try streamServer!.register(remotePath: remotePath, name: item.name, size: item.size)
       message = "Streaming \(item.name)…"
       previewWindow.show(url, name: item.name, media: true)
+      activeStreamURL = url
     } catch {
       self.error = error.localizedDescription
     }
@@ -178,7 +311,7 @@ final class Browser: ObservableObject {
   func forgetDevice(_ device: TargetDevice) {
     let defaults = UserDefaults.standard
     if let pin = device.pin {
-      do { try Self.removeCredential(pin) } catch {
+      do { try Self.pairings.set(nil, for: pin) } catch {
         message = error.localizedDescription
         return
       }
@@ -457,39 +590,32 @@ final class Browser: ObservableObject {
   private var polling = false
   private var pollMisses = 0
   // Persist a separate random credential only after both devices approve trust.
-  private static func credentialQuery(_ pin: String) -> [String: Any] {
-    [
+  private static let pairings = PairingStore(
+    directory: fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Lightspeed/Pairings", isDirectory: true))
+
+  private static func legacyToken(_ pin: String) -> String? {
+    // These entries used the legacy login keychain, which can ignore modern
+    // per-query UI flags. Only read if interaction can be disabled and restored.
+    var allowed = DarwinBoolean(false)
+    guard SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess,
+      SecKeychainSetUserInteractionAllowed(false) == errSecSuccess
+    else { return nil }
+    defer { _ = SecKeychainSetUserInteractionAllowed(allowed.boolValue) }
+    let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "Lightspeed device pairing",
       kSecAttrAccount as String: digest(Data(pin.utf8)),
+      kSecReturnData as String: true,
     ]
-  }
-
-  private static func removeCredential(_ pin: String) throws {
-    let status = SecItemDelete(credentialQuery(pin) as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw Failure("Could not remove pairing from Keychain.")
-    }
-  }
-
-  private static func saveCredential(_ token: String, for pin: String) throws {
-    let query = credentialQuery(pin)
-    let value = [kSecValueData as String: Data(token.utf8)]
-    var status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
-    if status == errSecDuplicateItem {
-      status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
-    }
-    guard status == errSecSuccess else { throw Failure("Could not save pairing in Keychain.") }
-  }
-
-  private static func savedToken(_ pin: String) -> String? {
-    var query = credentialQuery(pin)
-    query[kSecReturnData as String] = true
     var result: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &result)
-    guard status == errSecSuccess, let data = result as? Data, data.count == 64 else { return nil }
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+      let data = result as? Data, data.count == 64
+    else { return nil }
     return String(data: data, encoding: .ascii)
   }
+
+  private static func savedToken(_ pin: String) -> String? { pairings.token(for: pin) }
 
   private static func pairingToken(_ pin: String) throws -> String {
     if let saved = savedToken(pin) { return saved }
@@ -522,9 +648,9 @@ final class Browser: ObservableObject {
     }
     guard accepted else { throw Failure("Pairing cancelled.") }
     if link.trusted {
-      try Self.saveCredential(wire.token, for: wire.pin)
+      try Self.pairings.set(wire.token, for: wire.pin)
     } else {
-      try Self.removeCredential(wire.pin)
+      try Self.pairings.set(nil, for: wire.pin)
     }
   }
   private var cableSuppressed = false
@@ -617,6 +743,9 @@ final class Browser: ObservableObject {
     let key = phone.session
     let stores = phone.volumes
     DispatchQueue.main.async {
+      self.streamServer?.stop()
+      self.streamServer = nil
+      self.activeStreamURL = nil
       self.discovery.stop()
       self.pollMisses = 0
       self.nextCheck = .distantPast
@@ -699,6 +828,9 @@ final class Browser: ObservableObject {
           else { return }
           auth = token
         }
+        let savedAddress = self.savedDevices.first {
+          $0.pin == current.fingerprint && $0.autoReconnect == true
+        }?.address
         self.connecting = true
         self.queue.async {
           do {
@@ -708,10 +840,22 @@ final class Browser: ObservableObject {
               (link, name) = try self.phone.pairCable(current, token: auth)
             } else {
               // Automatic cable upgrades must never invoke Android's pairing dialog.
-              link = Wireless(Wire(current.address, current.fingerprint, auth))
+              // The USB marker can predate a Wi-Fi change. Prefer the last working
+              // address for this pin and fall back before sending any credentials.
+              if let savedAddress, savedAddress != current.address, CableOffer.validIP(savedAddress),
+                let saved = try? current.openSavedLink(savedAddress, token: auth)
+              {
+                link = saved
+              } else {
+                link = Wireless(Wire(current.address, current.fingerprint, auth))
+              }
               name = try link.connect(resume: true)
-              guard link.marker == current.marker else {
-                throw Failure("Phone sharing session changed.")
+              if link.marker != current.marker {
+                // Old sharing markers can survive a phone network change. Only
+                // attach USB if it also carries this authenticated session.
+                guard let active = try self.phone.offer(matching: link.marker),
+                  active.fingerprint == current.fingerprint
+                else { throw Failure("Phone sharing session changed.") }
               }
             }
             try self.attach(link, name: name, cable: true, interactive: interactive)
@@ -1002,6 +1146,7 @@ final class Browser: ObservableObject {
   private func lostPhone() {
     streamServer?.stop()
     streamServer = nil
+    activeStreamURL = nil
     browsingLink = nil
     currentPin = nil
     cableStatus = ""
@@ -1037,6 +1182,13 @@ final class Browser: ObservableObject {
     }
     browse(folder)
     guard autoConnect else { return }
+    do {
+      if try Self.pairings.migrate(savedDevices.compactMap(\.pin), lookup: Self.legacyToken) {
+        message = "Pair again with any saved phone that doesn’t reconnect automatically."
+      }
+    } catch {
+      message = "Could not import saved pairings. " + error.localizedDescription
+    }
     watchNetwork()
     check()
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in

@@ -688,9 +688,9 @@ private struct TransferCenter: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
               Button(model.copying ? "Queue" : "Resume") { model.retry(job) }
-                .buttonStyle(.borderedProminent).tint(blue)
+                .buttonStyle(.borderedProminent).tint(Color(red: 0.012, green: 0.537, blue: 1))
                 .disabled(resumeDisabled)
-              Button("Discard…") { discard = job }.disabled(discardDisabled)
+              Button("Discard") { discard = job }.disabled(discardDisabled)
             }.fixedSize()
           }.padding(.vertical, 2)
         }

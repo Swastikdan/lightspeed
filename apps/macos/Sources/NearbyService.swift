@@ -2,7 +2,7 @@ import Foundation
 import Network
 
 enum NearbyEvent {
-  case peers([NearbyDevice], Bool, String)
+  case peers([NearbyDevice], Bool, String, Set<String>)
   case status(String, Double?)
   case job(String, String?)
   case sync(String, String?)
@@ -18,6 +18,7 @@ final class NearbyService {
   let emit: (NearbyEvent) -> Void
   let approve: (String) -> Bool
   var devices = [String: NearbyDevice]()
+  private(set) var automaticReceivers = Set<String>()
   var seen = [String: Date]()
   var hidden = false
   var listener: NWListener?
@@ -47,6 +48,11 @@ final class NearbyService {
       devices = try load([String: NearbyDevice].self, "devices.json")
     }
     hidden = (try? load(Bool.self, "hidden.json")) ?? false
+    for (id, peer) in devices where peer.Known && validNearbyID(id) {
+      if (try? load(String.self, "receive-" + id + ".grant")) == id {
+        automaticReceivers.insert(id)
+      }
+    }
   }
   static func label(_ text: String) -> String {
     String(text.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(64))
@@ -129,7 +135,19 @@ final class NearbyService {
             }
             try startSync(paths[0], peer)
           case "unsync": try stopSync(id)
+          case "receive-auto", "receive-ask":
+            guard devices[id]?.Known == true else { throw NearbyFailure("Pair the device first") }
+            let grant = "receive-" + id + ".grant"
+            if op == "receive-auto" {
+              try store(id, grant)
+              automaticReceivers.insert(id)
+            } else {
+              if fm.fileExists(atPath: path(grant).path) { try fm.removeItem(at: path(grant)) }
+              automaticReceivers.remove(id)
+            }
+            list()
           case "forget":
+            automaticReceivers.remove(id)
             for file in files(".grant") where (try? load(String.self, file)) == id {
               try fm.removeItem(at: path(file))
             }

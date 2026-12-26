@@ -407,6 +407,7 @@ import AVKit
 import Quartz
 
 final class FilePreview: NSPanel {
+  var onClose: (() -> Void)?
   private var temporaryFolder: URL?
   private var observation: NSKeyValueObservation?
   override var canBecomeKey: Bool { true }
@@ -420,6 +421,7 @@ final class FilePreview: NSPanel {
     super.sendEvent(event)
   }
   override func close() {
+    let hadContent = contentView != nil
     observation = nil
     (contentView as? AVPlayerView)?.player?.pause()
     (contentView as? QLPreviewView)?.close()
@@ -427,6 +429,7 @@ final class FilePreview: NSPanel {
     super.close()
     if let temporaryFolder { try? fm.removeItem(at: temporaryFolder) }
     temporaryFolder = nil
+    if hadContent { onClose?() }
   }
   func show(_ url: URL, name: String, media: Bool, temporary: URL? = nil) {
     if isVisible { close() }

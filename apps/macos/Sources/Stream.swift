@@ -3,8 +3,26 @@ import Network
 import Security
 import UniformTypeIdentifiers
 
+protocol StreamReader: AnyObject {
+  func read(path: String, offset: UInt64, count: Int) throws -> Data
+  func close()
+}
+
+private final class WireStreamReader: StreamReader {
+  private let wire: Wire
+  init(ip: String, pin: String, authToken: String) {
+    self.wire = Wire(ip, pin, authToken)
+  }
+  func read(path: String, offset: UInt64, count: Int) throws -> Data {
+    try wire.call("read", path, offset: offset, count: count, timeout: 30)
+  }
+  func close() {
+    wire.close()
+  }
+}
+
 // Loopback-only HTTP Range server so QuickTime, VLC, Preview, or Safari can stream
-// phone files directly over pinned TLS without downloading the whole file first.
+// phone files directly over pinned TLS or USB MTP without downloading the whole file first.
 final class StreamServer {
   struct EntryInfo {
     let remotePath: String
@@ -13,24 +31,42 @@ final class StreamServer {
     let mime: String
   }
 
+  private final class ActiveStream {
+    let id = UUID()
+    let key: String
+    let reader: StreamReader
+    let conn: NWConnection
+    var cancelled = false
+    init(key: String, reader: StreamReader, conn: NWConnection) {
+      self.key = key
+      self.reader = reader
+      self.conn = conn
+    }
+  }
+
   private let lock = NSLock()
   private var listener: NWListener?
   private var port: UInt16 = 0
   private var token = ""
   private var entries = [String: EntryInfo]()
+  private var active = [String: [UUID: ActiveStream]]()
   private let queue = DispatchQueue(label: "lightspeed.stream", attributes: .concurrent)
-  private let ip: String
-  private let pin: String
-  private let authToken: String
+  private let chunkSize: Int
+  private let makeReader: () -> StreamReader
   private var stopped = false
 
-  init(ip: String, pin: String, authToken: String) {
-    self.ip = ip
-    self.pin = pin
-    self.authToken = authToken
+  init(chunkSize: Int = 1024 * 1024, makeReader: @escaping () -> StreamReader) {
+    self.chunkSize = max(64 * 1024, chunkSize)
+    self.makeReader = makeReader
     var bytes = [UInt8](repeating: 0, count: 16)
     _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
     self.token = bytes.map { String(format: "%02x", $0) }.joined()
+  }
+
+  convenience init(ip: String, pin: String, authToken: String) {
+    self.init(chunkSize: 1024 * 1024) {
+      WireStreamReader(ip: ip, pin: pin, authToken: authToken)
+    }
   }
 
   func start() throws -> UInt16 {
@@ -88,13 +124,37 @@ final class StreamServer {
     return url
   }
 
+  func unregister(_ url: URL) {
+    let segs = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+    guard segs.count >= 2, segs[0] == token else { return }
+    let key = segs[1]
+    let toClose = lock.withLock { () -> [ActiveStream] in
+      entries.removeValue(forKey: key)
+      guard let sessions = active.removeValue(forKey: key) else { return [] }
+      for session in sessions.values { session.cancelled = true }
+      return Array(sessions.values)
+    }
+    for session in toClose {
+      session.reader.close()
+      session.conn.cancel()
+    }
+  }
+
   func stop() {
-    lock.withLock {
+    let toClose = lock.withLock { () -> [ActiveStream] in
       stopped = true
       listener?.cancel()
       listener = nil
       port = 0
       entries.removeAll()
+      let sessions = active.values.flatMap(\.values)
+      for session in sessions { session.cancelled = true }
+      active.removeAll()
+      return Array(sessions)
+    }
+    for session in toClose {
+      session.reader.close()
+      session.conn.cancel()
     }
   }
 
@@ -169,7 +229,8 @@ final class StreamServer {
       sendSimple(conn, status: "403 Forbidden")
       return
     }
-    let info = lock.withLock { entries[segs[1]] }
+    let key = segs[1]
+    let info = lock.withLock { entries[key] }
     guard let info else {
       sendSimple(conn, status: "404 Not Found")
       return
@@ -219,55 +280,101 @@ final class StreamServer {
       return
     }
 
-    // Dedicated TLS socket per active stream so seeking/playing never blocks browsing.
-    let wire = Wire(ip, pin, authToken)
+    // Dedicated reader per active stream so seeking/playing never blocks browsing.
+    let reader = makeReader()
+    let session = ActiveStream(key: key, reader: reader, conn: conn)
+    let accepted = lock.withLock { () -> Bool in
+      guard !stopped, entries[key] != nil else { return false }
+      active[key, default: [:]][session.id] = session
+      return true
+    }
+    guard accepted else {
+      reader.close()
+      conn.cancel()
+      return
+    }
+    conn.stateUpdateHandler = { [weak self] state in
+      switch state {
+      case .cancelled, .failed:
+        self?.cancelSession(session)
+      default:
+        break
+      }
+    }
     conn.send(
       content: headerBytes,
       completion: .contentProcessed { [weak self] sendErr in
         guard let self, sendErr == nil else {
-          wire.close()
-          conn.cancel()
+          self?.finishSession(session, sendComplete: false)
           return
         }
         self.streamChunks(
-          conn: conn, wire: wire, path: info.remotePath, cursor: start, end: end)
+          session: session, path: info.remotePath, cursor: start, end: end)
       })
   }
 
+  private func cancelSession(_ session: ActiveStream) {
+    let shouldClose = lock.withLock { () -> Bool in
+      if session.cancelled { return false }
+      session.cancelled = true
+      active[session.key]?.removeValue(forKey: session.id)
+      if active[session.key]?.isEmpty == true { active.removeValue(forKey: session.key) }
+      return true
+    }
+    if shouldClose {
+      session.reader.close()
+    }
+  }
+
+  private func finishSession(_ session: ActiveStream, sendComplete: Bool) {
+    lock.withLock {
+      session.cancelled = true
+      active[session.key]?.removeValue(forKey: session.id)
+      if active[session.key]?.isEmpty == true { active.removeValue(forKey: session.key) }
+    }
+    session.reader.close()
+    if sendComplete {
+      session.conn.send(
+        content: nil, isComplete: true,
+        completion: .contentProcessed { _ in session.conn.cancel() })
+    } else {
+      session.conn.cancel()
+    }
+  }
+
   private func streamChunks(
-    conn: NWConnection, wire: Wire, path: String, cursor: UInt64, end: UInt64
+    session: ActiveStream, path: String, cursor: UInt64, end: UInt64
   ) {
-    if lock.withLock({ stopped }) || cursor > end {
-      wire.close()
-      conn.send(
-        content: nil, isComplete: true, completion: .contentProcessed { _ in conn.cancel() })
+    if lock.withLock({ stopped || session.cancelled }) {
+      finishSession(session, sendComplete: false)
       return
     }
-    let chunkSize = Int(min(UInt64(1024 * 1024), end - cursor + 1))
+    if cursor > end {
+      finishSession(session, sendComplete: true)
+      return
+    }
+    let want = Int(min(UInt64(chunkSize), end - cursor + 1))
     let data: Data
     do {
-      data = try wire.call("read", path, offset: cursor, count: chunkSize, timeout: 30)
+      data = try session.reader.read(path: path, offset: cursor, count: want)
     } catch {
-      wire.close()
-      conn.cancel()
+      finishSession(session, sendComplete: false)
       return
     }
-    guard !data.isEmpty else {
-      wire.close()
-      conn.cancel()
+    guard !data.isEmpty, !lock.withLock({ stopped || session.cancelled }) else {
+      finishSession(session, sendComplete: false)
       return
     }
     let nextCursor = cursor + UInt64(data.count)
-    conn.send(
+    session.conn.send(
       content: data,
       completion: .contentProcessed { [weak self] err in
-        guard let self, err == nil else {
-          wire.close()
-          conn.cancel()
+        guard let self, err == nil, !self.lock.withLock({ self.stopped || session.cancelled }) else {
+          self?.finishSession(session, sendComplete: false)
           return
         }
         self.queue.async {
-          self.streamChunks(conn: conn, wire: wire, path: path, cursor: nextCursor, end: end)
+          self.streamChunks(session: session, path: path, cursor: nextCursor, end: end)
         }
       })
   }

@@ -3,14 +3,15 @@ import Footer from '../components/Footer.astro'
 import Header from '../components/Header.astro'
 import Layout from '../layouts/Layout.astro'
 
-const releases = 'https://github.com/Swastikdan/lightspeed/releases'
+import { releasesUrl as releases } from '../releases'
+import { downloadUrl } from '../snapshot'
+
 const files = [
   {
     title: 'macOS',
     system: 'Apple Silicon · macOS 26+',
     name: 'Lightspeed-macOS.dmg',
     type: 'DMG',
-    href: `${releases}/latest/download/Lightspeed-macOS.dmg`,
     instructions:
       'Open the disk image and drag Lightspeed to Applications. Eject the image, then open Lightspeed from Applications.',
     icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
@@ -21,9 +22,8 @@ const files = [
     system: 'Alpha · Windows 10/11 · x64',
     name: 'Lightspeed-win-x64.zip',
     type: 'ZIP',
-    href: `${releases}/latest/download/Lightspeed-win-x64.zip`,
     instructions:
-      'Alpha build: extract the entire ZIP archive before launching Lightspeed.exe. Supports Nearby sharing, resumable transfers, and optional Explorer Send to integration.',
+      'Install the .NET 10 Desktop Runtime (x64), then extract the entire ZIP before launching Lightspeed.exe. Supports Nearby sharing, resumable transfers, and optional Explorer Send to integration.',
     icon: 'M3 5l8-1v7H3z M13 3.7l8-1.2V11h-8z M3 13h8v7l-8-1z M13 13h8v8.5l-8-1.2z',
   },
   {
@@ -31,7 +31,6 @@ const files = [
     system: 'Android 12+',
     name: 'Lightspeed.apk',
     type: 'APK',
-    href: 'https://flux.swastik.workers.dev/games/lightspeed/android/latest',
     instructions:
       'One APK supports all processor architectures. Open the APK from Files. Allow installation from this source if prompted, then grant All files access to share your files.',
     icon: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18h2',
@@ -78,7 +77,7 @@ const files = [
           </div>
           <p class="mt-1 text-sm text-zinc-400">{file.system}</p>
           <a
-            href={file.href}
+            href={downloadUrl(file.name)}
             data-download={file.name}
             class="mt-6 rounded-lg bg-white px-4 py-3 text-center text-sm font-semibold text-black hover:bg-zinc-200"
           >
@@ -110,7 +109,7 @@ const files = [
             >SHA-256</a
           ><a
             data-download="Lightspeed-macOS.zip"
-            href="https://flux.swastik.workers.dev/games/lightspeed/macos-arm64/latest"
+            href={downloadUrl('Lightspeed-macOS.zip')}
             class="hover:underline"
             >Download ZIP ↓</a
           >

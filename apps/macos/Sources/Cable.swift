@@ -24,14 +24,20 @@ struct CableOffer {
     fingerprint = fields[2]
     marker = name
   }
+  func openSavedLink(_ ip: String, token: String) throws -> Wireless {
+    let wire = Wire(ip, fingerprint, token)
+    _ = try wire.start()
+    return Wireless(wire)
+  }
   func proof(_ token: String) -> String { digest(Data((marker + token).utf8)).lowercased() }
 }
 extension Phone {
-  func offer() throws -> CableOffer? {
+  func offer(matching marker: String? = nil) throws -> CableOffer? {
     let folder = try folderID("Download")
     let files = try list(folder)
     let markers = files.filter {
-      $0.name.hasPrefix("Lightspeed-Link-") && $0.name.hasSuffix(".txt")
+      (marker == nil || $0.name == marker) && $0.name.hasPrefix("Lightspeed-Link-")
+        && $0.name.hasSuffix(".txt")
         && (120...256).contains($0.size)
         && !$0.directory
     }.sorted { $0.id > $1.id }
