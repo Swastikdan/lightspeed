@@ -15,6 +15,7 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       staged: ${{ steps.meta.outputs.staged }}
       pr: ${{ steps.meta.outputs.pr }}
@@ -61,10 +62,11 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.staged == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write # GitHub requires push access to read draft assets.
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify the native source trees and both staged downloads
@@ -102,12 +104,12 @@ jobs:
           "$signer" sign --v4-signing-enabled false --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --out android/Lightspeed.apk staging/Lightspeed.apk
           "$signer" verify --print-certs android/Lightspeed.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 50b3657930e4a16902d70270c943b68b2b24ddc96e1544da05d652867eea5a12'
           cmp <(unzip -p staging/Lightspeed.apk classes.dex) <(unzip -p android/Lightspeed.apk classes.dex)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lightspeed-release-assets
           path: mac/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lightspeed-android
           path: android/Lightspeed.apk
@@ -117,6 +119,7 @@ jobs:
     needs: [hosted, staged]
     if: "!cancelled() && (needs.hosted.result == 'success' || needs.staged.result == 'success')"
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       macos: ${{ steps.select.outputs.macos }}
       android: ${{ steps.select.outputs.android }}
@@ -130,6 +133,7 @@ jobs:
     needs: [prepare, build]
     if: "!cancelled() && needs.build.result == 'success' && needs.build.outputs.macos == 'true'"
     runs-on: macos-26-intel
+    timeout-minutes: 30
     environment: mac-signing
     permissions:
       contents: read
@@ -179,6 +183,7 @@ jobs:
       (needs.sign-mac.result == 'success' ||
        (needs.build.outputs.macos == 'false' && needs.build.outputs.android == 'true'))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: release
     permissions:
       contents: write

@@ -5,6 +5,7 @@
   "scripts": {
     "compile": "bash build.sh compile",
     "build": "bash build.sh package",
+    "test": "bash tests/run.sh",
     "lint": "bash lint.sh",
     "format": "bash format.sh write",
     "format:check": "bash format.sh check"
