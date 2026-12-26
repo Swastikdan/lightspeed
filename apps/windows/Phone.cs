@@ -21,6 +21,7 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
     string token = "";
     public string Pin { get; private set; } = "";
     public string Marker { get; private set; } = "";
+    public string PairingCode { get; private set; } = "";
     public bool Trusted { get; private set; }
     public void Dispose() => tcp.Dispose();
     static string Encode(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
@@ -42,7 +43,8 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
             token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(Pin + token));
             var code = (BinaryPrimitives.ReadUInt32BigEndian(bytes) >> 8) % 10000;
-            status($"Approve only if your phone shows {code:D4}");
+            PairingCode = $"{code:D4}";
+            status($"Approve only if your phone shows {PairingCode}");
         }
         else
         {

@@ -104,11 +104,25 @@ sealed partial class Desktop
             if (ev.Type == "progress")
             {
                 double fraction = (double)ev.Done / Math.Max(ev.Total, 1);
+                if (!busy)
+                {
+                    ShowTransferBar(active: false, text: ev.Text, showDismiss: false);
+                    transferMeta.Text = $"{fraction:P0}";
+                    transferBytes.Text = $"{Theme.FormatBytes(ev.Done)} / {Theme.FormatBytes(ev.Total)}";
+                    PaintProgress(fraction, 0);
+                }
                 nearbyStatus.Text += $" · {fraction:P0}";
-                if (!busy) PaintProgress(fraction, 0);
                 return;
             }
-            if (!busy && ev.Type == "complete") PaintProgress(1, 0);
+            if (!busy && ev.Type == "complete")
+            {
+                ShowTransferBar(active: false, text: ev.Text ?? "Nearby transfer complete", showDismiss: true);
+                PaintProgress(1, 0);
+            }
+            else if (!busy && ev.Type == "job" && !string.IsNullOrEmpty(ev.Text))
+            {
+                ShowTransferBar(active: false, text: ev.Text, showDismiss: true);
+            }
         }
         updatePicker?.Invoke();
     }

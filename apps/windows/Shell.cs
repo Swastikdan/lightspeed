@@ -188,6 +188,7 @@ sealed partial class Desktop
             AppendMenuW(menu, MfString, 1, "Open Lightspeed");
             AppendMenuW(menu, MfString, 2, "Send files…");
             AppendMenuW(menu, MfString, 5, "Nearby devices…");
+            AppendMenuW(menu, MfString | (dropDock?.IsVisible == true ? MfChecked : 0), 9, "Floating drop dock");
             AppendMenuW(menu, MfString, 6, "Connection & Settings…");
             AppendMenuW(menu, MfString, 7, "Open Downloads folder");
             AppendMenuW(menu, MfSeparator, 0, "");
@@ -229,6 +230,9 @@ sealed partial class Desktop
                     break;
                 case 8:
                     ToggleStartup();
+                    break;
+                case 9:
+                    ToggleDropDock();
                     break;
             }
         }

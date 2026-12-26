@@ -107,6 +107,8 @@ static class Theme
     public const string IconClock = "M12,3 A9,9 0 1,0 12,21 A9,9 0 1,0 12,3 M12,7 V12 L15.5,14";
     public const string IconPause = "M8,6 V18 M16,6 V18";
     public const string IconUsb = "M12,3 V19 M12,15 L7,12 V9 M12,12 L17,9 V6 M12,3 L10.5,5.5 H13.5 Z";
+    public const string IconAntenna = "M12,11 A1.5,1.5 0 1,0 12,14 A1.5,1.5 0 1,0 12,11 M12,14 V21 M8,16 A5.5,5.5 0 0,1 8,9 M16,9 A5.5,5.5 0 0,1 16,16 M5,19 A9.5,9.5 0 0,1 5,6 M19,6 A9.5,9.5 0 0,1 19,19";
+    public const string IconClose = "M7,7 L17,17 M17,7 L7,17";
 
     public static Button PillButton(UIElement content, Brush? background = null, Brush? hover = null,
         Brush? border = null, double radius = 15, Thickness? padding = null, string? tooltip = null)
