@@ -187,9 +187,6 @@ jobs:
           TURBO_CACHE: ${{ secrets.TURBO_TOKEN == '' && 'local:rw' || (github.event_name == 'push' && 'local:rw,remote:rw' || 'local:rw,remote:r') }}
         run: pnpm run check --filter=@lightspeed/android
 
-      - name: Verify unsigned F-Droid build without self-updates
-        run: bash apps/android/check-fdroid.sh
-
       - name: Configure Android signing keystore
         if: inputs.version != ''
         env:

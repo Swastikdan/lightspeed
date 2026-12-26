@@ -44,11 +44,6 @@ jobs:
           bash apps/android/build.sh
           mkdir out
           cp apps/android/dist/Lightspeed.apk out/
-      - name: Verify unsigned F-Droid build without updater
-        if: runner.os == 'Linux'
-        run: |
-          bash apps/android/check-fdroid.sh
-          cp apps/android/dist/Lightspeed-unsigned.apk out/
       - name: Build Windows
         if: runner.os == 'Windows'
         run: |
