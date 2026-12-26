@@ -1,5 +1,6 @@
 #!/bin/bash
 set -eu
-MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}" \
-  rustc --edition=2021 --target "$(uname -m | sed 's/arm64/aarch64/')-apple-darwin" \
-  --crate-type staticlib -C panic=abort -O ../core/transfer.rs -o "$1"
+target="$(uname -m | sed 's/arm64/aarch64/')-apple-darwin"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}"
+cargo build --locked --release --manifest-path ../core/Cargo.toml --target "$target" --target-dir ../core/target
+cp "../core/target/$target/release/libtransfer.a" "$1"

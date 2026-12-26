@@ -2,14 +2,14 @@
 set -eu
 cd "$(dirname "$0")"
 if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
-  if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
-    export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-  fi
+  SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+  export SDKROOT
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 prefix=$(brew --prefix)
 mkdir "$tmp/peer"
+cp -R ../nearby/internal "$tmp/peer/"
 cp ../nearby/{go.mod,*.go} Tests/Nearby/interop_test.go "$tmp/peer/"
 (cd "$tmp/peer" && GOOS=darwin go test -c -o "$tmp/interop")
 bash core.sh "$tmp/libtransfer.a"

@@ -16,6 +16,13 @@ import org.json.*;
 final class NearbyProtocol {
   private static final int LARGE_TRANSFER = 2 << 20;
   final Nearby node;
+
+  private static byte[] transferBuffer(long bytes) {
+    // Keep a usable minimum for verifying an existing sync destination.
+    return new byte
+        [bytes >= LARGE_TRANSFER ? 2 * BLOCK : (int) Math.min(BLOCK, Math.max(8192, bytes))];
+  }
+
   private byte[] block;
   private ByteBuffer second;
   long total, done, last;
@@ -30,7 +37,7 @@ final class NearbyProtocol {
     JSONObject offer = job.getJSONObject("Offer");
     JSONArray files = offer.getJSONArray("Files"), sources = job.getJSONArray("Sources");
     total = validate(offer);
-    block = new byte[total >= LARGE_TRANSFER ? 2 * BLOCK : BLOCK];
+    block = transferBuffer(total);
     try (NearbyTLS.Session w = node.tls.new Session(socket, id)) {
       boolean pair = !node.known(id);
       w.write(object("Name", node.name, "Count", files.length(), "Bytes", total, "Pair", pair));
@@ -154,7 +161,7 @@ final class NearbyProtocol {
                   "Type",
                   "progress",
                   "Text",
-                  (sending ? "Sending" : "Receiving") + " · " + e.getString("Path"),
+                  (sending ? "Sending " : "Receiving ") + e.getString("Path"),
                   "Done",
                   done + offset,
                   "Total",
@@ -190,11 +197,13 @@ final class NearbyProtocol {
       w.reply("ready");
       JSONObject offer = w.read(16 << 20);
       total = validate(offer);
-      block = new byte[total >= LARGE_TRANSFER ? 2 * BLOCK : BLOCK];
+      block = transferBuffer(total);
       JSONArray files = offer.getJSONArray("Files");
       require(files.length() == count && total == hello.getLong("Bytes"), "Selection changed");
       String key = receipt(id, offer), sync = offer.optString("Sync");
       Path marker = node.dir.resolve(key + ".receipt");
+      // Forget removes grants for this identity, including interrupted selections.
+      Path approval = node.dir.resolve(key + ".grant");
       String previous = state(marker);
       if (previous.equals("complete")) {
         w.reply("complete");
@@ -219,7 +228,7 @@ final class NearbyProtocol {
             }
             store(grant, id);
           }
-        } else if (!previous.equals("accepted")) {
+        } else if (!known || !node.known(id) || !id.equals(state(approval))) {
           if (!node.ask(
               "Receive "
                   + count
@@ -232,17 +241,18 @@ final class NearbyProtocol {
             w.reply("deny");
             return;
           }
-          store(marker, "accepted");
+          store(approval, id);
         }
         node.remember(
             object("Name", name, "ID", id, "IP", socket.getInetAddress().getHostAddress()));
         save(w, files, key, node.downloads.resolve(folder), !sync.isEmpty());
         store(marker, "complete");
+        if (sync.isEmpty()) Files.deleteIfExists(approval);
       } catch (SocketException
           | EOFException
           | InterruptedIOException
           | javax.net.ssl.SSLException e) {
-        node.status("Interrupted · waiting for " + name);
+        node.status("Interrupted, waiting for " + name);
         return;
       } catch (Exception e) {
         node.status("Receive failed: " + e.getMessage());

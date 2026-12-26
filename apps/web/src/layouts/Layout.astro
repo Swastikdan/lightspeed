@@ -24,6 +24,13 @@ const imageUrl = new URL(image, site).href
 <html lang="en" class="dark">
   <head>
     <meta charset="utf-8">
+    <meta name="referrer" content="no-referrer">
+    {import.meta.env.PROD && (
+      <meta
+        http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'"
+      />
+    )}
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#0a0a0b">
@@ -46,12 +53,6 @@ const imageUrl = new URL(image, site).href
     <meta name="twitter:image" content={imageUrl}>
     <meta name="twitter:image:alt" content={imageAlt}>
     <link rel="icon" href="/icon-dark.svg">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    >
   </head>
   <body class="bg-canvas text-zinc-100 antialiased selection:bg-white selection:text-black">
     <slot />

@@ -24,7 +24,7 @@ async function resolveDownloads() {
         asset.size < 1000000
           ? `${Math.ceil(asset.size / 1000)} KB`
           : `${(asset.size / 1000000).toFixed(isAndroid ? 2 : 1)} MB`
-      label.textContent = `${latest ? '' : ' · '}${release.tag_name} · ${size}`
+      label.textContent = `${latest ? '' : ' '}${release.tag_name} (${size})`
     }
     const checksum = document.querySelector<HTMLAnchorElement>(`[data-sums="${name}"]`)
     if (checksum && release.assets.some((a) => a.name === 'SHA256SUMS.txt')) {

@@ -13,7 +13,7 @@ struct LightspeedButton: ButtonStyle {
     @State var hovering = false
     var body: some View {
       Group {
-        if glass {
+        if #available(macOS 26, *), glass {
           configuration.label
             .background(
               Color.primary.opacity(

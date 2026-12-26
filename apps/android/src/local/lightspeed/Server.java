@@ -130,8 +130,7 @@ public final class Server implements Closeable {
     }
 
     void closeIfMatches(File target) {
-      if (openFile != null
-          && (openFile.equals(target) || openFile.getPath().startsWith(target.getPath() + "/"))) {
+      if (openFile != null && openFile.toPath().startsWith(target.toPath())) {
         close();
       }
     }
@@ -388,15 +387,22 @@ public final class Server implements Closeable {
     return new String(Base64.getDecoder().decode(text), StandardCharsets.UTF_8);
   }
 
-  private boolean isProtectedControlPath(File target) {
-    String path;
+  // Wire paths always use '/', including when the fixture runs on Windows.
+  private String relativePath(File target) {
+    Path base = root.toPath();
+    Path path;
     try {
-      path = target.getCanonicalPath();
+      path = target.getCanonicalFile().toPath();
     } catch (IOException e) {
-      path = target.getPath();
+      path = target.toPath().normalize();
     }
-    String rootPrefix = root.getPath() + "/";
-    String rel = path.startsWith(rootPrefix) ? path.substring(rootPrefix.length()) : "";
+    return path.startsWith(base)
+        ? base.relativize(path).toString().replace(File.separatorChar, '/')
+        : "";
+  }
+
+  private boolean isProtectedControlPath(File target) {
+    String rel = relativePath(target);
     String name = target.getName();
     if (name.startsWith("Lightspeed-Link-") || name.startsWith("Lightspeed-USB-")) return true;
     String lower = rel.toLowerCase(Locale.US);
@@ -408,15 +414,8 @@ public final class Server implements Closeable {
 
   private boolean containsProtectedControlPath(File target) {
     if (isProtectedControlPath(target)) return true;
-    String path;
-    try {
-      path = target.getCanonicalPath();
-    } catch (IOException e) {
-      path = target.getPath();
-    }
-    String rootPrefix = root.getPath() + "/";
-    if (!path.startsWith(rootPrefix)) return false;
-    String lower = path.substring(rootPrefix.length()).toLowerCase(Locale.US);
+    String lower = relativePath(target).toLowerCase(Locale.US);
+    if (lower.isEmpty()) return false;
     if (lower.equals("android") || lower.equals("download")) {
       if (lower.equals("android")) return true;
       File activeMarker = new File(target, marker);
@@ -442,12 +441,17 @@ public final class Server implements Closeable {
     if (path.isEmpty()) return root;
     File f = root;
     for (String part : path.split("/", -1)) {
-      if (part.isEmpty() || part.equals(".") || part.equals("..") || part.indexOf(0) >= 0)
+      if (part.isEmpty()
+          || part.equals(".")
+          || part.equals("..")
+          || part.indexOf(0) >= 0
+          || (File.separatorChar != '/' && part.indexOf(File.separatorChar) >= 0))
         throw new IOException("Invalid path");
       f = new File(f, part);
       if (Files.isSymbolicLink(f.toPath())) throw new IOException("Links are not supported");
     }
-    if (!f.getCanonicalPath().startsWith(root.getPath() + "/"))
+    Path canonical = f.getCanonicalFile().toPath();
+    if (canonical.equals(root.toPath()) || !canonical.startsWith(root.toPath()))
       throw new IOException("Outside shared storage");
     return f;
   }

@@ -2,9 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT}" ]; then
-  if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
-    export SDKROOT="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-  fi
+  SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+  export SDKROOT
 fi
 tmp=$(mktemp -d)
 trap 'if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT

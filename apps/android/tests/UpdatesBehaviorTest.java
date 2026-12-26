@@ -26,6 +26,15 @@ public final class UpdatesBehaviorTest {
   }
 
   public static void main(String[] args) throws Exception {
+    var versions =
+        new JSONObject(
+                java.nio.file.Files.readString(
+                    java.nio.file.Path.of("../../tests/vectors/core.json")))
+            .getJSONArray("versions");
+    for (int i = 0; i < versions.length(); i++) {
+      var row = versions.getJSONArray(i);
+      check(Updates.newer(row.getString(0), row.getString(1)) == row.getBoolean(2), row.toString());
+    }
     // Version tags
     check("0.0.20".equals(Updates.versionFromTag("v0.0.20")), "v prefix");
     check("0.0.20".equals(Updates.versionFromTag("V0.0.20-build.20")), "V prefix + build");

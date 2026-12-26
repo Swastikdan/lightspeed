@@ -55,9 +55,9 @@ func testNearby(_ root: URL, helper: String) throws {
   try bytes.prefix(1024 * 1024).write(to: partial.appendingPathComponent("movie"))
   let conn = NWConnection(
     host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!,
-    using: mac.identity.parameters(pin: target.ID))
+    using: mac.identity.parameters())
   let start = Date()
-  try mac.transmit(job, peer: target, channel: NearbyChannel(conn))
+  try mac.transmit(job, peer: target, channel: NearbyChannel(conn, identity: mac.identity, pin: target.ID))
   print("Swift to Go", Date().timeIntervalSince(start))
   let prompt = try line()
   let code = prompts.first?.split(separator: " ").first {
@@ -68,7 +68,7 @@ func testNearby(_ root: URL, helper: String) throws {
   let received = root.appendingPathComponent("peer/downloads/Lightspeed-" + receipt.prefix(16))
   try NearbyDisk.downloads(received).verify(job.Offer)
 
-  let config = mac.identity.parameters(pin: nil)
+  let config = mac.identity.parameters()
   config.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
   let server = try NWListener(using: config)
   defer { server.cancel() }
@@ -89,7 +89,8 @@ func testNearby(_ root: URL, helper: String) throws {
     guard incoming.wait(timeout: .now() + 10) == .success else {
       throw Failure("No incoming connection")
     }
-    let channel = NearbyChannel(lock.withLock { connections.removeFirst() })
+    let channel = try NearbyChannel(
+      lock.withLock { connections.removeFirst() }, identity: mac.identity, pin: nil)
     do {
       try mac.receive(channel, ip: "127.0.0.1")
       precondition(attempt == 1)
@@ -141,10 +142,27 @@ private func checkPublication(_ root: URL) throws {
   precondition(original == Data("first".utf8) && updated == Data("second".utf8))
   try fm.createSymbolicLink(at: output.appendingPathComponent("linked"), withDestinationURL: root)
   do { _ = try disk.directory("linked"); fatalError("Followed a link") } catch {}
-  for unsafe in ["../escape", "/absolute", "dir/../file", "nested//file", "dir\\escape"] {
+  for unsafe in [
+    "../escape", "/absolute", "dir/../file", "nested//file", "dir\\escape", "dir./file", "bad ",
+    "a\nb",
+  ] {
     let offer = NearbyOffer(
       ID: sync, Files: [NearbyEntry(Path: unsafe, Hash: sync, Size: 0, Directory: false)])
     do { _ = try offer.validate(); fatalError("Unsafe path accepted") } catch {}
+  }
+  let limitEntries = (0..<32).map {
+    NearbyEntry(Path: "file\($0)", Hash: sync, Size: 1 << 50, Directory: false)
+  }
+  let total = try NearbyOffer(ID: sync, Files: limitEntries).validate()
+  precondition(total == 1 << 55)
+  for extra in [
+    NearbyEntry(Path: "extra", Hash: sync, Size: 1, Directory: false),
+    NearbyEntry(Path: "FILE0/child", Hash: sync, Size: 0, Directory: false),
+  ] {
+    do {
+      _ = try NearbyOffer(ID: sync, Files: limitEntries + [extra]).validate()
+      fatalError("Invalid selection accepted")
+    } catch {}
   }
   let large = Data(repeating: 12, count: (2 << 20) + 1)
   let stage = try disk.directory("checks")

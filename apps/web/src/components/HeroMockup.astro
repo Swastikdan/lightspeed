@@ -14,18 +14,14 @@ const macFiles: FileEntry[] = [
   { name: 'Design Assets', kind: 'folder' },
   { name: 'Kyoto-Reel-4K.mp4', size: '1.84 GB', kind: 'mp4' },
   { name: 'Studio-Shots.zip', size: '642 MB', kind: 'zip' },
-  { name: 'Lookbook-v3.pdf', size: '18.4 MB', kind: 'pdf' },
-  { name: 'Shot-List.txt', size: '14 KB', kind: 'txt' },
 ]
 
 const phoneFiles: FileEntry[] = [
   { name: '.thumbnails', kind: 'folder' },
   { name: 'Recorder', kind: 'folder' },
   { name: 'Camera', kind: 'folder' },
-  { name: 'Screen Recordings', kind: 'folder' },
   { name: 'Concert-Clip.mp4', size: '412 MB', kind: 'mp4' },
   { name: 'IMG_4821.dng', size: '48.2 MB', kind: 'img' },
-  { name: 'VoiceNote-04.m4a', size: '12.6 MB', kind: 'audio' },
 ]
 
 const badgeMeta: Record<
@@ -34,18 +30,18 @@ const badgeMeta: Record<
 > = {
   mkv: {
     label: 'MKV',
-    bg: 'bg-gradient-to-b from-violet-500 to-violet-700 text-white',
+    bg: 'bg-violet-600 text-white',
     play: true,
   },
   mp4: {
     label: 'MP4',
-    bg: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white',
+    bg: 'bg-indigo-600 text-white',
     play: true,
   },
-  img: { label: 'DNG', bg: 'bg-gradient-to-b from-teal-400 to-teal-600 text-white' },
-  zip: { label: 'ZIP', bg: 'bg-gradient-to-b from-amber-400 to-amber-600 text-white' },
-  pdf: { label: 'PDF', bg: 'bg-gradient-to-b from-red-400 to-red-600 text-white' },
-  audio: { label: 'M4A', bg: 'bg-gradient-to-b from-pink-400 to-pink-600 text-white' },
+  img: { label: 'DNG', bg: 'bg-teal-600 text-white' },
+  zip: { label: 'ZIP', bg: 'bg-amber-600 text-white' },
+  pdf: { label: 'PDF', bg: 'bg-red-600 text-white' },
+  audio: { label: 'M4A', bg: 'bg-pink-600 text-white' },
   txt: { label: 'TXT', bg: 'bg-zinc-700 text-zinc-200' },
 }
 
@@ -53,7 +49,7 @@ const badgeMeta: Record<
 // Default bonded state: 7 USB + 9 Wi-Fi = 16 filled (40%).
 const segments = Array.from({ length: 40 }, (_, i) => {
   if (i < 7) return 'ls-seg usb'
-  if (i < 16) return i === 15 ? 'ls-seg wifi active' : 'ls-seg wifi'
+  if (i < 16) return 'ls-seg wifi'
   return 'ls-seg'
 })
 ---
@@ -66,27 +62,29 @@ const segments = Array.from({ length: 40 }, (_, i) => {
   <div
     id="hero-window"
     data-mode="bonded"
-    class="ls-window overflow-hidden rounded-2xl border border-white/[0.13] bg-app-bg text-left shadow-[0_40px_90px_rgba(0,0,0,0.72),0_0_0_1px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.06)] select-none"
+    class="ls-window overflow-hidden rounded-2xl border border-white/[0.12] bg-app-bg text-left shadow-[0_24px_60px_rgba(0,0,0,0.55)] select-none"
   >
     <!-- macOS Window Toolbar -->
     <div
-      class="flex items-center gap-2.5 border-b border-app-line bg-app-bar px-3.5 py-2.5 text-[12.5px] text-zinc-400"
+      class="flex items-center gap-2 border-b border-app-line bg-app-bar px-3 py-2 text-[12.5px] text-zinc-400 sm:gap-2.5 sm:px-3.5"
     >
-      <i class="ls-lights" aria-hidden="true"></i>
+      <i class="ls-lights shrink-0" aria-hidden="true"></i>
       <img src="/mark-dark.svg" alt="" class="ml-0.5 hidden h-5 w-5 opacity-95 sm:block">
-      <b class="text-[14px] font-bold tracking-[-0.02em] text-zinc-100">Lightspeed</b>
+      <b class="shrink-0 text-[13.5px] font-bold tracking-[-0.02em] text-zinc-100 sm:text-[14px]">
+        Lightspeed
+      </b>
 
       <button
         type="button"
         id="mode-toggle"
         title="Toggle between Wi-Fi and USB + Wi-Fi"
         aria-label="Preview transfer mode: USB plus Wi-Fi"
-        class="ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400"
+        class="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400 sm:ml-0.5 sm:gap-1.5"
       >
         <span
-          class="ls-chip-usb inline-flex items-center gap-1 rounded-full border border-[#4f77f6]/30 bg-[#4f77f6]/15 px-2 py-0.5 text-[11px] font-semibold text-[#93b0ff]"
+          class="ls-chip-usb inline-flex shrink-0 items-center gap-1 rounded-full border border-[#4f77f6]/30 bg-[#4f77f6]/15 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[#93b0ff]"
         >
-          <svg viewBox="0 0 16 16" class="h-3 w-3" aria-hidden="true">
+          <svg viewBox="0 0 16 16" class="h-3 w-3 shrink-0" aria-hidden="true">
             <path
               d="M8 2v9m0-9L6 4m2-2 2 2M5 7v2a3 3 0 0 0 3 3m3-4v1a3 3 0 0 1-3 3m0 0v2"
               fill="none"
@@ -100,9 +98,9 @@ const segments = Array.from({ length: 40 }, (_, i) => {
         </span>
         <span class="ls-chip-plus text-[11px] font-semibold text-zinc-500">+</span>
         <span
-          class="inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-400/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/30 bg-sky-400/15 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-sky-300"
         >
-          <svg viewBox="0 0 16 16" class="h-3 w-3" aria-hidden="true">
+          <svg viewBox="0 0 16 16" class="h-3 w-3 shrink-0" aria-hidden="true">
             <path
               d="M2 6.2a9 9 0 0 1 12 0M4.5 8.8a5.5 5.5 0 0 1 7 0M7 11.4a2 2 0 0 1 2 0"
               fill="none"
@@ -115,7 +113,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
         </span>
       </button>
 
-      <div class="ml-auto flex items-center gap-2">
+      <div class="ml-auto hidden items-center gap-2 sm:flex">
         <span
           class="hidden w-40 items-center gap-1.5 rounded-full border border-white/[0.06] bg-white/[0.055] px-2.5 py-1 text-[12px] text-zinc-400 md:inline-flex"
           aria-hidden="true"
@@ -132,7 +130,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
           Filter files
         </span>
         <span
-          class="hidden h-7 w-7 items-center justify-center rounded-full text-zinc-400 sm:inline-flex"
+          class="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-400"
           aria-hidden="true"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" class="h-[15px] w-[15px]">
@@ -148,7 +146,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
           </svg>
         </span>
         <span
-          class="hidden h-7 w-7 items-center justify-center rounded-full text-zinc-400 sm:inline-flex"
+          class="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-400"
           aria-hidden="true"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" class="h-[15px] w-[15px]">
@@ -175,7 +173,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
               stroke-linecap="round"
             />
           </svg>
-          <span class="hidden sm:inline">Connection</span>
+          <span>Connection</span>
         </span>
       </div>
     </div>
@@ -227,13 +225,13 @@ const segments = Array.from({ length: 40 }, (_, i) => {
             <b class="font-medium text-zinc-300">↑</b>
           </span>
           <span class="truncate text-zinc-400">~/Downloads/Big Files/</span>
-          <span class="ml-auto shrink-0 text-zinc-500 tabular-nums">7 items</span>
+          <span class="ml-auto shrink-0 text-zinc-500 tabular-nums">5 items</span>
         </div>
         <div class="p-2">
           {macFiles.map((file) => (
             <div
               class:list={[
-                'flex items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-[13px]',
+                'flex items-center gap-2.5 rounded-[7px] px-2.5 py-[5px] text-[13px]',
                 file.selected ? 'bg-app-selected font-medium text-white' : 'text-zinc-200',
               ]}
             >
@@ -308,11 +306,11 @@ const segments = Array.from({ length: 40 }, (_, i) => {
             <b class="font-medium text-zinc-300">↑</b>
           </span>
           <span class="truncate text-zinc-400">Shared storage › Music</span>
-          <span class="ml-auto shrink-0 text-zinc-500 tabular-nums">7 items</span>
+          <span class="ml-auto shrink-0 text-zinc-500 tabular-nums">5 items</span>
         </div>
         <div class="p-2">
           {phoneFiles.map((file) => (
-            <div class="flex items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-[13px] text-zinc-200">
+            <div class="flex items-center gap-2.5 rounded-[7px] px-2.5 py-[5px] text-[13px] text-zinc-200">
               {file.kind === 'folder' ? (
                 <svg
                   aria-hidden="true"
@@ -408,24 +406,24 @@ const segments = Array.from({ length: 40 }, (_, i) => {
 
   <!-- Mode Comparison Switcher -->
   <fieldset
-    class="mt-4 inline-flex flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-white/[0.08] bg-surface p-1"
+    class="mt-4 inline-flex max-w-full flex-nowrap items-center justify-center gap-1 rounded-[10px] border border-white/[0.08] bg-surface p-1 sm:gap-1.5"
     aria-label="Compare Wi-Fi and USB + Wi-Fi speeds"
   >
     <button
       type="button"
       data-set-mode="wifi"
-      class="mode-btn inline-flex cursor-pointer items-center gap-2 rounded-[7px] px-3 py-1.5 text-[12.5px] font-medium text-zinc-400 transition-colors hover:text-zinc-200"
+      class="mode-btn inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-zinc-400 transition-colors hover:text-zinc-200 sm:gap-2 sm:px-3 sm:text-[12.5px]"
     >
-      <span class="h-2 w-2 rounded-full bg-app-wifi"></span>
-      <span>Wi-Fi only</span>
+      <span class="h-2 w-2 shrink-0 rounded-full bg-app-wifi"></span>
+      <span>Wi-Fi</span>
       <span class="text-zinc-500 tabular-nums">49.7 MB/s</span>
     </button>
     <button
       type="button"
       data-set-mode="bonded"
-      class="mode-btn inline-flex cursor-pointer items-center gap-2 rounded-[7px] bg-white/[0.09] px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors"
+      class="mode-btn inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] bg-white/[0.09] px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-white transition-colors sm:gap-2 sm:px-3 sm:text-[12.5px]"
     >
-      <span class="inline-flex items-center gap-1">
+      <span class="inline-flex shrink-0 items-center gap-1">
         <span class="h-2 w-2 rounded-full bg-app-usb"></span>
         <span class="h-2 w-2 rounded-full bg-app-wifi"></span>
       </span>

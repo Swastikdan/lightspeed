@@ -10,13 +10,24 @@ protocol StreamReader: AnyObject {
 
 private final class WireStreamReader: StreamReader {
   private let wire: Wire
+  private let lock = NSLock()
+  private var closed = false
   init(ip: String, pin: String, authToken: String) {
     self.wire = Wire(ip, pin, authToken)
   }
   func read(path: String, offset: UInt64, count: Int) throws -> Data {
-    try wire.call("read", path, offset: offset, count: count, timeout: 30)
+    guard !lock.withLock({ closed }) else { throw Failure("Stream closed.") }
+    do {
+      return try wire.call("read", path, offset: offset, count: count, timeout: 30)
+    } catch let error as WireError
+      where !error.stopped && !wire.isStoppedByHost && !lock.withLock({ closed })
+    {
+      // Android can expire an idle connection while playback is paused.
+      return try wire.call("read", path, offset: offset, count: count, timeout: 30)
+    }
   }
   func close() {
+    lock.withLock { closed = true }
     wire.close()
   }
 }
@@ -24,9 +35,12 @@ private final class WireStreamReader: StreamReader {
 // Loopback-only HTTP Range server so QuickTime, VLC, Preview, or Safari can stream
 // phone files directly over pinned TLS or USB MTP without downloading the whole file first.
 final class StreamServer {
-  struct EntryInfo {
+  // A player may overlap probes, playback and seeks. Serialize individual chunks,
+  // not whole responses, over one phone connection per preview.
+  private struct EntryInfo {
+    let reads = DispatchQueue(label: "lightspeed.preview.read", qos: .userInitiated)
+    let reader: StreamReader
     let remotePath: String
-    let name: String
     let size: UInt64
     let mime: String
   }
@@ -34,12 +48,11 @@ final class StreamServer {
   private final class ActiveStream {
     let id = UUID()
     let key: String
-    let reader: StreamReader
+    let info: EntryInfo
     let conn: NWConnection
-    var cancelled = false
-    init(key: String, reader: StreamReader, conn: NWConnection) {
+    init(key: String, info: EntryInfo, conn: NWConnection) {
       self.key = key
-      self.reader = reader
+      self.info = info
       self.conn = conn
     }
   }
@@ -70,6 +83,7 @@ final class StreamServer {
   }
 
   func start() throws -> UInt16 {
+    guard !lock.withLock({ stopped }) else { throw Failure("Stream closed.") }
     if let existing = lock.withLock({ port > 0 ? port : nil }) { return existing }
     let params = NWParameters.tcp
     params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
@@ -77,10 +91,10 @@ final class StreamServer {
     let gate = DispatchSemaphore(value: 0)
     final class ErrBox: @unchecked Sendable { var error: Error? }
     let errBox = ErrBox()
-    lst.stateUpdateHandler = { [weak self] state in
+    lst.stateUpdateHandler = { [weak self, weak lst] state in
       switch state {
       case .ready:
-        if let p = lst.port?.rawValue {
+        if let p = lst?.port?.rawValue {
           self?.lock.withLock { self?.port = p }
         }
         gate.signal()
@@ -113,13 +127,22 @@ final class StreamServer {
     let ext = (name as NSString).pathExtension
     let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
     let key = UUID().uuidString.lowercased()
-    lock.withLock {
-      entries[key] = EntryInfo(remotePath: remotePath, name: name, size: size, mime: mime)
-    }
+
     let encodedName =
       name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "file"
     guard let url = URL(string: "http://127.0.0.1:\(bound)/\(token)/\(key)/\(encodedName)") else {
       throw Failure("Couldn’t build stream URL.")
+    }
+    let info = EntryInfo(reader: makeReader(), remotePath: remotePath, size: size, mime: mime)
+    guard
+      lock.withLock({ () -> Bool in
+        guard !stopped else { return false }
+        entries[key] = info
+        return true
+      })
+    else {
+      info.reader.close()
+      throw Failure("Stream closed.")
     }
     return url
   }
@@ -128,34 +151,27 @@ final class StreamServer {
     let segs = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
     guard segs.count >= 2, segs[0] == token else { return }
     let key = segs[1]
-    let toClose = lock.withLock { () -> [ActiveStream] in
-      entries.removeValue(forKey: key)
-      guard let sessions = active.removeValue(forKey: key) else { return [] }
-      for session in sessions.values { session.cancelled = true }
-      return Array(sessions.values)
+    let (entry, sessions) = lock.withLock {
+      (entries.removeValue(forKey: key), active.removeValue(forKey: key))
     }
-    for session in toClose {
-      session.reader.close()
-      session.conn.cancel()
-    }
+    entry?.reader.close()
+    sessions?.values.forEach { $0.conn.cancel() }
   }
 
   func stop() {
-    let toClose = lock.withLock { () -> [ActiveStream] in
+    let (registered, sessions) = lock.withLock {
       stopped = true
       listener?.cancel()
       listener = nil
       port = 0
-      entries.removeAll()
-      let sessions = active.values.flatMap(\.values)
-      for session in sessions { session.cancelled = true }
-      active.removeAll()
-      return Array(sessions)
+      defer {
+        entries.removeAll()
+        active.removeAll()
+      }
+      return (Array(entries.values), active.values.flatMap(\.values))
     }
-    for session in toClose {
-      session.reader.close()
-      session.conn.cancel()
-    }
+    registered.forEach { $0.reader.close() }
+    sessions.forEach { $0.conn.cancel() }
   }
 
   static func parseRange(_ header: String?, total: UInt64) -> ClosedRange<UInt64>? {
@@ -245,7 +261,7 @@ final class StreamServer {
     }
 
     let total = info.size
-    let rangeHeader = headers["range"]
+    let rangeHeader = method == "GET" ? headers["range"] : nil
     var status = "200 OK"
     var start: UInt64 = 0
     var end: UInt64 = total > 0 ? total - 1 : 0
@@ -255,7 +271,9 @@ final class StreamServer {
       guard let parsed = Self.parseRange(rangeHeader, total: total) else {
         let resp =
           "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(total)\r\nConnection: close\r\n\r\n"
-        conn.send(content: Data(resp.utf8), completion: .contentProcessed { _ in conn.cancel() })
+        conn.send(
+          content: Data(resp.utf8), contentContext: .finalMessage, isComplete: true,
+          completion: .contentProcessed { _ in conn.cancel() })
         return
       }
       status = "206 Partial Content"
@@ -276,111 +294,77 @@ final class StreamServer {
 
     let headerBytes = Data(resp.utf8)
     if method == "HEAD" || contentLength == 0 {
-      conn.send(content: headerBytes, completion: .contentProcessed { _ in conn.cancel() })
+      conn.send(
+        content: headerBytes, contentContext: .finalMessage, isComplete: true,
+        completion: .contentProcessed { _ in conn.cancel() })
       return
     }
 
-    // Dedicated reader per active stream so seeking/playing never blocks browsing.
-    let reader = makeReader()
-    let session = ActiveStream(key: key, reader: reader, conn: conn)
+    let session = ActiveStream(key: key, info: info, conn: conn)
     let accepted = lock.withLock { () -> Bool in
       guard !stopped, entries[key] != nil else { return false }
       active[key, default: [:]][session.id] = session
       return true
     }
     guard accepted else {
-      reader.close()
       conn.cancel()
       return
     }
-    conn.stateUpdateHandler = { [weak self] state in
-      switch state {
-      case .cancelled, .failed:
-        self?.cancelSession(session)
-      default:
-        break
-      }
-    }
+    let firstByte = start
+    let lastByte = end
     conn.send(
       content: headerBytes,
       completion: .contentProcessed { [weak self] sendErr in
         guard let self, sendErr == nil else {
-          self?.finishSession(session, sendComplete: false)
+          self?.finishSession(session)
           return
         }
-        self.streamChunks(
-          session: session, path: info.remotePath, cursor: start, end: end)
+        self.sendChunk(session, cursor: firstByte, end: lastByte)
       })
   }
 
-  private func cancelSession(_ session: ActiveStream) {
-    let shouldClose = lock.withLock { () -> Bool in
-      if session.cancelled { return false }
-      session.cancelled = true
-      active[session.key]?.removeValue(forKey: session.id)
-      if active[session.key]?.isEmpty == true { active.removeValue(forKey: session.key) }
-      return true
-    }
-    if shouldClose {
-      session.reader.close()
-    }
+  private func isActive(_ session: ActiveStream) -> Bool {
+    lock.withLock { active[session.key]?[session.id] != nil }
   }
 
-  private func finishSession(_ session: ActiveStream, sendComplete: Bool) {
+  private func finishSession(_ session: ActiveStream) {
     lock.withLock {
-      session.cancelled = true
       active[session.key]?.removeValue(forKey: session.id)
       if active[session.key]?.isEmpty == true { active.removeValue(forKey: session.key) }
     }
-    session.reader.close()
-    if sendComplete {
-      session.conn.send(
-        content: nil, isComplete: true,
-        completion: .contentProcessed { _ in session.conn.cancel() })
-    } else {
-      session.conn.cancel()
-    }
+    session.conn.cancel()
   }
 
-  private func streamChunks(
-    session: ActiveStream, path: String, cursor: UInt64, end: UInt64
-  ) {
-    if lock.withLock({ stopped || session.cancelled }) {
-      finishSession(session, sendComplete: false)
-      return
+  private func sendChunk(_ session: ActiveStream, cursor: UInt64, end: UInt64) {
+    session.info.reads.async { [weak self] in
+      guard let self, self.isActive(session) else { return }
+      let want = Int(min(UInt64(self.chunkSize), end - cursor + 1))
+      let info = session.info
+      guard let data = try? info.reader.read(path: info.remotePath, offset: cursor, count: want),
+        !data.isEmpty, data.count <= want, self.isActive(session)
+      else {
+        self.finishSession(session)
+        return
+      }
+      let next = cursor + UInt64(data.count)
+      let last = next > end
+      session.conn.send(
+        content: data, contentContext: last ? .finalMessage : .defaultMessage, isComplete: true,
+        completion: .contentProcessed { [weak self] error in
+          guard let self else { return }
+          if last || error != nil {
+            self.finishSession(session)
+          } else {
+            self.sendChunk(session, cursor: next, end: end)
+          }
+        })
     }
-    if cursor > end {
-      finishSession(session, sendComplete: true)
-      return
-    }
-    let want = Int(min(UInt64(chunkSize), end - cursor + 1))
-    let data: Data
-    do {
-      data = try session.reader.read(path: path, offset: cursor, count: want)
-    } catch {
-      finishSession(session, sendComplete: false)
-      return
-    }
-    guard !data.isEmpty, !lock.withLock({ stopped || session.cancelled }) else {
-      finishSession(session, sendComplete: false)
-      return
-    }
-    let nextCursor = cursor + UInt64(data.count)
-    session.conn.send(
-      content: data,
-      completion: .contentProcessed { [weak self] err in
-        guard let self, err == nil, !self.lock.withLock({ self.stopped || session.cancelled }) else {
-          self?.finishSession(session, sendComplete: false)
-          return
-        }
-        self.queue.async {
-          self.streamChunks(session: session, path: path, cursor: nextCursor, end: end)
-        }
-      })
   }
 
   private func sendSimple(_ conn: NWConnection, status: String) {
     let text = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    conn.send(content: Data(text.utf8), completion: .contentProcessed { _ in conn.cancel() })
+    conn.send(
+      content: Data(text.utf8), contentContext: .finalMessage, isComplete: true,
+      completion: .contentProcessed { _ in conn.cancel() })
   }
 }

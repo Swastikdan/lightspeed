@@ -17,48 +17,65 @@ struct NearbyOffer: Codable {
   let ID: String
   var Files: [NearbyEntry]
 
-  func validate() throws -> Int64 {
-    guard validNearbyID(ID), Sync.map(validNearbyID) ?? true, (1...50000).contains(Files.count)
-    else { throw NearbyFailure("Invalid selection") }
-    var seen = Set<String>()
-    var total: Int64 = 0
-    for item in Files {
-      let path = item.Path
-      guard !path.isEmpty, path.utf8.count <= 4096, !path.contains("\\"), !path.contains(":"),
-        !path.contains("\0"),
-        !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
-          $0.isEmpty || $0 == "." || $0 == ".."
-        }),
-        seen.insert(path.lowercased()).inserted,
-        (0...(1 << 50)).contains(item.Size), total <= 1 << 55,
-        item.Directory ? item.Size == 0 && item.Hash.isEmpty : validNearbyID(item.Hash)
-      else { throw NearbyFailure("Invalid or duplicate file in selection") }
-      total += item.Size
+  // Normalize only the validation snapshot for macOS filename equivalence.
+  // Wire paths and receipt keys must remain byte-for-byte unchanged.
+  private func snapshot() throws -> Data {
+    guard Sync.map(validNearbyID) ?? true else { throw NearbyFailure("Invalid sync identifier") }
+    var copy = self
+    copy.Files = Files.map { entry in
+      NearbyEntry(
+        Path: entry.Path.precomposedStringWithCanonicalMapping, Hash: entry.Hash,
+        Size: entry.Size, Directory: entry.Directory)
     }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    return try encoder.encode(copy)
+  }
+
+  func validate() throws -> Int64 {
+    let total = try snapshot().withUnsafeBytes { bytes in
+      ls_nearby_plan(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, nil, 0, nil, 0)
+    }
+    guard total >= 0 else { throw NearbyFailure("Invalid or conflicting file selection") }
     return total
+  }
+
+  func changes(since delivered: [String: NearbyEntry]) throws -> [UInt8] {
+    var previous = [String: NearbyEntry]()
+    for entry in Files {
+      if let old = delivered[entry.Path] {
+        let path = old.Path.precomposedStringWithCanonicalMapping
+        previous[path] = NearbyEntry(
+          Path: path, Hash: old.Hash, Size: old.Size, Directory: old.Directory)
+      }
+    }
+    let prior = try JSONEncoder().encode(previous)
+    let count = Files.count
+    var mask = [UInt8](repeating: 0, count: count)
+    let total = try snapshot().withUnsafeBytes { bytes in
+      prior.withUnsafeBytes { history in
+        ls_nearby_plan(
+          bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+          history.bindMemory(to: UInt8.self).baseAddress, history.count, &mask, count)
+      }
+    }
+    guard total >= 0 else { throw NearbyFailure("Invalid sync selection") }
+    return mask
   }
 
   // The original Go receiver keyed receipts by the exact encoding/json field order.
   func receipt(_ sender: String) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
-    func quote(_ path: String) throws -> String {
-      String(decoding: try encoder.encode(path), as: UTF8.self)
-        .replacingOccurrences(of: "&", with: "\\u0026")
-        .replacingOccurrences(of: "<", with: "\\u003c")
-        .replacingOccurrences(of: ">", with: "\\u003e")
-        .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
-        .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    let json = try encoder.encode(self)
+    let peer = Array(sender.utf8)
+    guard peer.count == 64 else { throw NearbyFailure("Invalid sender") }
+    var output = [UInt8](repeating: 0, count: 64)
+    let ok = json.withUnsafeBytes { bytes in
+      ls_receipt(peer, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &output)
     }
-    var text = sender + "{"
-    if let Sync { text += "\"Sync\":\"\(Sync)\"," }
-    text += "\"ID\":\"\(ID)\",\"Files\":["
-    for (i, file) in Files.enumerated() {
-      if i > 0 { text += "," }
-      text +=
-        "{\"Path\":\(try quote(file.Path)),\"Hash\":\"\(file.Hash)\",\"Size\":\(file.Size),\"Directory\":\(file.Directory)}"
-    }
-    return nearbyHash(Data((text + "]}").utf8))
+    guard ok != 0 else { throw NearbyFailure("Invalid receipt metadata") }
+    return String(decoding: output, as: UTF8.self)
   }
 }
 
@@ -86,10 +103,8 @@ struct NearbyJob: Codable {
       let entry = NearbyEntry(
         Path: path, Hash: hash, Size: item.directory ? 0 : Int64(item.size),
         Directory: item.directory)
-      if rule?.Delivered[path] != entry {
-        job.Offer.Files.append(entry)
-        job.Sources.append(url.path)
-      }
+      job.Offer.Files.append(entry)
+      job.Sources.append(url.path)
       if item.directory {
         for child in try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil).sorted(
           by: { $0.path < $1.path })
@@ -100,7 +115,15 @@ struct NearbyJob: Codable {
     }
     for url in urls { try visit(url, url.lastPathComponent) }
     if job.Sources.isEmpty { return nil }
-    _ = try job.Offer.validate()
+    if let rule {
+      let mask = try job.Offer.changes(since: rule.Delivered)
+      let indices = mask.indices.filter { mask[$0] != 0 }
+      if indices.isEmpty { return nil }
+      job.Offer.Files = indices.map { job.Offer.Files[$0] }
+      job.Sources = indices.map { job.Sources[$0] }
+    } else {
+      _ = try job.Offer.validate()
+    }
     return job
   }
 }
@@ -222,8 +245,7 @@ final class NearbyDisk {
         defer { next += 1 }
         return offer.Files[next]
       }) {
-        do { try autoreleasepool { try check(item) } }
-        catch { lock.withLock { failure = error } }
+        do { try autoreleasepool { try check(item) } } catch { lock.withLock { failure = error } }
       }
     }
     if let failure { throw failure }

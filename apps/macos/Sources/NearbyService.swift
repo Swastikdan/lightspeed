@@ -181,17 +181,18 @@ final class NearbyService {
         do {
           guard let job = try result.get() else { return }
           let id = job.Offer.ID
-          if var rule {
-            guard devices[peer.ID]?.Known == true,
-              let current = try? load(NearbyRule.self, rule.ID + ".sync"), current.Pending.isEmpty
-            else { return }
-            rule.Pending = id
-            try store(job, id + ".job")
-            do { try store(rule, rule.ID + ".sync") } catch {
-              try? fm.removeItem(at: path(id + ".job")); throw error
+          if rule != nil && devices[peer.ID]?.Known != true { return }
+          try store(job, id + ".job")
+          if rule != nil {
+            do {
+              guard try updateRule(job, confirmed: false) else {
+                try fm.removeItem(at: path(id + ".job"))
+                return
+              }
+            } catch {
+              try? fm.removeItem(at: path(id + ".job"))
+              throw error
             }
-          } else {
-            try store(job, id + ".job")
           }
           emit(.job(id, "Queued for " + peer.displayName))
           work()
@@ -213,19 +214,29 @@ final class NearbyService {
       if !job.Hold.isEmpty {
         emit(.job(id, peer.displayName + " · " + job.Hold)); continue
       }
-      if let rule = job.Offer.Sync {
-        guard validNearbyID(rule), devices[peer.ID]?.Known == true,
-          let saved = try? load(NearbyRule.self, rule + ".sync"), saved.Pending == id,
-          saved.PeerID == peer.ID
-        else { continue }
-      }
-      guard Self.localIP(peer.IP), validNearbyID(peer.ID) else { continue }
-      if returned != peer.ID, let when = attempted[id], Date().timeIntervalSince(when) < 8 {
+      guard Self.localIP(peer.IP), validNearbyID(peer.ID), peer.ID == job.Target.ID else {
         continue
       }
+      let known = devices[peer.ID]?.Known == true
+      var matches = false
+      if let rule = job.Offer.Sync, validNearbyID(rule),
+        let saved = try? load(NearbyRule.self, rule + ".sync")
+      {
+        matches = saved.ID == rule && saved.Pending == id && saved.PeerID == peer.ID
+      }
+      var elapsed = UInt64.max
+      if returned != peer.ID, let when = attempted[id] {
+        elapsed = UInt64(max(0, Date().timeIntervalSince(when) * 1000))
+      }
+      guard
+        ls_queue_delay(job.Offer.Sync == nil ? 0 : 1, known ? 1 : 0, matches ? 1 : 0, elapsed) == 0
+      else { continue }
       let conn = NWConnection(
-        host: NWEndpoint.Host(peer.IP), port: peerPort, using: identity.parameters(pin: peer.ID))
-      let channel = NearbyChannel(conn)
+        host: NWEndpoint.Host(peer.IP), port: peerPort, using: identity.parameters())
+      guard let channel = try? NearbyChannel(conn, identity: identity, pin: peer.ID) else {
+        status("Cannot initialize Nearby identity")
+        return
+      }
       active = (id, channel)
       emit(.job(id, "Sending to " + peer.displayName))
       DispatchQueue.global(qos: .userInitiated).async { [self] in
@@ -239,14 +250,7 @@ final class NearbyService {
             attempted[id] = Date()
             switch result {
             case .success:
-              if let rule = job.Offer.Sync {
-                var saved = try load(NearbyRule.self, rule + ".sync")
-                if saved.Pending == id {
-                  for entry in job.Offer.Files { saved.Delivered[entry.Path] = entry }
-                  saved.Pending = ""
-                  try store(saved, rule + ".sync")
-                }
-              }
+              if job.Offer.Sync != nil { _ = try updateRule(job, confirmed: true) }
               try fm.removeItem(at: path(file))
               attempted[id] = nil
               emit(.job(id, nil))
@@ -264,6 +268,23 @@ final class NearbyService {
       }
       return
     }
+  }
+
+  // Called on the state queue, serialized with forget, stop and discard.
+  private func updateRule(_ job: NearbyJob, confirmed: Bool) throws -> Bool {
+    guard let id = job.Offer.Sync, validNearbyID(id), validNearbyID(job.Target.ID) else {
+      throw NearbyFailure("Invalid sync peer or rule")
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    let data = try encoder.encode(job.Offer)
+    let result = data.withUnsafeBytes { raw in
+      ls_sync_update(
+        path(id + ".sync").path, Array(job.Target.ID.utf8),
+        raw.bindMemory(to: UInt8.self).baseAddress, raw.count, confirmed ? 1 : 0)
+    }
+    guard result >= 0 else { throw NearbyFailure("Cannot persist sync rule") }
+    return result == 1
   }
 
   private func startSync(_ url: URL, _ peer: NearbyDevice) throws {

@@ -8,9 +8,12 @@
     "preview": "astro preview",
     "lint": "biome lint --error-on-warnings .",
     "format": "biome check --write .",
-    "format:check": "biome ci --error-on-warnings ."
+    "format:check": "biome ci --error-on-warnings .",
+    "validate": "CI_RELEASE_SNAPSHOT=1 node build.mjs && node check-downloads.mjs",
+    "test": "node --experimental-strip-types --test *.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^5.18.2",
     "markdown-it": "^15.2.1",

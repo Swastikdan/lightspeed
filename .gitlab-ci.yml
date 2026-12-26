@@ -1,0 +1,79 @@
+stages: [test, interoperability]
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
+default:
+  interruptible: true
+
+web:
+  image: node:22-bookworm
+  cache:
+    key:
+      prefix: web-v1
+      files: [pnpm-lock.yaml]
+    paths: [.pnpm-store/, .turbo/cache/]
+  script:
+    - npm install -g pnpm@10.30.3
+    - pnpm install --ignore-scripts --frozen-lockfile --store-dir .pnpm-store
+    - export BUILD_PLATFORM="$(uname -sm)-$(node -v)"
+    - node --test createkit/*.test.mjs
+    - pnpm run validate:web
+  artifacts:
+    paths: [apps/web/dist/]
+    expire_in: 7 days
+
+nearby:
+  image: golang:1.25-trixie
+  variables:
+    GOCACHE: "$CI_PROJECT_DIR/.go-cache"
+  cache:
+    key: nearby-go125
+    paths: [.go-cache/, apps/android/node_modules/.cache/test-jars/]
+  script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends openjdk-21-jdk-headless
+    - (cd apps/nearby && go vet ./... && go test -race ./...)
+    - bash apps/android/tests/run.sh
+    - bash apps/android/tests/nearby.sh
+
+transfer:
+  image: rust:1.85-bookworm
+  variables:
+    CARGO_HOME: "$CI_PROJECT_DIR/.cargo-ci"
+  cache:
+    key:
+      prefix: rust185
+      files: [apps/core/Cargo.lock]
+    paths: [.cargo-ci/registry/, apps/core/target/]
+  script:
+    - cargo test --locked --manifest-path apps/core/Cargo.toml
+    - cargo build --release --locked --manifest-path apps/core/Cargo.toml
+  artifacts:
+    paths: [apps/core/target/release/libtransfer.so, apps/core/target/release/nearby-check]
+    expire_in: 1 day
+
+native-nearby:
+  stage: interoperability
+  image: golang:1.25-trixie
+  needs: [transfer]
+  script:
+    - export LD_LIBRARY_PATH="$CI_PROJECT_DIR/apps/core/target/release"
+    - apt-get update -qq && apt-get install -y --no-install-recommends openjdk-21-jdk-headless libdigest-sha-perl
+    - LIGHTSPEED_NATIVE_NEARBY=1 bash apps/android/tests/nearby.sh
+    - cd apps/nearby
+    - go test -race -count=1 -tags nativecore ./...
+    - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags nativecore -o /tmp/nearby.exe .
+
+desktop-wire:
+  stage: interoperability
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [transfer]
+  script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends openjdk-21-jdk-headless
+    - LIGHTSPEED_BENCH=1 LIGHTSPEED_CORE_DIR="$CI_PROJECT_DIR/apps/core/target/release" bash apps/windows/Tests/run.sh

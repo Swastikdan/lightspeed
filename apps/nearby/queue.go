@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,9 +33,20 @@ type Job struct {
 type stopped string
 
 func (s stopped) Error() string { return string(s) }
+
+// Each active hash gets its own scratch space. Hide File.WriteTo so
+// io.CopyBuffer uses the supplied buffer even for regular files.
+var hashBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+func hashInto(dst io.Writer, src io.Reader) (int64, error) {
+	buf := hashBuffers.Get().(*[32 << 10]byte)
+	defer hashBuffers.Put(buf)
+	return io.CopyBuffer(dst, struct{ io.Reader }{src}, buf[:])
+}
+
 func hash(r io.Reader) (string, error) {
 	h := sha256.New()
-	_, e := io.Copy(h, r)
+	_, e := hashInto(h, r)
 	return fmt.Sprintf("%x", h.Sum(nil)), e
 }
 func fileHash(path string) (string, error) {
@@ -45,25 +56,6 @@ func fileHash(path string) (string, error) {
 	}
 	defer f.Close()
 	return hash(f)
-}
-func (o Offer) validate() (int64, error) {
-	if (o.Sync != "" && !validID(o.Sync)) || !validID(o.ID) || len(o.Files) == 0 || len(o.Files) > 50000 {
-		return 0, stopped("Invalid selection")
-	}
-	seen := map[string]bool{}
-	var total int64
-	for _, f := range o.Files {
-		key := strings.ToLower(f.Path)
-		if !fs.ValidPath(f.Path) || f.Path == "." || strings.ContainsAny(f.Path, "\\:\x00") || seen[key] || len(f.Path) > 4096 {
-			return 0, stopped("Unsafe or duplicate path: " + f.Path)
-		}
-		seen[key] = true
-		if f.Size < 0 || f.Size > 1<<50 || total > 1<<55 || (!f.Directory && !validID(f.Hash)) || (f.Directory && (f.Size != 0 || f.Hash != "")) {
-			return 0, stopped("Invalid file size or checksum")
-		}
-		total += f.Size
-	}
-	return total, nil
 }
 func prepare(paths []string, p Peer) (Job, error) {
 	j := Job{Target: p, Offer: Offer{ID: digest([]byte(rand.Text()))}}
@@ -159,6 +151,7 @@ func (n *Node) control(c Command) {
 	var j Job
 	e := load(path, &j)
 	if e == nil {
+		delete(n.attempted, c.ID)
 		if c.Op == "discard" {
 			e = n.finishSync(j, true)
 			if e == nil {
@@ -183,12 +176,23 @@ func (n *Node) control(c Command) {
 		n.signal()
 	}
 }
+func (n *Node) delay(j Job, p Peer) uint32 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var r struct{ ID, PeerID, Pending string }
+	key := j.Offer.Sync
+	matches := validID(key) && load(n.rulePath(key), &r) == nil && r.ID == key && r.PeerID == j.Target.ID && r.Pending == j.Offer.ID
+	elapsed := uint64(max(0, time.Since(n.attempted[j.Offer.ID].at).Milliseconds()))
+	return queueDelay(key != "", p.Known && p.ID == j.Target.ID && n.saved[p.ID].Known, matches, elapsed)
+}
+
 func (n *Node) worker() {
 	for {
+		wait := 8 * time.Second
 		paths, _ := filepath.Glob(filepath.Join(n.dir, "*.job"))
 		for _, path := range paths {
 			var j Job
-			if load(path, &j) != nil {
+			if load(path, &j) != nil || !validID(j.Offer.ID) || !validID(j.Target.ID) || n.jobPath(j.Offer.ID) != path {
 				n.status("Cannot read saved transfer")
 				continue
 			}
@@ -198,11 +202,9 @@ func (n *Node) worker() {
 				continue
 			}
 			p := n.peer(j.Target.ID)
-			if j.Offer.Sync != "" {
-				var r rule
-				if !p.Known || load(n.rulePath(j.Offer.Sync), &r) != nil || r.Pending != id {
-					continue
-				}
+			if delay := n.delay(j, p); delay != 0 {
+				wait = min(wait, time.Duration(delay)*time.Millisecond)
+				continue
 			}
 			if p.ID == "" {
 				p = j.Target
@@ -216,6 +218,7 @@ func (n *Node) worker() {
 				n.mu.Unlock()
 				continue
 			}
+			delete(n.attempted, id)
 			var stop stopped
 			switch {
 			case e == nil:
@@ -231,13 +234,17 @@ func (n *Node) worker() {
 				}
 				n.emit(Event{Type: "job", ID: id, Text: p.Name + " · " + j.Hold})
 			default:
+				if n.attempted == nil {
+					n.attempted = make(map[string]attempt)
+				}
+				n.attempted[id] = attempt{p.ID, time.Now()}
 				n.emit(Event{Type: "job", ID: id, Text: "Waiting for " + p.Name + " · will retry"})
 			}
 			n.mu.Unlock()
 		}
 		select {
 		case <-n.wake:
-		case <-time.After(8 * time.Second):
+		case <-time.After(wait):
 		}
 	}
 }

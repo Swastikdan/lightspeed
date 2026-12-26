@@ -9,6 +9,8 @@ export default defineConfig({
     format: 'directory',
   },
   vite: {
+    // Keep client modules external for the production script policy.
+    build: { assetsInlineLimit: 0 },
     plugins: [tailwindcss()],
   },
 })

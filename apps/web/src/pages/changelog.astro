@@ -15,13 +15,14 @@ import { snapshot } from '../snapshot'
   <main class="mx-auto max-w-3xl px-5 py-14 sm:py-20">
     <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Changelog</h1>
     <p class="mt-4 text-zinc-400">
-      Mac, Android and Windows updates ship separately.
-      <a class="text-white underline underline-offset-4" href="/downloads/"
+      Mac, Android, and Windows ship separately.
+      <a
+        class="text-zinc-200 underline decoration-white/25 underline-offset-4 hover:text-white"
+        href="/downloads/"
         >Get the latest downloads</a
       >
     </p>
-    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Release history</h2>
-    <div id="history" class="mt-5 divide-y divide-white/10 border-t border-white/10">
+    <div id="history" class="mt-10 divide-y divide-white/[0.08] border-t border-white/[0.08]">
       {snapshot.map((release) => (
         <article class="grid gap-2 py-6 sm:grid-cols-[9rem_1fr]">
           <div>
@@ -51,7 +52,9 @@ import { snapshot } from '../snapshot'
         <div class="notes min-w-0 leading-relaxed text-zinc-300 [overflow-wrap:anywhere]"></div>
       </article>
     </template>
-    <a class="text-sm text-zinc-400 hover:text-white" href={releasesUrl}
+    <a
+      class="mt-6 inline-block text-sm text-zinc-200 underline decoration-white/25 underline-offset-4 hover:text-white"
+      href={releasesUrl}
       >All releases and checksums on GitHub ↗</a
     >
   </main>

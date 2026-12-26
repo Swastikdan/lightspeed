@@ -1,7 +1,9 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-sans:
+    "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --color-canvas: #0a0a0b;
   --color-surface: #111113;
   --color-surface-2: #161619;
@@ -31,16 +33,6 @@
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
   }
-}
-
-/* Subtle Cal.com hero grid backdrop */
-.hero-grid {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 72% 62% at 50% 18%, #000 28%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 72% 62% at 50% 18%, #000 28%, transparent 100%);
 }
 
 /* macOS traffic lights inside hero window mockup */
@@ -83,20 +75,6 @@
 
 .ls-seg.wifi {
   background: #38bdf8;
-}
-
-.ls-seg.active {
-  animation: ls-pulse-seg 1.8s ease-in-out infinite;
-}
-
-@keyframes ls-pulse-seg {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
-  }
 }
 
 @media (max-width: 720px) {

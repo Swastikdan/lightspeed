@@ -2,8 +2,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"crypto/tls"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,11 +30,12 @@ func (w wire) write(v any) error {
 	if e != nil {
 		return e
 	}
-	if len(data) > 16<<20 {
+	var header [4]byte
+	if len(data) > 16<<20 || frameHeader(&header, uint32(len(data)), 16<<20) == 0 {
 		return stopped("Selection metadata exceeds 16 MiB")
 	}
 	w.SetWriteDeadline(time.Now().Add(time.Minute))
-	if e = binary.Write(w, binary.BigEndian, uint32(len(data))); e != nil {
+	if _, e = w.Write(header[:]); e != nil {
 		return e
 	}
 	_, e = w.Write(data)
@@ -44,11 +43,12 @@ func (w wire) write(v any) error {
 }
 func (w wire) read(v any, max uint32) error {
 	w.SetReadDeadline(time.Now().Add(3 * time.Minute))
-	var size uint32
-	if e := binary.Read(w, binary.BigEndian, &size); e != nil {
+	var header [4]byte
+	if _, e := io.ReadFull(w, header[:]); e != nil {
 		return e
 	}
-	if size > max {
+	size := frameHeader(&header, 0, max)
+	if size == 0 {
 		return stopped("Invalid response size")
 	}
 	b := make([]byte, size)
@@ -74,34 +74,6 @@ func (w wire) response() (reply, error) {
 	}
 	return r, e
 }
-func (n *Node) secure(c net.Conn, pin string) (wire, string, string, error) {
-	cfg := &tls.Config{Certificates: []tls.Certificate{n.cert}, MinVersion: tls.VersionTLS13}
-	c.SetDeadline(time.Now().Add(12 * time.Second))
-	var conn *tls.Conn
-	if pin == "" {
-		cfg.ClientAuth = tls.RequireAnyClientCert
-		conn = tls.Server(c, cfg)
-	} else {
-		// Nearby uses exact certificate pins instead of public DNS identities.
-		cfg.InsecureSkipVerify = true
-		cfg.VerifyConnection = func(s tls.ConnectionState) error {
-			if len(s.PeerCertificates) != 1 || digest(s.PeerCertificates[0].Raw) != pin {
-				return errors.New("Device identity changed")
-			}
-			return nil
-		}
-		conn = tls.Client(c, cfg)
-	}
-	if e := conn.Handshake(); e != nil {
-		return wire{}, "", "", e
-	}
-	state := conn.ConnectionState()
-	material, e := state.ExportKeyingMaterial("lightspeed-nearby-1", nil, 4)
-	if e != nil {
-		return wire{}, "", "", e
-	}
-	return wire{conn}, digest(state.PeerCertificates[0].Raw), fmt.Sprintf("%06d", binary.BigEndian.Uint32(material)%1000000), nil
-}
 func (n *Node) send(j Job, p Peer) error {
 	if p.ID != j.Target.ID || !localIP(net.ParseIP(p.IP)) {
 		return stopped("Choose the original device")
@@ -126,6 +98,7 @@ func (n *Node) transmit(c net.Conn, j Job, p Peer) error {
 	if e != nil {
 		return e
 	}
+	defer w.release()
 	total, e := j.Offer.validate()
 	if e != nil {
 		return e
@@ -205,14 +178,14 @@ func (n *Node) sendFile(w wire, path string, f Entry, r reply, done, total int64
 	off := r.Offset
 	h := sha256.New()
 	if off > 0 {
-		if _, e = io.CopyN(h, file, off); e != nil {
+		if count, err := hashInto(h, io.LimitReader(file, off)); err != nil || count != off {
 			return stopped("Source changed: " + f.Path)
 		}
 		if fmt.Sprintf("%x", h.Sum(nil)) != r.Hash {
 			off = 0
 		}
 	}
-	if _, e = io.Copy(h, file); e != nil || fmt.Sprintf("%x", h.Sum(nil)) != f.Hash {
+	if _, e = hashInto(h, file); e != nil || fmt.Sprintf("%x", h.Sum(nil)) != f.Hash {
 		return stopped("Source changed: " + f.Path)
 	}
 	if e = w.write(reply{State: "data", Offset: off}); e != nil {
@@ -249,6 +222,7 @@ func (n *Node) receive(c net.Conn) {
 	if e != nil {
 		return
 	}
+	defer w.release()
 
 	var h hello
 	if w.read(&h, 2048) != nil || h.Count < 1 || h.Count > 50000 || h.Bytes < 0 {
@@ -287,6 +261,9 @@ func (n *Node) receive(c net.Conn) {
 		return
 	}
 	key := receiptID(id, o)
+	if !validID(key) {
+		return
+	}
 	receipt := filepath.Join(n.dir, key+".receipt")
 	var state string
 	load(receipt, &state)
@@ -294,6 +271,8 @@ func (n *Node) receive(c net.Conn) {
 		w.write(reply{State: "complete"})
 		return
 	}
+	// Forget revokes pending selections through the same mechanism as sync grants.
+	approval := filepath.Join(n.dir, key+".grant")
 	folder := "Lightspeed-" + key[:16]
 	if o.Sync != "" {
 		folder = syncFolder(id, o.Sync)
@@ -310,14 +289,18 @@ func (n *Node) receive(c net.Conn) {
 				return
 			}
 		}
-	} else if state != "accepted" {
-		if !n.ask(fmt.Sprintf("Receive %d items (%d bytes) from %s in Downloads? First item: %s", len(o.Files), total, p.Name, label(o.Files[0].Path))) {
-			w.write(reply{State: "deny"})
-			return
-		}
-		if store(receipt, "accepted") != nil {
-			w.write(reply{State: "error"})
-			return
+	} else {
+		var allowed string
+		load(approval, &allowed)
+		if !known.Known || !n.peer(id).Known || allowed != id {
+			if !n.ask(fmt.Sprintf("Receive %d items (%d bytes) from %s in Downloads? First item: %s", len(o.Files), total, p.Name, label(o.Files[0].Path))) {
+				w.write(reply{State: "deny"})
+				return
+			}
+			if store(approval, id) != nil {
+				w.write(reply{State: "error"})
+				return
+			}
 		}
 	}
 	n.remember(p)
@@ -342,10 +325,16 @@ func (n *Node) receive(c net.Conn) {
 		w.write(reply{State: "error"})
 		return
 	}
+	if o.Sync == "" {
+		os.Remove(approval)
+	}
 	w.write(reply{State: "complete"})
 	n.emit(Event{Type: "complete", Total: total, Text: "Received from " + p.Name + " in Downloads/" + folder})
 }
-func receiptID(id string, o Offer) string {
-	b, _ := json.Marshal(o)
-	return digest(append([]byte(id), b...))
+
+// The socket belongs to the caller. Release the protocol state on its worker.
+func (w wire) release() {
+	if owner, ok := w.Conn.(interface{ release() }); ok {
+		owner.release()
+	}
 }

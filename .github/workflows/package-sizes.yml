@@ -1,0 +1,116 @@
+name: Package sizes
+on:
+  workflow_dispatch:
+  push:
+    branches: [holyday-changes]
+    paths: [.github/workflows/package-sizes.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(
+            contains(github.event.head_commit.message, '[android-only]') && '["ubuntu-latest"]' ||
+            '["ubuntu-latest","windows-latest","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: runner.os != 'macOS'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v6
+        if: runner.os != 'macOS'
+        with:
+          go-version-file: apps/nearby/go.mod
+          cache: false
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Android with an ephemeral test key
+        if: runner.os == 'Linux'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          bash apps/android/build.sh
+          mkdir out
+          cp apps/android/dist/Lightspeed.apk out/
+      - name: Verify unsigned F-Droid build without updater
+        if: runner.os == 'Linux'
+        run: |
+          bash apps/android/check-fdroid.sh
+          cp apps/android/dist/Lightspeed-unsigned.apk out/
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        run: |
+          ./apps/windows/build.ps1
+          New-Item -ItemType Directory out
+          Copy-Item apps/windows/dist/Lightspeed-win-x64.zip out/
+      - name: Build macOS with an ad hoc signature
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          brew install libmtp libusb
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
+          xcrun --sdk macosx --show-sdk-version
+          swiftc --version
+          MACOSX_DEPLOYMENT_TARGET=26.0 bash apps/macos/build.sh
+          mkdir out
+          ditto -c -k --keepParent apps/macos/dist/Lightspeed.app out/Lightspeed-macOS.zip
+          hdiutil create -quiet -format UDZO -volname Lightspeed -srcfolder apps/macos/dist/Lightspeed.app out/Lightspeed-macOS.dmg
+      - name: Report packaged sizes
+        shell: bash
+        run: |
+          for file in out/*; do
+            echo "$(basename "$file") $(wc -c < "$file" | tr -d ' ') bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
+          "$py" - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          for path in Path("out").glob("*.zip"):
+              with ZipFile(path) as package:
+                  for member in package.infolist():
+                      print(member.filename, member.file_size, member.compress_size)
+          PYTHON
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-${{ runner.os }}
+          path: out/
+          compression-level: 0
+          retention-days: 7
+      - name: Native Mac compatibility
+        if: runner.os == 'macOS'
+        run: |
+          # Java and Go are fixture dependencies only. Keep them out of packaging.
+          brew install go openjdk@17
+          export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          bash apps/macos/test.sh
+          bash apps/macos/Tests/wireless.sh
+      - name: Windows protocol and native peer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          LIGHTSPEED_BENCH=1 bash apps/windows/Tests/run.sh
+          cd apps/nearby
+          go test -tags nativecore -c -o ../core/target/debug/nearby-test.exe
+          ../core/target/debug/nearby-test.exe -test.run '^(TestSharedVectors|TestLegacyReceiptEncoding|TestEdgeCasesAndValidation|TestMixedTLS|TestQueueEligibility|TestDesktopPolicy)$'
+      - name: Rust and Android interoperability
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --manifest-path apps/core/Cargo.toml
+          cargo build --locked --release --lib --manifest-path apps/core/Cargo.toml
+          LIGHTSPEED_NATIVE_NEARBY=1 bash apps/android/tests/nearby.sh

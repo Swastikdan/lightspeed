@@ -110,7 +110,7 @@ final class Nearby {
             }
             submit(network, this::broadcast);
             submit(network, this::discover);
-            status("Nearby · Ready");
+            status("Nearby ready");
           } catch (Exception e) {
             if (listener == null || !listener.isBound()) {
               destroy();
@@ -201,9 +201,14 @@ final class Nearby {
           if (op.equals("probe")) {
             InetAddress target = null;
             if (ip != null && ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
-              try {
-                target = InetAddress.getByName(ip);
-              } catch (UnknownHostException ignored) {
+              // Parse literals locally so invalid octets never trigger DNS on the control thread.
+              String[] parts = ip.split("\\.");
+              byte[] address = new byte[4];
+              for (int i = 0; i < parts.length; i++) {
+                int octet = Integer.parseInt(parts[i]);
+                if (octet > 255) break;
+                address[i] = (byte) octet;
+                if (i == 3) target = InetAddress.getByAddress(address);
               }
             }
             if (target == null || !local(target)) {
@@ -464,7 +469,7 @@ final class Nearby {
     if (p == null) p = target;
     String name = p.getString("Name");
     if (!job.optString("Hold").isEmpty()) {
-      event("job", id, name + " · " + job.getString("Hold"));
+      event("job", id, name + ": " + job.getString("Hold"));
       return;
     }
     Socket socket;
@@ -500,8 +505,8 @@ final class Nearby {
                 "Type", "complete", "ID", id, "Text", "Sent to " + name, "Total", validate(offer)));
       } else if (failure instanceof Hold || failure instanceof JSONException) {
         store(path, job.put("Hold", failure.getMessage()));
-        event("job", id, name + " · " + failure.getMessage());
-      } else event("job", id, "Waiting for " + name + " · will retry");
+        event("job", id, name + ": " + failure.getMessage());
+      } else event("job", id, "Waiting for " + name + " to retry");
     }
   }
 

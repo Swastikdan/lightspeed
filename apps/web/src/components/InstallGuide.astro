@@ -1,90 +1,106 @@
 ---
-const macSteps = [
-  'Open the DMG and drag Lightspeed to Applications. If you downloaded a ZIP, unzip it first and move Lightspeed to Applications.',
-  'On first launch, open System Settings → Privacy & Security → Open Anyway (or run xattr -dr com.apple.quarantine "/Applications/Lightspeed.app").',
-  'Enable Share → Edit Extensions… → Lightspeed once for right-click sharing in Finder.',
-]
+import CommandBlock from './CommandBlock.astro'
+
+const brewCommand = `brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
+brew install --cask swastikdan/lightspeed/lightspeed`
+
+const quarantineCommand = 'xattr -dr com.apple.quarantine "/Applications/Lightspeed.app"'
 
 const androidSteps = [
-  'On your Mac, choose Get Android app and scan the QR code, or download the APK on your phone. Open it from Files.',
-  'Tap Settings → Allow from this source once if prompted, then tap Install.',
-  'Let Google Play Protect scan the APK. Stop if it reports a problem.',
+  'On your Mac, choose Get Android app and scan the QR code — or download the APK right on your phone and open it from Files.',
+  'Allow installation from this source when asked, then tap Install.',
+  'Let Google Play Protect check the APK. Stop if it flags anything.',
   'Grant All files access. Background activity is optional.',
 ]
 
 const storeNotes = [
   {
     title: 'Mac signing and saved devices',
-    body: 'Mac releases after 0.0.12 use a stable self-signed certificate. Lightspeed stores phone credentials in a plaintext file on your Mac. Other apps running under your account may be able to read it and impersonate your Mac. If a saved phone cannot reconnect after upgrading, pair it again. Apple has not notarized these builds.',
+    body: 'Mac releases after 0.0.12 use a stable self-signed certificate and are not notarized by Apple. Lightspeed stores phone credentials in a plaintext file on your Mac, so other apps running under your account could read it. If a saved phone stops reconnecting after an update, pair it again.',
   },
   {
     title: 'Homebrew cask',
-    body: 'Official homebrew-cask requires notability thresholds and signed apps, so Lightspeed ships a self-hosted cask inside this GitHub repository (Casks/lightspeed.rb) that CI updates on each release.',
+    body: 'Official homebrew-cask requires notability thresholds and signed apps, so Lightspeed maintains its own cask in this repository (Casks/lightspeed.rb) updated automatically on every release.',
   },
 ]
 ---
 
-<section id="install" class="border-b border-white/[0.08] py-20 sm:py-24">
+<section id="install" class="border-b border-white/[0.08] py-16 sm:py-20">
   <div class="mx-auto max-w-6xl px-5 sm:px-6">
-    <div class="mx-auto max-w-2xl text-center">
-      <p class="text-[12.5px] font-medium tracking-[0.02em] text-zinc-500 uppercase">Setup</p>
+    <div class="max-w-2xl">
       <h2
-        class="mt-2.5 text-[clamp(1.85rem,3.6vw,2.65rem)] leading-[1.1] font-bold tracking-[-0.035em] text-white"
+        class="text-[clamp(1.75rem,3.2vw,2.4rem)] leading-[1.12] font-bold tracking-[-0.035em] text-white"
       >
-        Install Lightspeed on both devices.
+        Install on Mac and Android
       </h2>
-      <p class="mt-3.5 text-[15.5px] leading-[1.6] text-zinc-400 sm:text-[16.5px]">
-        MIT-licensed, open source, and distributed directly from GitHub Releases and Homebrew.
+      <p class="mt-3 text-[15.5px] leading-[1.6] text-zinc-400">
+        Free and open source under the MIT License. Grab a build from GitHub Releases or Homebrew.
       </p>
     </div>
 
-    <div class="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div class="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
       <!-- macOS Card -->
-      <article
-        class="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-surface p-7 transition-colors hover:border-white/[0.14]"
-      >
+      <article class="flex flex-col justify-between rounded-2xl bg-surface p-7">
         <div>
-          <p class="text-[12px] font-medium tracking-[0.02em] text-zinc-500 uppercase">
-            macOS · Apple Silicon · macOS 26+
-          </p>
-          <h3 class="mt-2 text-[20px] font-semibold tracking-[-0.025em] text-white">
+          <p class="text-[12.5px] font-medium text-zinc-400">Apple Silicon, macOS 26+</p>
+          <h3 class="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-white">
             Lightspeed.app
           </h3>
-          <pre
-            class="mt-5 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0b] px-4 py-3 text-[12px] leading-[1.6] text-zinc-300"
-          ><code>brew tap swastikdan/lightspeed https://github.com/Swastikdan/lightspeed
-brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
+          <CommandBlock command={brewCommand} class="mt-5" />
           <ol class="mt-6 space-y-4">
-            {macSteps.map((step, i) => (
-              <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
-                <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.04] text-[11px] font-semibold text-zinc-300 tabular-nums">
-                  {i + 1}
+            <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
+              <span
+                class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-zinc-200 tabular-nums"
+              >
+                1
+              </span>
+              <span>
+                Open the DMG and drag Lightspeed to Applications. If you grabbed the ZIP, unzip it
+                first and move the app over.
+              </span>
+            </li>
+            <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
+              <span
+                class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-zinc-200 tabular-nums"
+              >
+                2
+              </span>
+              <div class="min-w-0 flex-1">
+                <span>
+                  On first launch, open System Settings → Privacy &amp; Security → Open Anyway, or
+                  run:
                 </span>
-                <span>{step}</span>
-              </li>
-            ))}
+                <CommandBlock command={quarantineCommand} class="mt-2.5" />
+              </div>
+            </li>
+            <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
+              <span
+                class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-zinc-200 tabular-nums"
+              >
+                3
+              </span>
+              <span>
+                Turn on Share → Edit Extensions… → Lightspeed once to share straight from Finder.
+              </span>
+            </li>
           </ol>
         </div>
 
-        <p class="mt-7 border-t border-white/[0.07] pt-4 text-[13px] leading-[1.55] text-zinc-500">
-          Upgrading from 0.0.9 or earlier? Quit Lightspeed, replace it in Applications manually,
-          then enable the new Finder extension. Pair your phone again after installing both apps.
+        <p class="mt-7 border-t border-white/[0.08] pt-4 text-[13px] leading-[1.55] text-zinc-400">
+          Coming from 0.0.9 or earlier? Quit Lightspeed, replace it in Applications, enable the new
+          Finder extension, and pair your phone again.
         </p>
       </article>
 
       <!-- Android Card -->
-      <article
-        class="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-surface p-7 transition-colors hover:border-white/[0.14]"
-      >
+      <article class="flex flex-col justify-between rounded-2xl bg-surface p-7">
         <div>
-          <p class="text-[12px] font-medium tracking-[0.02em] text-zinc-500 uppercase">
-            Android 12+
-          </p>
-          <h3 class="mt-2 text-[20px] font-semibold tracking-[-0.025em] text-white">Android APK</h3>
+          <p class="text-[12.5px] font-medium text-zinc-400">Android 12+</p>
+          <h3 class="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-white">Android APK</h3>
           <ol class="mt-6 space-y-4">
             {androidSteps.map((step, i) => (
               <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
-                <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.04] text-[11px] font-semibold text-zinc-300 tabular-nums">
+                <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-zinc-200 tabular-nums">
                   {i + 1}
                 </span>
                 <span>{step}</span>
@@ -93,16 +109,16 @@ brew install --cask swastikdan/lightspeed/lightspeed</code></pre>
           </ol>
         </div>
 
-        <p class="mt-7 border-t border-white/[0.07] pt-4 text-[13px] leading-[1.55] text-zinc-500">
-          Upgrading from 0.0.9 or earlier? Stop sharing on the old Android app. Install the new APK
-          manually and pair again with the updated Mac app. You can then remove the old app.
+        <p class="mt-7 border-t border-white/[0.08] pt-4 text-[13px] leading-[1.55] text-zinc-400">
+          Coming from 0.0.9 or earlier? Stop sharing on the old app, install the new APK, pair again
+          with your updated Mac, then uninstall the old one.
         </p>
       </article>
     </div>
 
     <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
       {storeNotes.map((item) => (
-        <article class="rounded-2xl border border-white/[0.08] bg-surface p-6">
+        <article class="rounded-2xl bg-surface p-6">
           <h3 class="text-[14.5px] font-semibold tracking-[-0.015em] text-white">{item.title}</h3>
           <p class="mt-2 text-[13px] leading-[1.6] text-zinc-400">{item.body}</p>
         </article>

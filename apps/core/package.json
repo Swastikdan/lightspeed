@@ -1,0 +1,7 @@
+{
+  "name": "@lightspeed/core",
+  "private": true,
+  "scripts": {
+    "test": "cargo test --locked"
+  }
+}

@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 import Network
-import Security
 
 struct NearbyFailure: LocalizedError {
   let errorDescription: String?
@@ -15,9 +14,23 @@ func nearbyHash(_ data: Data) -> String {
 struct NearbyIdentity {
   struct Credentials: Codable {
     let Key, Cert: Data
+    func session(pin: String?) -> UnsafeMutableRawPointer? {
+      if let pin, !validNearbyID(pin) { return nil }
+      let peer = Array((pin ?? "").utf8)
+      return Cert.withUnsafeBytes { cert in
+        Key.withUnsafeBytes { key in
+          peer.withUnsafeBufferPointer { expected in
+            ls_peer_new(
+              cert.bindMemory(to: UInt8.self).baseAddress, cert.count,
+              key.bindMemory(to: UInt8.self).baseAddress, key.count,
+              pin == nil ? nil : expected.baseAddress)
+          }
+        }
+      }
+    }
   }
   let id: String
-  let identity: sec_identity_t
+  let credentials: Credentials
 
   init(at file: URL) throws {
     let stored: Credentials
@@ -28,17 +41,13 @@ struct NearbyIdentity {
       try JSONEncoder().encode(stored).write(to: file, options: .atomic)
       try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
-    let key = try P256.Signing.PrivateKey(derRepresentation: stored.Key)
-    let attributes =
-      [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClass: kSecAttrKeyClassPrivate]
-      as CFDictionary
-    guard let privateKey = SecKeyCreateWithData(key.x963Representation as CFData, attributes, nil),
-      let certificate = SecCertificateCreateWithData(nil, stored.Cert as CFData),
-      let pair = SecIdentityCreate(nil, certificate, privateKey),
-      let local = sec_identity_create(pair)
-    else { throw NearbyFailure("Cannot load Nearby identity") }
+    // Validate the stored certificate and SEC1 key with the same backend used for sessions.
+    guard let probe = stored.session(pin: nil) else {
+      throw NearbyFailure("Cannot load Nearby identity")
+    }
+    ls_peer_free(probe)
     id = nearbyHash(stored.Cert)
-    identity = local
+    credentials = stored
   }
 
   // Self-signed P-256 certificate. Nearby authenticates the exact DER fingerprint.
@@ -67,25 +76,11 @@ struct NearbyIdentity {
       Key: der(48, Data([2, 1, 1]) + der(4, key.rawRepresentation) + curve + point), Cert: cert)
   }
 
-  func parameters(pin: String?) -> NWParameters {
-    let tls = NWProtocolTLS.Options()
-    let options = tls.securityProtocolOptions
-    sec_protocol_options_set_min_tls_protocol_version(options, .TLSv13)
-    sec_protocol_options_set_local_identity(options, identity)
-    sec_protocol_options_set_peer_authentication_required(options, true)
-    sec_protocol_options_set_tls_resumption_enabled(options, false)
-    sec_protocol_options_set_verify_block(
-      options,
-      { _, trust, finish in
-        let chain =
-          SecTrustCopyCertificateChain(sec_trust_copy_ref(trust).takeRetainedValue())
-          as? [SecCertificate]
-        guard let cert = chain?.first else { finish(false); return }
-        finish(pin == nil || nearbyHash(SecCertificateCopyData(cert) as Data) == pin)
-      }, DispatchQueue.global())
+  func parameters() -> NWParameters {
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true
-    let parameters = NWParameters(tls: tls, tcp: tcp)
+    // The Rust session encrypts every byte written to this transport.
+    let parameters = NWParameters(tls: nil, tcp: tcp)
     (parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
     return parameters
   }
@@ -93,10 +88,83 @@ struct NearbyIdentity {
 
 final class NearbyChannel {
   let connection: NWConnection
-  init(_ connection: NWConnection) { self.connection = connection }
-  deinit { connection.cancel() }
+  private let session: UnsafeMutableRawPointer
+  private var inbound = Data()
+  private var scratch = Data(count: 272 << 10)
+
+  init(_ connection: NWConnection, identity: NearbyIdentity, pin: String?) throws {
+    self.connection = connection
+    let handle = identity.credentials.session(pin: pin)
+    guard let handle else { throw NearbyFailure("Cannot load Nearby identity") }
+    session = handle
+  }
+
+  deinit {
+    connection.cancel()
+    ls_peer_free(session)
+  }
+
+  // One worker owns the session. Cancellation only touches NWConnection.
+  private func input(_ operation: Int, _ data: Data, offset: Int = 0) throws -> Int {
+    let used = data.withUnsafeBytes { bytes in
+      ls_peer_io(
+        session, UInt32(operation),
+        UnsafeMutablePointer(mutating: bytes.bindMemory(to: UInt8.self).baseAddress! + offset),
+        bytes.count - offset)
+    }
+    guard used > 0 else { throw Failure("Nearby authentication or transfer failed") }
+    return Int(used)
+  }
+
+  private func output(_ operation: Int, _ data: inout Data, offset: Int = 0) throws -> Int {
+    let count = data.withUnsafeMutableBytes { bytes in
+      ls_peer_io(
+        session, UInt32(operation), bytes.bindMemory(to: UInt8.self).baseAddress! + offset,
+        bytes.count - offset)
+    }
+    guard count >= 0 else { throw Failure("Nearby TLS interrupted") }
+    return Int(count)
+  }
+
+  private func flush() throws {
+    while true {
+      let n = try output(Int(LS_DRAIN), &scratch)
+      if n == 0 { return }
+      let gate = DispatchSemaphore(value: 0)
+      var failure: NWError?
+      connection.send(
+        content: scratch.prefix(n),
+        completion: .contentProcessed { error in
+          failure = error
+          gate.signal()
+        })
+      guard gate.wait(timeout: .now() + 90) == .success, failure == nil else {
+        throw Failure("Nearby send interrupted")
+      }
+    }
+  }
+
+  private func feed(until deadline: DispatchTime) throws {
+    if inbound.isEmpty {
+      let gate = DispatchSemaphore(value: 0)
+      var result: Data?
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 256 << 10) {
+        data, _, _, _ in
+        result = data
+        gate.signal()
+      }
+      guard gate.wait(timeout: deadline) == .success, let result, !result.isEmpty else {
+        throw Failure("Nearby connection interrupted")
+      }
+      inbound = result
+    }
+    let n = try input(Int(LS_FEED), inbound)
+    inbound.removeFirst(n)
+    try flush()
+  }
 
   func handshake() throws -> (String, String) {
+    let deadline = DispatchTime.now() + 12
     let ready = DispatchSemaphore(value: 0)
     connection.stateUpdateHandler = { state in
       switch state {
@@ -105,59 +173,55 @@ final class NearbyChannel {
       }
     }
     connection.start(queue: DispatchQueue(label: "Lightspeed.Nearby.TLS", qos: .userInitiated))
-    guard ready.wait(timeout: .now() + 12) == .success, case .ready = connection.state,
-      let tls = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
-    else { throw Failure("Nearby connection failed") }
-    let metadata = tls.securityProtocolMetadata
-    var peer: String?
-    sec_protocol_metadata_access_peer_certificate_chain(metadata) { cert in
-      if peer == nil {
-        peer = nearbyHash(
-          SecCertificateCopyData(sec_certificate_copy_ref(cert).takeRetainedValue()) as Data)
-      }
+    guard ready.wait(timeout: deadline) == .success, case .ready = connection.state else {
+      throw Failure("Nearby connection failed")
     }
-    let label = "lightspeed-nearby-1"
-    guard let peer,
-      let secret = sec_protocol_metadata_create_secret(metadata, label.utf8.count, label, 4)
-    else { throw Failure("Cannot authenticate Nearby connection") }
-    let code = Data(secret as DispatchData).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-    return (peer, String(format: "%06u", code % 1_000_000))
+    try flush()
+    var result = Data(count: 68)
+    while try output(Int(LS_IDENTITY), &result) == 0 { try feed(until: deadline) }
+    let peer = String(decoding: result.prefix(64), as: UTF8.self)
+    let code = result.suffix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+    return (peer, approvalCode(code))
   }
 
   func read(_ count: Int, timeout: Int = 90) throws -> Data {
-    let gate = DispatchSemaphore(value: 0)
-    var result: Data?
-    connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
-      result = data
-      gate.signal()
+    let deadline = DispatchTime.now() + .seconds(timeout)
+    var data = Data(count: count)
+    var offset = 0
+    while offset < count {
+      let n = try output(Int(LS_READ), &data, offset: offset)
+      if n == 0 { try feed(until: deadline) }
+      offset += n
     }
-    guard gate.wait(timeout: .now() + Double(timeout)) == .success, let result,
-      result.count == count
-    else {
-      throw Failure("Nearby connection interrupted")
-    }
-    return result
+    return data
   }
+
   func write(_ data: Data) throws {
-    let gate = DispatchSemaphore(value: 0)
-    var failure: NWError?
-    connection.send(
-      content: data,
-      completion: .contentProcessed { error in
-        failure = error; gate.signal()
-      })
-    guard gate.wait(timeout: .now() + 90) == .success, failure == nil else {
-      throw Failure("Nearby send interrupted")
+    var offset = 0
+    while offset < data.count {
+      offset += try input(Int(LS_WRITE), data, offset: offset)
+      try flush()
     }
   }
+
   func send<T: Encodable>(_ value: T) throws {
     let bytes = try JSONEncoder().encode(value)
-    guard bytes.count <= 16 << 20 else { throw NearbyFailure("Selection metadata exceeds 16 MiB") }
-    try write(withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { Data($0) } + bytes)
+    var header = [UInt8](repeating: 0, count: 4)
+    guard !bytes.isEmpty, ls_frame_header(&header, UInt32(clamping: bytes.count), 16 << 20) != 0
+    else {
+      throw NearbyFailure("Selection metadata exceeds 16 MiB")
+    }
+    try write(Data(header) + bytes)
   }
   func receive<T: Decodable>(_ type: T.Type, limit: Int = 4096) throws -> T {
-    let size = try read(4, timeout: 180).reduce(0) { $0 << 8 | Int($1) }
-    guard size > 0, size <= limit else { throw NearbyFailure("Invalid Nearby message length") }
+    var header = Array(try read(4, timeout: 180))
+    guard header.count == 4 else { throw NearbyFailure("Incomplete frame") }
+    let size = Int(ls_frame_header(&header, 0, UInt32(clamping: limit)))
+    guard size > 0 else {
+      throw NearbyFailure("Invalid Nearby message length")
+    }
     return try JSONDecoder().decode(type, from: read(size, timeout: 180))
   }
 }
+
+func approvalCode(_ code: UInt32) -> String { String(format: "%06u", ls_approval_code(code)) }

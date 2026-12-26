@@ -12,9 +12,12 @@
   <ItemGroup>
     <Content Include="nearby.exe" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="Tests/**" />
-    <Content Include="transfer.dll" Condition="Exists('transfer.dll') and '$(IncludeNativePlanner)' != 'False'" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../core/target/x86_64-pc-windows-msvc/release/transfer.dll" Link="transfer.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="BuildTransfer" BeforeTargets="PrepareForBuild">
+    <Exec WorkingDirectory="../core" Command="cargo build --locked --release --target x86_64-pc-windows-msvc" />
+  </Target>
   <Target Name="BuildNearby" BeforeTargets="PrepareForBuild">
-    <Exec WorkingDirectory="../nearby" EnvironmentVariables="GOOS=windows;GOARCH=amd64;CGO_ENABLED=0" Command="go build -trimpath -ldflags=&quot;-s -w&quot; -o ../windows/nearby.exe ." />
+    <Exec WorkingDirectory="../nearby" EnvironmentVariables="GOOS=windows;GOARCH=amd64;CGO_ENABLED=0" Command="go build -tags nativecore -trimpath -ldflags=&quot;-s -w&quot; -o ../windows/nearby.exe ." />
   </Target>
 </Project>

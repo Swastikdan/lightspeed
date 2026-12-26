@@ -72,10 +72,12 @@ final class NearbyTest {
     Path partial =
         Files.createDirectories(receiver.downloads.resolve(".lightspeed-" + batch + ".partial"));
     Files.write(partial.resolve("item"), new byte[] {1, 2});
+    store(receiver.dir.resolve(batch + ".receipt"), "accepted");
     store(queued, first);
     deliver(sender, receiver, queued);
     assert !Files.exists(queued) && sender.known(id) && receiver.known(sender.tls.id);
     assert approvals.size() == 2;
+    assert receiver.paths(".grant").isEmpty();
     assert Arrays.equals(
         Files.readAllBytes(
             receiver.downloads.resolve("Lightspeed-" + batch.substring(0, 16)).resolve("item")),
@@ -235,7 +237,17 @@ final class NearbyTest {
     Nearby fresh = node(base.resolve("fresh"), prompts);
     assert node(base.resolve("fresh"), prompts).tls.id.equals(fresh.tls.id);
     for (String bad :
-        new String[] {"../escape", "/absolute", "dir//file", "dir/..", "C:drive", "dir\\name"}) {
+        new String[] {
+          "dir./file",
+          "bad ",
+          "a\nb",
+          "../escape",
+          "/absolute",
+          "dir//file",
+          "dir/..",
+          "C:drive",
+          "dir\\name"
+        }) {
       JSONObject offer =
           object(
               "ID",
@@ -247,6 +259,31 @@ final class NearbyTest {
         throw new AssertionError(bad);
       } catch (Hold expected) {
       }
+    }
+    JSONArray entries = new JSONArray();
+    JSONObject selection = object("ID", fresh.tls.id, "Files", entries);
+    for (int i = 0; i < 32; i++) {
+      entries.put(
+          object("Path", "file" + i, "Directory", false, "Hash", fresh.tls.id, "Size", 1L << 50));
+    }
+    assert validate(selection) == (1L << 55);
+    for (String name : new String[] {"extra", "FILE0/child"}) {
+      entries.put(
+          object(
+              "Path",
+              name,
+              "Directory",
+              false,
+              "Hash",
+              fresh.tls.id,
+              "Size",
+              name.equals("extra") ? 1 : 0));
+      try {
+        validate(selection);
+        throw new AssertionError(name);
+      } catch (Hold expected) {
+      }
+      entries.remove(entries.length() - 1);
     }
     testQueue(base, fresh);
     testPipeline(base);

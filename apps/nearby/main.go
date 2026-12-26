@@ -8,9 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,9 +42,15 @@ type Event struct {
 	Peers       []Peer `json:",omitempty"`
 	Done, Total int64
 }
+type attempt struct {
+	peer string
+	at   time.Time
+}
 type Node struct {
+	attempted                map[string]attempt
 	dir, downloads, name, id string
-	cert                     tls.Certificate
+	cert                     []byte
+	key                      *ecdsa.PrivateKey
 	emit                     func(Event)
 	mu                       sync.Mutex
 	saved                    map[string]Peer
@@ -62,8 +66,15 @@ type Node struct {
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 func validID(s string) bool {
-	_, err := hex.DecodeString(s)
-	return len(s) == 64 && err == nil && strings.ToLower(s) == s
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 func label(s string) string {
 	var b strings.Builder
@@ -137,7 +148,7 @@ func newNode(dir, downloads, name string, emit func(Event)) (*Node, error) {
 	if e != nil {
 		return nil, e
 	}
-	n.cert = tls.Certificate{Certificate: [][]byte{identity.Cert}, PrivateKey: key}
+	n.cert, n.key = identity.Cert, key
 	n.id = digest(identity.Cert)
 	if e = load(filepath.Join(dir, "devices.json"), &n.saved); e != nil && !errors.Is(e, os.ErrNotExist) {
 		return nil, e

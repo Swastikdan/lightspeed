@@ -1,5 +1,20 @@
-import CryptoKit
 import Foundation
+
+// Each reader owns its context. No file contents are retained across the bridge.
+final class TransferDigest {
+  private let context = ls_hash_new()!
+  deinit { ls_hash_free(context) }
+
+  func append(_ bytes: UnsafeRawBufferPointer) {
+    ls_hash_update(context, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+  }
+
+  func finishBlock() -> [UInt8] {
+    var output = [UInt8](repeating: 0, count: 32)
+    ls_hash_finish(context, &output)
+    return output
+  }
+}
 
 // Only the desktop stores the journal. The partial itself is the durable record of
 // completed blocks, including writes whose acknowledgement was lost.
@@ -62,7 +77,11 @@ struct Recovery: Codable, Identifiable {
     try fm.createDirectory(
       at: Self.directory, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
-    try JSONEncoder().encode(self).write(to: path, options: .atomic)
+    let encoded = try JSONEncoder().encode(self)
+    let saved = encoded.withUnsafeBytes { bytes in
+      ls_save_job(path.path, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+    }
+    guard saved != 0 else { throw Failure("Could not save transfer progress.") }
   }
   static func load() -> [Self] {
     let urls = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -79,7 +98,7 @@ struct Recovery: Codable, Identifiable {
     guard fstat(fd, &statInfo) == 0, statInfo.st_mode & S_IFMT == S_IFREG else {
       throw Failure("Source changed.")
     }
-    var sha = SHA256()
+    let sha = TransferDigest()
     var buffer = Data(count: Int(min(max(1, statInfo.st_size), 1 << 20)))
     try buffer.withUnsafeMutableBytes { bytes in
       while true {
@@ -88,10 +107,10 @@ struct Recovery: Codable, Identifiable {
         if n < 0 && errno == EINTR { continue }
         guard n >= 0 else { throw Failure("Cannot read " + url.lastPathComponent) }
         if n == 0 { break }
-        sha.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<n]))
+        sha.append(UnsafeRawBufferPointer(rebasing: bytes[..<n]))
       }
     }
-    return sha.finalize().map { String(format: "%02x", $0) }.joined()
+    return sha.finishBlock().map { String(format: "%02x", $0) }.joined()
   }
 
   static func prepare(
@@ -212,15 +231,17 @@ extension Wireless {
     }
     defer { group.wait() }
     let length = upload ? size : partial
+    let digest = TransferDigest()
     var local = Data()
+    var bytes = Data(count: Int(min(block, length)))
     var offset: UInt64 = 0
     while offset < length {
       try control?.checkpoint()
       let n = Int(min(block, length - offset))
-      var bytes = Data(count: n)
       guard bytes.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
       else { throw Failure("Cannot read saved transfer.") }
-      local.append(contentsOf: SHA256.hash(data: bytes))
+      bytes.withUnsafeBytes { digest.append(UnsafeRawBufferPointer(rebasing: $0[..<n])) }
+      local.append(contentsOf: digest.finishBlock())
       offset += UInt64(n)
     }
     group.wait()

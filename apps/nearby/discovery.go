@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net"
 	"path/filepath"
 	"sort"
@@ -16,14 +15,14 @@ type beacon struct {
 	Query      bool
 }
 
-func localIP(ip net.IP) bool {
-	return ip.To4() != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLoopback())
-}
 func (n *Node) announce(ip net.IP, query bool) {
 	if ip.To4() == nil || n.udp == nil || n.hidden.Load() {
 		return
 	}
-	b, _ := json.Marshal(beacon{1, n.id, n.name, query})
+	b := encodeBeacon(beacon{1, n.id, n.name, query})
+	if len(b) == 0 {
+		return
+	}
 	n.udp.WriteToUDP(b, &net.UDPAddr{IP: ip, Port: port})
 }
 func (n *Node) persist() {
@@ -102,7 +101,7 @@ func (n *Node) discover() {
 		}
 	}()
 	go func() {
-		buf := make([]byte, 1024)
+		buf := make([]byte, 1025)
 		for {
 			size, addr, e := udp.ReadFromUDP(buf)
 			if e != nil {
@@ -111,8 +110,8 @@ func (n *Node) discover() {
 			if !localIP(addr.IP) {
 				continue
 			}
-			var b beacon
-			if json.Unmarshal(buf[:size], &b) != nil || b.Lightspeed != 1 || !validID(b.ID) || b.ID == n.id || label(b.Name) == "" {
+			b, ok := decodeBeacon(buf[:size])
+			if !ok || b.ID == n.id || label(b.Name) == "" {
 				continue
 			}
 			n.mu.Lock()
@@ -121,7 +120,14 @@ func (n *Node) discover() {
 				n.mu.Unlock()
 				continue
 			}
-			returned := p.Known && (time.Since(n.seen[b.ID]) >= 10*time.Second || p.IP != addr.IP.String())
+			returned := p.Known && peerReturned(p.IP != addr.IP.String(), uint64(max(0, time.Since(n.seen[b.ID]).Milliseconds())))
+			if returned {
+				for id, a := range n.attempted {
+					if a.peer == b.ID {
+						delete(n.attempted, id)
+					}
+				}
+			}
 			if !p.Known {
 				p.Name = label(b.Name)
 			}

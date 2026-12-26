@@ -83,7 +83,7 @@ func (n *Node) watch() {
 		paths, _ := filepath.Glob(filepath.Join(n.dir, "*.sync"))
 		for _, path := range paths {
 			var r rule
-			if load(path, &r) != nil {
+			if load(path, &r) != nil || !validID(r.ID) || n.rulePath(r.ID) != path {
 				continue
 			}
 			p := n.peer(r.PeerID)
@@ -117,10 +117,15 @@ func (n *Node) scanRule(r rule, p Peer) error {
 	if e != nil {
 		return e
 	}
+	j.Offer.Sync = r.ID
+	mask, e := syncMask(j.Offer, r.Delivered)
+	if e != nil {
+		return e
+	}
 	var entries []Entry
 	var sources []string
 	for i, f := range j.Offer.Files {
-		if r.Delivered[f.Path] != f {
+		if mask[i] != 0 {
 			entries = append(entries, f)
 			sources = append(sources, j.Sources[i])
 		}
@@ -130,20 +135,18 @@ func (n *Node) scanRule(r rule, p Peer) error {
 	}
 	j.Sources = sources
 	j.Offer.Files = entries
-	j.Offer.Sync = r.ID
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var current rule
-	if load(n.rulePath(r.ID), &current) != nil || current.Pending != "" || !n.saved[p.ID].Known {
+	if !n.saved[p.ID].Known || !validID(r.ID) {
 		return nil
 	}
-	r.Pending = j.Offer.ID
-	if e = store(n.jobPath(r.Pending), j); e != nil {
+	path := n.jobPath(j.Offer.ID)
+	if e = store(path, j); e != nil {
 		return e
 	}
-	if e = store(n.rulePath(r.ID), r); e != nil {
-		os.Remove(n.jobPath(r.Pending))
-		return e
+	if updated, err := updateRule(n.rulePath(r.ID), j, false); err != nil || !updated {
+		os.Remove(path)
+		return err
 	}
 	n.signal()
 	return nil
@@ -155,6 +158,13 @@ func (n *Node) finishSync(j Job, discard bool) error {
 	if id == "" {
 		return nil
 	}
+	if !validID(id) {
+		return errors.New("Invalid sync rule")
+	}
+	if !discard {
+		_, err := updateRule(n.rulePath(id), j, true)
+		return err
+	}
 	var r rule
 	path := n.rulePath(id)
 	if e := load(path, &r); e != nil {
@@ -163,22 +173,11 @@ func (n *Node) finishSync(j Job, discard bool) error {
 		}
 		return e
 	}
-	if r.Pending != j.Offer.ID {
+	if r.ID != id || r.PeerID != j.Target.ID || r.Pending != j.Offer.ID {
 		return nil
 	}
-	if discard {
-		n.emit(Event{Type: "unsync", ID: id})
-		return os.Remove(path)
-	}
-	for _, f := range j.Offer.Files {
-		r.Delivered[f.Path] = f
-	}
-	r.Pending = ""
-	return store(path, r)
-}
-
-func syncFolder(sender, rule string) string {
-	return "Lightspeed-Sync-" + digest([]byte(sender + rule))[:16]
+	n.emit(Event{Type: "unsync", ID: id})
+	return os.Remove(path)
 }
 
 // Move verified changes into a stable per-pair folder. Preserve every

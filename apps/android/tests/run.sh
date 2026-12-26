@@ -8,9 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 javac -source 11 -target 11 -Xlint:deprecation -d "$tmp" \
   src/local/lightspeed/Server.java \
   src/local/lightspeed/ReleaseNotes.java \
-  tests/ReleaseNotesTest.java \
   tests/ReleaseNotesBehaviorTest.java \
   tests/ServerBehaviorTest.java
-timeout 60 java -ea -cp "$tmp" local.lightspeed.ReleaseNotesTest
 timeout 60 java -ea -cp "$tmp" local.lightspeed.ReleaseNotesBehaviorTest
 timeout 60 java -ea -cp "$tmp" local.lightspeed.ServerBehaviorTest

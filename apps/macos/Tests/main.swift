@@ -414,3 +414,37 @@ precondition(
   (features.first as? CIQRCodeFeature)?.messageString
     == "https://lightspeedapp.vercel.app/downloads/#android")
 print("PASS Android QR decodes to the Android downloads page")
+
+private struct CoreVectors: Decodable {
+  let sender, receipt: String
+  let offer: NearbyOffer
+  let paths: [String: Bool]
+  let codes: [String: String]
+  let versions: [[String]]
+  let blocks: [String: UInt64]
+}
+
+private func checkCoreVectors() throws {
+  let url = URL(fileURLWithPath: "../../tests/vectors/core.json")
+  let v = try JSONDecoder().decode(CoreVectors.self, from: Data(contentsOf: url))
+  let total = try v.offer.validate()
+  let receipt = try v.offer.receipt(v.sender)
+  precondition(total == 7 && receipt == v.receipt)
+  for (name, expected) in v.paths {
+    var offer = v.offer
+    offer.Files[1] = NearbyEntry(Path: name, Hash: offer.Files[1].Hash, Size: 7, Directory: false)
+    precondition(((try? offer.validate()) != nil) == expected, name)
+  }
+  for (number, expected) in v.codes {
+    precondition(approvalCode(UInt32(number)!) == expected)
+  }
+  for row in v.versions {
+    let newer = try AppUpdate.isNewer(row[0], than: row[1])
+    precondition(newer == (row[2] == "true"))
+  }
+  for (size, expected) in v.blocks {
+    precondition(ls_block_size(UInt64(size)!) == expected)
+  }
+}
+
+try checkCoreVectors()

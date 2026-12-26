@@ -13,7 +13,8 @@
     "lint": "turbo run lint",
     "format": "turbo run format",
     "format:check": "turbo run format:check",
-    "check": "turbo run lint format:check"
+    "check": "turbo run lint format:check",
+    "validate:web": "node --experimental-strip-types apps/web/snapshot.mjs && turbo run validate test lint format:check --filter=@lightspeed/web"
   },
   "devDependencies": {
     "turbo": "2.11.17"
