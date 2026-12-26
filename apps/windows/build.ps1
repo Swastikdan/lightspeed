@@ -28,11 +28,9 @@ try {
         "-p:SkipNearbyBuild=$($SkipNearbyBuild.IsPresent)",
         "-p:LIGHTSPEED_VERSION=$version"
     )
-    dotnet publish Lightspeed.csproj -c Release -r win-x64 --self-contained false -o $publish @msbuildProps
+    dotnet publish Lightspeed.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o $publish @msbuildProps
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    foreach ($name in 'Lightspeed.exe', 'Lightspeed.dll', 'nearby.exe') {
-        if (!(Test-Path -LiteralPath (Join-Path $publish $name))) { throw "Missing $name" }
-    }
+    if (!(Test-Path -LiteralPath (Join-Path $publish 'Lightspeed.exe'))) { throw 'Missing Lightspeed.exe' }
     if ($NativePlanner -and !(Test-Path "$publish/transfer.dll")) { throw 'Missing native planner' }
 
     New-Item -ItemType Directory -Path dist -Force | Out-Null

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -21,9 +23,40 @@ sealed partial class Desktop
     string local = "";
     Action? updatePicker;
 
+    static string ResolveNearbyBinary()
+    {
+        string sidecar = Path.Combine(AppContext.BaseDirectory, "nearby.exe");
+        if (File.Exists(sidecar)) return sidecar;
+
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Lightspeed.nearby.exe")
+            ?? throw new FileNotFoundException("Embedded Nearby service is missing.");
+        string runtimeDir = Path.Combine(Job.Root, "runtime");
+        Directory.CreateDirectory(runtimeDir);
+        string target = Path.Combine(runtimeDir, "nearby.exe");
+
+        byte[] expectedHash;
+        using (var hasher = SHA256.Create())
+            expectedHash = hasher.ComputeHash(stream);
+        stream.Position = 0;
+
+        bool upToDate = false;
+        if (File.Exists(target))
+        {
+            using var existing = File.OpenRead(target);
+            upToDate = existing.Length == stream.Length && SHA256.HashData(existing).AsSpan().SequenceEqual(expectedHash);
+        }
+        if (!upToDate)
+        {
+            string temp = target + ".new";
+            using (var output = File.Create(temp)) stream.CopyTo(output);
+            File.Move(temp, target, overwrite: true);
+        }
+        return target;
+    }
+
     void StartNearby()
     {
-        var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "nearby.exe"))
+        var info = new ProcessStartInfo(ResolveNearbyBinary())
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, StandardInputEncoding = new UTF8Encoding(false),

@@ -5,6 +5,7 @@ SetCompressorDictSize 32
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "nsDialogs.nsh"
 
 !ifndef APP_VERSION
   !define APP_VERSION "0.0.26"
@@ -50,6 +51,7 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch ${APP_NAME}"
 
 !insertmacro MUI_PAGE_WELCOME
+Page custom PermissionsPageCreate
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
@@ -61,6 +63,29 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 !insertmacro MUI_LANGUAGE "English"
 
 Var HasDotNet10
+Var PermDialog
+Var PermLabel
+
+Function PermissionsPageCreate
+  !insertmacro MUI_HEADER_TEXT "Permissions & Requirements" "Review what ${APP_NAME} uses on this computer."
+  nsDialogs::Create 1018
+  Pop $PermDialog
+  ${If} $PermDialog == error
+    Abort
+  ${EndIf}
+
+  ${NSD_CreateLabel} 0 0 100% 100% \
+    "Packaging: Everything is bundled into a single Lightspeed.exe (no folder extraction needed).$\r$\n$\r$\n\
+Permissions & system access used by ${APP_NAME}:$\r$\n\
+  • Local Wi-Fi / LAN (UDP & TCP port 48372): discovers Nearby devices and transfers files directly on your private network. No cloud or account is required.$\r$\n\
+  • Android storage link (TCP port 48371): connects to your paired phone over encrypted TLS.$\r$\n\
+  • Windows Credential Manager: stores paired phone keys encrypted for your Windows user.$\r$\n\
+  • Standard user install: no administrator rights required (installs in %LOCALAPPDATA%\Programs\Lightspeed).$\r$\n$\r$\n\
+Requirement: .NET 10 Desktop Runtime (x64). Setup checks for it and offers the official Microsoft download link if missing.$\r$\n$\r$\n\
+Tip: If Windows Firewall blocks incoming Nearby transfers, set your Wi-Fi network profile to Private in Windows Wi-Fi settings."
+  Pop $PermLabel
+  nsDialogs::Show
+FunctionEnd
 
 Function CheckDotNet10
   StrCpy $HasDotNet10 "0"
