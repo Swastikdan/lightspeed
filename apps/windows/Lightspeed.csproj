@@ -20,7 +20,7 @@
     <Resource Include="Lightspeed.ico" />
     <EmbeddedResource Include="nearby.exe" LogicalName="Lightspeed.nearby.exe" />
     <Compile Remove="Tests/**" />
-    <Content Include="../core/target/x86_64-pc-windows-msvc/release/transfer.dll" Link="transfer.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../core/target/x86_64-pc-windows-msvc/release/transfer.dll" Link="transfer.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <Target Name="BuildTransfer" BeforeTargets="PrepareForBuild">
     <Exec WorkingDirectory="../core" Command="cargo build --locked --release --target x86_64-pc-windows-msvc" />
