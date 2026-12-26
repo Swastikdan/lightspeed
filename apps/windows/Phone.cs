@@ -21,6 +21,7 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
     string token = "";
     public string Pin { get; private set; } = "";
     public string Marker { get; private set; } = "";
+    public string PairingCode { get; private set; } = "";
     public bool Trusted { get; private set; }
     PairedChannel? paired;
     int disposed;
@@ -53,7 +54,8 @@ sealed class Phone(Func<string,string> retrieve, Action<string,string> save) : I
             token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var bytes = Encoding.UTF8.GetBytes(Pin + token);
             var code = Core.PhoneCode(bytes, (nuint)bytes.Length);
-            status($"Approve only if your phone shows {code:D4}");
+            PairingCode = $"{code:D4}";
+            status($"Approve only if your phone shows {PairingCode}");
         }
         else
         {

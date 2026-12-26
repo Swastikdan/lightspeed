@@ -7,7 +7,7 @@ const base = 'https://github.com/Swastikdan/lightspeed/releases'
 const anchors = html.match(/<a\s[^>]*>/g) ?? []
 for (const name of [
   'Lightspeed.apk',
-  'Lightspeed-win-x64.zip',
+  'Lightspeed-Setup-win-x64.exe',
   'Lightspeed-macOS.dmg',
   'Lightspeed-macOS.zip',
 ]) {

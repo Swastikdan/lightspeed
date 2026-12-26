@@ -12,9 +12,18 @@ sealed partial class Desktop
     const string Channel = "Lightspeed.Nearby.SendTo.v1";
     readonly CancellationTokenSource shellStop = new();
 
+    const string AppUserModelId = "Lightspeed.Desktop";
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr ExtractIconW(IntPtr hInst, string lpszExeFileName, int nIconIndex);
+
     [STAThread]
     public static void Main(string[] args)
     {
+        try { SetCurrentProcessExplicitAppUserModelID(AppUserModelId); } catch { }
         using var mutex = new Mutex(true, @"Local\" + Channel, out bool first);
         if (!first)
         {
@@ -105,6 +114,17 @@ sealed partial class Desktop
     [DllImport("user32.dll")]
     static extern bool GetCursorPos(out WinPoint lpPoint);
 
+    static IntPtr LoadAppIcon()
+    {
+        string? exe = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(exe))
+        {
+            IntPtr h = ExtractIconW(IntPtr.Zero, exe, 0);
+            if (h != IntPtr.Zero && h != (IntPtr)1) return h;
+        }
+        return LoadIconW(IntPtr.Zero, (IntPtr)IdiApplication);
+    }
+
     void SetupShell()
     {
         var source = HwndSource.FromHwnd(new WindowInteropHelper(this).EnsureHandle());
@@ -116,7 +136,7 @@ sealed partial class Desktop
             uID = 1,
             uFlags = NifMessage | NifIcon | NifTip,
             uCallbackMessage = WmTray,
-            hIcon = LoadIconW(IntPtr.Zero, (IntPtr)IdiApplication),
+            hIcon = LoadAppIcon(),
             szTip = "Lightspeed"
         };
         Shell_NotifyIconW(NimAdd, ref icon);
@@ -141,6 +161,24 @@ sealed partial class Desktop
         Dispatcher.InvokeAsync(() => OpenSelection(Environment.GetCommandLineArgs().Skip(1).ToArray()));
     }
 
+    const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const uint MfSeparator = 0x0800;
+
+    static bool IsStartupEnabled()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunRegPath, false);
+        return key?.GetValue("Lightspeed") is string;
+    }
+
+    static void ToggleStartup()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunRegPath);
+        if (key.GetValue("Lightspeed") != null)
+            key.DeleteValue("Lightspeed", false);
+        else if (!string.IsNullOrEmpty(Environment.ProcessPath))
+            key.SetValue("Lightspeed", $"\"{Environment.ProcessPath}\"");
+    }
+
     async void ShowTrayMenu(IntPtr hwnd, string shortcut)
     {
         var menu = CreatePopupMenu();
@@ -149,7 +187,14 @@ sealed partial class Desktop
         {
             AppendMenuW(menu, MfString, 1, "Open Lightspeed");
             AppendMenuW(menu, MfString, 2, "Send files…");
+            AppendMenuW(menu, MfString, 5, "Nearby devices…");
+            AppendMenuW(menu, MfString | (dropDock?.IsPinned == true ? MfChecked : 0), 9, "Always show drop dock");
+            AppendMenuW(menu, MfString, 6, "Connection & Settings…");
+            AppendMenuW(menu, MfString, 7, "Open Downloads folder");
+            AppendMenuW(menu, MfSeparator, 0, "");
             AppendMenuW(menu, MfString | (File.Exists(shortcut) ? MfChecked : 0), 3, "Explorer → Send to → Lightspeed");
+            AppendMenuW(menu, MfString | (IsStartupEnabled() ? MfChecked : 0), 8, "Start when I sign in");
+            AppendMenuW(menu, MfSeparator, 0, "");
             AppendMenuW(menu, MfString, 4, "Quit");
             GetCursorPos(out var pt);
             SetForegroundWindow(hwnd);
@@ -169,6 +214,25 @@ sealed partial class Desktop
                     break;
                 case 4:
                     Close();
+                    break;
+                case 5:
+                    ShowApp();
+                    await Run(() => Pick());
+                    break;
+                case 6:
+                    ShowApp();
+                    ShowConnectionDialog();
+                    break;
+                case 7:
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe",
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"))
+                        { UseShellExecute = true });
+                    break;
+                case 8:
+                    ToggleStartup();
+                    break;
+                case 9:
+                    ToggleDropDock();
                     break;
             }
         }

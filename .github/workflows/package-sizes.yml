@@ -49,7 +49,7 @@ jobs:
         run: |
           ./apps/windows/build.ps1
           New-Item -ItemType Directory out
-          Copy-Item apps/windows/dist/Lightspeed-win-x64.zip out/
+          Copy-Item apps/windows/dist/Lightspeed-Setup-win-x64.exe out/
       - name: Build macOS with an ad hoc signature
         if: runner.os == 'macOS'
         env:

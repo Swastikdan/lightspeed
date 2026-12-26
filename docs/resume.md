@@ -24,9 +24,9 @@ For new Mac uploads of 2 MiB or more per file, preparation records the source de
 
 Android 12+ uses platform TLS APIs. Mac builds need Cargo and Rust with the host Darwin target, libmtp and libusb. Mac and Android interoperability tests use Go 1.25 or newer.
 
-Windows uses .NET 10 WPF and Go 1.25 or newer. Run `pwsh -File apps/windows/build.ps1` from the repository root to produce a framework-dependent ZIP and SHA-256 file in `apps/windows/dist`. Install Rust with the x86_64-pc-windows-msvc target and MSVC build tools. Publishing builds and checks transfer.dll automatically. Run `cargo test --locked --manifest-path apps/core/Cargo.toml` to verify the shared planner.
+Windows uses .NET 10 WPF, NSIS, Go 1.25 or newer, and Rust with the `x86_64-pc-windows-msvc` target and MSVC build tools. Run `pwsh -File apps/windows/build.ps1` from the repository root to produce the `Lightspeed-Setup-win-x64.exe` installer and SHA-256 file in `apps/windows/dist` (pass `-IncludeZip` for the optional ZIP, or `-EnableUsbMtp` to include WinRT USB MTP acceleration). Publishing builds and checks `transfer.dll` automatically. Run `cargo test --locked --manifest-path apps/core/Cargo.toml` to verify the shared core.
 
-The **Windows x64** GitHub Actions workflow runs on relevant PRs, main pushes, version tags and manual dispatch. It tests Nearby and publishes the ZIP and checksum as workflow artifacts. Install the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), then extract the entire ZIP before launching Lightspeed.exe.
+The **Windows x64** GitHub Actions workflow runs on relevant PRs, main pushes, version tags and manual dispatch. It tests Nearby and publishes the single-file installer and checksum as workflow artifacts. Run `Lightspeed-Setup-win-x64.exe` to install (prompts for the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) if missing).
 
 The integration tests compile the Java fixture automatically. To reuse a prebuilt fixture, set LIGHTSPEED_FIXTURE_JAR to the absolute JAR path. Run `bash apps/macos/Tests/wireless.sh` and `bash apps/windows/Tests/run.sh` separately. Both start a temporary TLS fixture on loopback port 48371. The Windows protocol tests run on .NET without loading WPF or the Windows credential store.
 
