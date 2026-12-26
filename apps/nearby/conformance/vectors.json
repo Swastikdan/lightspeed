@@ -1,0 +1,575 @@
+{
+  "version": 1,
+  "ids": [
+    {
+      "value": "",
+      "valid": false
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": false
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": false
+    },
+    {
+      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "valid": false
+    },
+    {
+      "value": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+      "valid": false
+    },
+    {
+      "value": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": true
+    }
+  ],
+  "localIPs": [
+    {
+      "ip": "127.0.0.1",
+      "allowed": true
+    },
+    {
+      "ip": "10.0.0.1",
+      "allowed": true
+    },
+    {
+      "ip": "172.16.0.1",
+      "allowed": true
+    },
+    {
+      "ip": "172.31.255.254",
+      "allowed": true
+    },
+    {
+      "ip": "172.32.0.1",
+      "allowed": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "allowed": true
+    },
+    {
+      "ip": "169.254.1.2",
+      "allowed": true
+    },
+    {
+      "ip": "8.8.8.8",
+      "allowed": false
+    },
+    {
+      "ip": "0.0.0.0",
+      "allowed": false
+    },
+    {
+      "ip": "224.0.0.1",
+      "allowed": false
+    },
+    {
+      "ip": "::1",
+      "allowed": false
+    },
+    {
+      "ip": "999.999.999.999",
+      "allowed": false
+    }
+  ],
+  "offers": [
+    {
+      "name": "single valid file",
+      "valid": true,
+      "total": 42,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "photos/cat.jpg",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 42,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty file with empty sha256",
+      "valid": true,
+      "total": 0,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "empty.txt",
+            "Hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "Size": 0,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "directory tree with empty dir and unicode",
+      "valid": true,
+      "total": 100,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "旅行 & photos",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          },
+          {
+            "Path": "旅行 & photos/empty",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          },
+          {
+            "Path": "旅行 & photos/a.bin",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 100,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "valid sync offer",
+      "valid": true,
+      "total": 5,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "notes/todo.txt",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 5,
+            "Directory": false
+          }
+        ],
+        "Sync": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "name": "short offer id",
+      "valid": false,
+      "offer": {
+        "ID": "short",
+        "Files": [
+          {
+            "Path": "a",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "uppercase offer id",
+      "valid": false,
+      "offer": {
+        "ID": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "Files": [
+          {
+            "Path": "a",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid sync id",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "a",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ],
+        "Sync": "bad"
+      }
+    },
+    {
+      "name": "empty files list",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": []
+      }
+    },
+    {
+      "name": "directory with non-zero size",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "dir",
+            "Hash": "",
+            "Size": 1,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "directory with non-empty hash",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "dir",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "file with invalid hash",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "file.bin",
+            "Hash": "bad",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "file with uppercase hash",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "file.bin",
+            "Hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "file with empty hash",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "file.bin",
+            "Hash": "",
+            "Size": 0,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "negative file size",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "file.bin",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": -1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "file exceeding 1 PiB limit",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "huge.bin",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1125899906842625,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "dot path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": ".",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "parent traversal path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "../escape",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "nested parent traversal path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "a/../b",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "nested dot segment",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "a/./b",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "leading slash absolute path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "/abs",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "trailing slash path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "dir/",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "double slash empty segment",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "a//b",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "backslash in path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "a\\b",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "colon in path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "C:file",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "nul byte in path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "a\u0000b",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "case-insensitive duplicate path",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "Photo.JPG",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          },
+          {
+            "Path": "photo.jpg",
+            "Hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Size": 1,
+            "Directory": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "path exceeding 4096 utf8 bytes",
+      "valid": false,
+      "offer": {
+        "ID": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Files": [
+          {
+            "Path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          }
+        ]
+      }
+    }
+  ],
+  "receipts": [
+    {
+      "name": "ascii single file",
+      "sender": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "offer": {
+        "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Files": [
+          {
+            "Path": "notes/hello.txt",
+            "Hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "Size": 12,
+            "Directory": false
+          }
+        ]
+      },
+      "expected": "df44e87933a7f6f7e8fbfaa2bf4517e9287582ccca095317082f6332c6adf8b3"
+    },
+    {
+      "name": "sync offer with directory and file",
+      "sender": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "offer": {
+        "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Files": [
+          {
+            "Path": "sync",
+            "Hash": "",
+            "Size": 0,
+            "Directory": true
+          },
+          {
+            "Path": "sync/item.bin",
+            "Hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "Size": 0,
+            "Directory": false
+          }
+        ],
+        "Sync": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": "4db7a79d17650ea91c343b399a72efa86d86a9e6937d002fd39062fc614703e4"
+    },
+    {
+      "name": "unicode html quotes and line separators",
+      "sender": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "offer": {
+        "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Files": [
+          {
+            "Path": "旅行 & photos/<tag>&\"quote\"\\s  ",
+            "Hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "Size": 7,
+            "Directory": false
+          }
+        ]
+      },
+      "expected": "6eed60e47a4a88294cc820628f34c3ca64b87485130f73668082946e8b5921ba"
+    }
+  ]
+}
