@@ -84,73 +84,132 @@ sealed partial class Desktop
     {
         for (uint i = 0; i < 48; i++)
             ((Border)bar.Children[(int)i]).Background = Core.Segment(i, 48, fraction, usb) switch
-            { 1 => Brushes.LightBlue, 2 => Brushes.RoyalBlue, 3 => Brushes.DeepSkyBlue, _ => Brushes.Gainsboro };
+            { 1 => Theme.SegLead, 2 => Theme.SegUsb, 3 => Theme.SegWifi, _ => Theme.SegEmpty };
     }
 
     async Task Pick(string[]? paths = null)
     {
-        var panel = new StackPanel { Margin = new Thickness(18) };
-        var dialog = new Window { Owner = this, Title = paths == null ? "Nearby devices and transfers" : "Send to device",
-            Content = new ScrollViewer { Content = panel }, Width = 455, Height = 435,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        bool storage = false;
-        void ButtonFor(Panel parent, string label, Action action)
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        var dialog = new Window
         {
-            var button = new Button { Content = label, Padding = new Thickness(8), Margin = new Thickness(3),
-                HorizontalContentAlignment = HorizontalAlignment.Left };
+            Owner = this,
+            Title = paths == null ? "Nearby devices" : "Send to device",
+            Background = Brushes.White,
+            FontFamily = Theme.UiFont,
+            Content = new ScrollViewer { Content = panel },
+            Width = 480,
+            Height = 460,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        bool storage = false;
+        Button ActionBtn(Panel parent, string label, Action action, bool primary = false)
+        {
+            var button = Theme.PillButton(
+                new TextBlock
+                {
+                    Text = label,
+                    FontSize = 12.5,
+                    FontWeight = primary ? FontWeights.SemiBold : FontWeights.Medium,
+                    Foreground = primary ? Brushes.White : Theme.TextPrimary,
+                },
+                primary ? Theme.Accent : Theme.Surface,
+                primary ? new SolidColorBrush(Color.FromRgb(0x11, 0x56, 0xD4)) : Theme.SurfaceHover,
+                primary ? null : Theme.Hairline,
+                10, new Thickness(12, 7, 12, 7));
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Margin = new Thickness(0, 3, 0, 3);
             button.Click += (_, _) => action();
             parent.Children.Add(button);
+            return button;
         }
+        panel.Children.Add(new TextBlock
+        {
+            Text = paths == null ? "Nearby devices and transfers" : "Send selection",
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Theme.TextPrimary,
+            Margin = new Thickness(0, 0, 0, 10),
+        });
         if (paths != null && phone != null)
-            ButtonFor(panel, $"Android storage · {folder}", () => { storage = true; dialog.Close(); });
+            ActionBtn(panel, $"Android storage  ›  {(folder == "" ? "Shared storage" : folder)}", () => { storage = true; dialog.Close(); }, primary: true);
         var rows = new StackPanel();
         panel.Children.Add(rows);
-        var ip = new TextBox { Padding = new Thickness(7), Margin = new Thickness(3), ToolTip = "Device IP address" };
-        panel.Children.Add(ip);
-        ButtonFor(panel, "Find by IP", () => Command("probe", ip: ip.Text.Trim()));
+        panel.Children.Add(new TextBlock { Text = "Find by IP", FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Theme.TextMuted, Margin = new Thickness(0, 14, 0, 5) });
+        var ipRow = new DockPanel();
+        var ip = Theme.RoundedInput("Device IP address", 34);
+        var find = Theme.PillButton(new TextBlock { Text = "Find", FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = Theme.TextPrimary },
+            Theme.Surface, Theme.SurfaceHover, Theme.Hairline, 8, new Thickness(14, 6, 14, 6));
+        find.Margin = new Thickness(8, 0, 0, 0);
+        find.Click += (_, _) => Command("probe", ip: ip.Text.Trim());
+        DockPanel.SetDock(find, Dock.Right);
+        ipRow.Children.Add(find);
+        ipRow.Children.Add(ip);
+        panel.Children.Add(ipRow);
         updatePicker = () =>
         {
             rows.Children.Clear();
-            void Label(string text) => rows.Children.Add(new TextBlock { Text = text, Margin = new Thickness(5),
-                TextWrapping = TextWrapping.Wrap });
+            void Label(string text, bool muted = true) => rows.Children.Add(new TextBlock
+            {
+                Text = text, Margin = new Thickness(2, 4, 2, 4), FontSize = 12.5,
+                Foreground = muted ? Theme.TextMuted : Theme.TextPrimary, TextWrapping = TextWrapping.Wrap,
+            });
             if (paths == null)
             {
-                ButtonFor(rows, hidden ? "Enable discovery and receiving" : "Hide and stop new incoming requests",
+                ActionBtn(rows, hidden ? "Enable discovery and receiving" : "Hide and stop incoming requests",
                     () => Command(hidden ? "show" : "hide"));
                 if (local.Length > 0) Label(local);
             }
             if (peers.Length == 0) Label("Looking for nearby devices on this network…");
             foreach (var p in peers)
             {
-                var name = $"{p.Name} · {p.ID[..6]} · {(p.Known ? "Paired" : "Nearby")} · {(p.Online ? p.IP : "Offline")}";
-                if (paths != null) ButtonFor(rows, name, () => { Command("send", p.ID, paths); dialog.Close(); });
-                else
+                var card = new Border
                 {
-                    Label(name);
-                    if (p.Known)
+                    Background = Theme.Surface, CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(12), Margin = new Thickness(0, 5, 0, 5),
+                };
+                var cardBody = new StackPanel();
+                var titleLine = new DockPanel();
+                titleLine.Children.Add(new TextBlock { Text = $"{p.Name}  ·  {p.ID[..6]}", FontWeight = FontWeights.SemiBold, FontSize = 13, Foreground = Theme.TextPrimary });
+                var badge = Theme.PillBadge(new TextBlock
+                {
+                    Text = p.Online ? p.IP : "Offline", FontSize = 11,
+                    Foreground = p.Online ? Theme.Green : Theme.TextMuted,
+                }, p.Online ? new SolidColorBrush(Color.FromRgb(0xE6, 0xF6, 0xEC)) : Theme.PillOffBg, new Thickness(8, 2, 8, 2));
+                DockPanel.SetDock(badge, Dock.Right);
+                titleLine.Children.Add(badge);
+                cardBody.Children.Add(titleLine);
+                cardBody.Children.Add(new TextBlock { Text = p.Known ? "Paired" : "Nearby", FontSize = 11.5, Foreground = Theme.TextMuted, Margin = new Thickness(0, 2, 0, 6) });
+                if (paths != null)
+                    ActionBtn(cardBody, $"Send to {p.Name}", () => { Command("send", p.ID, paths); dialog.Close(); }, primary: true);
+                else if (p.Known)
+                {
+                    var actRow = new WrapPanel();
+                    ActionBtn(actRow, "Sync folder…", () =>
                     {
-                        ButtonFor(rows, "Sync folder to this device…", () =>
-                        {
-                            var folder = new Microsoft.Win32.OpenFolderDialog { Title = $"Send folder and future changes to {p.Name}" };
-                            if (folder.ShowDialog(dialog) == true && MessageBox.Show(dialog,
-                                $"Sync {folder.FolderName} to {p.Name} while Lightspeed is running? Deletions stay local.",
-                                "Start one-way sync", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                                Command("sync", p.ID, [folder.FolderName]);
-                        });
-                        ButtonFor(rows, "Forget device", () => Command("forget", p.ID));
-                    }
+                        var picker = new Microsoft.Win32.OpenFolderDialog { Title = $"Send folder and future changes to {p.Name}" };
+                        if (picker.ShowDialog(dialog) == true && MessageBox.Show(dialog,
+                            $"Sync {picker.FolderName} to {p.Name} while Lightspeed is running? Deletions stay local.",
+                            "Start one-way sync", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                            Command("sync", p.ID, [picker.FolderName]);
+                    });
+                    ActionBtn(actRow, "Forget", () => Command("forget", p.ID)).Margin = new Thickness(6, 3, 0, 3);
+                    cardBody.Children.Add(actRow);
                 }
+                card.Child = cardBody;
+                rows.Children.Add(card);
             }
             if (paths == null) foreach (var (id, text) in syncs)
             {
-                Label(text);
-                ButtonFor(rows, "Stop sync", () => Command("unsync", id));
+                Label(text, false);
+                ActionBtn(rows, "Stop sync", () => Command("unsync", id));
             }
             if (paths == null) foreach (var (id, text) in pending)
             {
-                Label(text);
-                ButtonFor(rows, "Retry", () => Command("retry", id));
-                ButtonFor(rows, "Remove from queue", () => Command("discard", id));
+                Label(text, false);
+                var qRow = new WrapPanel();
+                ActionBtn(qRow, "Retry", () => Command("retry", id));
+                ActionBtn(qRow, "Remove", () => Command("discard", id)).Margin = new Thickness(6, 3, 0, 3);
+                rows.Children.Add(qRow);
             }
         };
         updatePicker();

@@ -2,19 +2,26 @@
   <PropertyGroup>
     <Version Condition="'$(LIGHTSPEED_VERSION)' != ''">$(LIGHTSPEED_VERSION)</Version>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableUsbMtp Condition="'$(EnableUsbMtp)' == ''">false</EnableUsbMtp>
+    <TargetFramework Condition="'$(EnableUsbMtp)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(EnableUsbMtp)' != 'true'">net10.0-windows</TargetFramework>
+    <DefineConstants Condition="'$(EnableUsbMtp)' == 'true'">$(DefineConstants);USB_MTP</DefineConstants>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+    <ApplicationIcon>Lightspeed.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Lightspeed.ico" />
     <Content Include="nearby.exe" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="Tests/**" />
     <Content Include="transfer.dll" Condition="Exists('transfer.dll') and '$(IncludeNativePlanner)' != 'False'" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="BuildNearby" BeforeTargets="PrepareForBuild">
+  <Target Name="BuildNearby" BeforeTargets="PrepareForBuild" Condition="'$(SkipNearbyBuild)' != 'true'">
     <Exec WorkingDirectory="../nearby" EnvironmentVariables="GOOS=windows;GOARCH=amd64;CGO_ENABLED=0" Command="go build -trimpath -ldflags=&quot;-s -w&quot; -o ../windows/nearby.exe ." />
   </Target>
 </Project>

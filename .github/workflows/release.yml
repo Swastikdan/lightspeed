@@ -197,11 +197,11 @@ jobs:
         with:
           name: lightspeed-android
           path: android-downloads
-      - name: Restore Windows Alpha for staged releases
+      - name: Restore Windows installer for staged releases
         if: needs.windows.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: Lightspeed-win-x64
+          name: Lightspeed-Setup-win-x64
           path: windows
       - name: Verify and select release assets
         working-directory: dist
@@ -221,8 +221,8 @@ jobs:
             rm -f Lightspeed.apk
           fi
           if [[ "${{ needs.windows.result }}" == success ]]; then
-            (cd ../windows && sha256sum -c Lightspeed-win-x64.zip.sha256)
-            cp ../windows/Lightspeed-win-x64.zip .
+            (cd ../windows && sha256sum -c Lightspeed-Setup-win-x64.exe.sha256)
+            cp ../windows/Lightspeed-Setup-win-x64.exe .
           fi
           sha256sum Lightspeed* > SHA256SUMS.txt
       - name: Publish the merged PR's release notes and verified builds

@@ -1,3 +1,4 @@
+#if USB_MTP
 using System.IO;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Portable;
@@ -32,3 +33,16 @@ sealed class Cable(StorageFolder root) : ICable
         catch { return null; }
     }
 }
+#else
+using System.IO;
+
+namespace Lightspeed;
+
+// Default lean builds omit the 25 MB Windows SDK WinRT projection DLL.
+// Pass -EnableUsbMtp (build.ps1) / -p:EnableUsbMtp=true to include WinRT USB MTP acceleration.
+sealed class Cable : ICable
+{
+    public static Task<Cable?> Find(string marker) => Task.FromResult<Cable?>(null);
+    public Task<Stream?> Open(Item item, bool upload) => Task.FromResult<Stream?>(null);
+}
+#endif
