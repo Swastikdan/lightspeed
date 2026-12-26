@@ -14,6 +14,7 @@ func testNearby(_ root: URL, helper: String) throws {
   let freshIdentity = try NearbyIdentity(at: fresh)
   let reloaded = try NearbyIdentity(at: fresh)
   precondition(freshIdentity.id == reloaded.id)
+  try checkConformance()
   try checkPublication(root)
   try testNativeQueue(root)
   let peer = Process()
@@ -291,3 +292,65 @@ private func testNativeQueue(_ root: URL) throws {
       && restarted.identity.id == sender.identity.id)
   print("PASS native listener, queue delivery, saved identity, visibility and pairing")
 }
+
+private struct ConformanceVectors: Codable {
+  struct IDCase: Codable {
+    let value: String
+    let valid: Bool
+  }
+  struct IPCase: Codable {
+    let ip: String
+    let allowed: Bool
+  }
+  struct OfferCase: Codable {
+    let name: String
+    let valid: Bool
+    let total: Int64?
+    let offer: NearbyOffer
+  }
+  struct ReceiptCase: Codable {
+    let name: String
+    let sender: String
+    let offer: NearbyOffer
+    let expected: String
+  }
+  let version: Int
+  let ids: [IDCase]
+  let localIPs: [IPCase]
+  let offers: [OfferCase]
+  let receipts: [ReceiptCase]
+}
+
+private func checkConformance() throws {
+  guard let path = ProcessInfo.processInfo.environment["NEARBY_CONFORMANCE_VECTORS"], !path.isEmpty
+  else { return }
+  let data = try Data(contentsOf: URL(fileURLWithPath: path))
+  let vectors = try JSONDecoder().decode(ConformanceVectors.self, from: data)
+  precondition(vectors.version == 1)
+  for tc in vectors.ids {
+    precondition(validNearbyID(tc.value) == tc.valid, "id mismatch: \(tc.value)")
+  }
+  for tc in vectors.localIPs {
+    precondition(NearbyService.localIP(tc.ip) == tc.allowed, "localIP mismatch: \(tc.ip)")
+  }
+  for tc in vectors.offers {
+    if tc.valid {
+      let total = try tc.offer.validate()
+      precondition(total == tc.total, "offer total mismatch: \(tc.name)")
+    } else {
+      var rejected = false
+      do {
+        _ = try tc.offer.validate()
+      } catch {
+        rejected = true
+      }
+      precondition(rejected, "accepted invalid offer: \(tc.name)")
+    }
+  }
+  for tc in vectors.receipts {
+    let actual = try tc.offer.receipt(tc.sender)
+    precondition(actual == tc.expected, "receipt mismatch: \(tc.name)")
+  }
+  print("PASS shared Nearby conformance vectors")
+}
+

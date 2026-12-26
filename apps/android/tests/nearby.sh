@@ -49,9 +49,11 @@ fi
 javac -cp "$tmp/*" -d "$tmp" \
   src/local/lightspeed/Nearby*.java \
   tests/NearbyTest.java \
-  tests/NearbyBehaviorTest.java
+  tests/NearbyBehaviorTest.java \
+  tests/NearbyConformanceTest.java
 timeout 90 java -ea -cp "$tmp:$tmp/*" local.lightspeed.NearbyTest "$tmp"
 timeout 60 java -ea -cp "$tmp:$tmp/*" local.lightspeed.NearbyBehaviorTest "$tmp"
+timeout 30 java -ea -cp "$tmp:$tmp/*" local.lightspeed.NearbyConformanceTest ../nearby/conformance/vectors.json
 
 # Minimal test-only Android API stubs so UpdatesBehaviorTest runs on standard JDK without Robolectric.
 mkdir -p "$tmp/stubs/android/net" "$tmp/stubs/android/content/pm"
