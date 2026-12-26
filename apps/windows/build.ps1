@@ -22,10 +22,27 @@ try {
     while ($versionParts.Count -lt 4) { $versionParts += '0' }
     $versionQuad = ($versionParts | Select-Object -First 4) -join '.'
 
+    if (-not $SkipNearbyBuild) {
+        Push-Location (Join-Path $PSScriptRoot '../nearby')
+        try {
+            $env:GOOS = 'windows'
+            $env:GOARCH = 'amd64'
+            $env:CGO_ENABLED = '0'
+            go build -trimpath -ldflags="-s -w" -o (Join-Path $PSScriptRoot 'nearby.exe') .
+            if ($LASTEXITCODE) { throw 'Nearby build failed' }
+        } finally {
+            Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
+            Pop-Location
+        }
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'nearby.exe'))) {
+        throw 'Missing nearby.exe. Install Go 1.25+ or place nearby.exe in apps/windows.'
+    }
+
     $msbuildProps = @(
         "-p:IncludeNativePlanner=$($NativePlanner.IsPresent)",
         "-p:EnableUsbMtp=$($EnableUsbMtp.IsPresent)",
-        "-p:SkipNearbyBuild=$($SkipNearbyBuild.IsPresent)",
+        "-p:SkipNearbyBuild=true",
         "-p:LIGHTSPEED_VERSION=$version"
     )
     dotnet publish Lightspeed.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o $publish @msbuildProps

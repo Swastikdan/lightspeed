@@ -240,7 +240,7 @@ sealed partial class Desktop : Window
             UpdateConnectionChrome();
             UpdateJobButtons();
             try { StartNearby(); } catch (System.ComponentModel.Win32Exception ex) { nearbyStatus.Text = ex.Message; }
-            ToggleDropDock();
+            EnsureDropDock();
             if (File.Exists(Job.Journal))
             {
                 job = JsonSerializer.Deserialize<Job>(File.ReadAllText(Job.Journal));
@@ -755,27 +755,26 @@ sealed partial class Desktop : Window
         dropDock?.UpdateState();
     }
 
+    void EnsureDropDock()
+    {
+        if (dropDock != null) return;
+        dropDock = new DropDock(
+            this,
+            () => phone != null ? phoneName : null,
+            async files =>
+            {
+                if (phone != null) await Run(() => Send(files));
+                else { ShowApp(); await Pick(files); }
+            },
+            ShowApp);
+        // Hidden by default — watches drag proximity near the top center of the screen.
+        dropDock.StartWatching();
+    }
+
     void ToggleDropDock()
     {
-        if (dropDock == null)
-        {
-            dropDock = new DropDock(
-                () => phone != null ? phoneName : null,
-                async files =>
-                {
-                    if (phone != null) await Run(() => Send(files));
-                    else { ShowApp(); await Pick(files); }
-                },
-                ShowApp);
-            dropDock.Show();
-        }
-        else if (dropDock.IsVisible)
-            dropDock.Hide();
-        else
-        {
-            dropDock.UpdateState();
-            dropDock.Show();
-        }
+        EnsureDropDock();
+        dropDock!.SetPinned(!dropDock.IsPinned);
     }
 
     async Task SendFromToolbar()
@@ -838,11 +837,11 @@ sealed partial class Desktop : Window
 
         var dockToggle = new CheckBox
         {
-            Content = "Show floating drop dock (top of screen)",
-            IsChecked = dropDock?.IsVisible == true,
+            Content = "Always show floating drop dock (off = auto-reveal on drag)",
+            IsChecked = dropDock?.IsPinned == true,
             FontSize = 12.5, Foreground = Theme.TextPrimary, Margin = new Thickness(0, 0, 0, 6),
         };
-        dockToggle.Click += (_, _) => { ToggleDropDock(); dockToggle.IsChecked = dropDock?.IsVisible == true; };
+        dockToggle.Click += (_, _) => { ToggleDropDock(); dockToggle.IsChecked = dropDock?.IsPinned == true; };
         panel.Children.Add(dockToggle);
 
         var sendToPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Lightspeed.lnk");

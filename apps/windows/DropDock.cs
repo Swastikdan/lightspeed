@@ -1,25 +1,47 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace Lightspeed;
 
 // Floating top-center drop target modeled after macOS NotchDrop.
+// Hidden by default; surfaces automatically when dragging near the top center of the screen.
 sealed class DropDock : Window
 {
     readonly Func<string?> destination;
     readonly Action<string[]> onDropFiles;
     readonly Action onOpenApp;
+    readonly Window ownerForDpi;
     readonly Border outer;
     readonly Border inner;
     readonly TextBlock title;
     readonly TextBlock subtitle;
+    readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(90) };
     bool highlighted;
+    bool pinned;
+    bool dragActive;
+    DateTime lastNearUtc = DateTime.MinValue;
 
-    public DropDock(Func<string?> destination, Action<string[]> onDropFiles, Action onOpenApp)
+    public bool IsPinned => pinned;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinPoint { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out WinPoint pt);
+
+    [DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int vKey);
+
+    const int VkLButton = 0x01;
+
+    public DropDock(Window ownerForDpi, Func<string?> destination, Action<string[]> onDropFiles, Action onOpenApp)
     {
+        this.ownerForDpi = ownerForDpi;
         this.destination = destination;
         this.onDropFiles = onDropFiles;
         this.onOpenApp = onOpenApp;
@@ -32,6 +54,7 @@ sealed class DropDock : Window
         Background = Brushes.Transparent;
         Topmost = true;
         ShowInTaskbar = false;
+        ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         AllowDrop = true;
         FontFamily = Theme.UiFont;
@@ -78,20 +101,26 @@ sealed class DropDock : Window
         UpdateState();
         PositionTopCenter();
 
-        MouseLeftButtonUp += (_, e) => { if (e.ClickCount >= 1) onOpenApp(); };
+        MouseLeftButtonUp += (_, _) => onOpenApp();
         DragOver += (_, e) =>
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
+                dragActive = true;
                 e.Effects = DragDropEffects.Copy;
                 SetHighlight(true);
             }
             else e.Effects = DragDropEffects.None;
             e.Handled = true;
         };
-        DragLeave += (_, _) => SetHighlight(false);
+        DragLeave += (_, _) =>
+        {
+            dragActive = false;
+            SetHighlight(false);
+        };
         Drop += (_, e) =>
         {
+            dragActive = false;
             SetHighlight(false);
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
             {
@@ -100,6 +129,63 @@ sealed class DropDock : Window
             }
             e.Handled = true;
         };
+
+        watch.Tick += OnProximityTick;
+        Closed += (_, _) => watch.Stop();
+    }
+
+    public void StartWatching() => watch.Start();
+
+    public void SetPinned(bool value)
+    {
+        pinned = value;
+        if (pinned)
+        {
+            UpdateState();
+            PositionTopCenter();
+            if (!IsVisible) Show();
+        }
+        else if (!dragActive)
+        {
+            Hide();
+        }
+    }
+
+    void OnProximityTick(object? sender, EventArgs e)
+    {
+        if (pinned) return;
+
+        bool mouseDown = (GetAsyncKeyState(VkLButton) & 0x8000) != 0;
+        if (!GetCursorPos(out var pt)) return;
+
+        var dpi = VisualTreeHelper.GetDpi(ownerForDpi);
+        double x = pt.X / Math.Max(0.5, dpi.DpiScaleX);
+        double y = pt.Y / Math.Max(0.5, dpi.DpiScaleY);
+
+        var work = SystemParameters.WorkArea;
+        double centerX = work.Left + work.Width / 2;
+        bool inTopZone = y <= work.Top + 100 && Math.Abs(x - centerX) <= 260;
+
+        if ((mouseDown && inTopZone) || dragActive)
+        {
+            lastNearUtc = DateTime.UtcNow;
+            if (!IsVisible)
+            {
+                UpdateState();
+                PositionTopCenter();
+                Show();
+            }
+        }
+        else if (IsVisible && !mouseDown && (DateTime.UtcNow - lastNearUtc).TotalMilliseconds > 450)
+        {
+            SetHighlight(false);
+            Hide();
+        }
+        else if (IsVisible && !inTopZone && (DateTime.UtcNow - lastNearUtc).TotalMilliseconds > 600)
+        {
+            SetHighlight(false);
+            Hide();
+        }
     }
 
     void PositionTopCenter()
@@ -129,7 +215,9 @@ sealed class DropDock : Window
     public async void Flash(string message)
     {
         title.Text = message;
-        await Task.Delay(2000);
+        if (!IsVisible) Show();
+        await Task.Delay(1800);
         UpdateState();
+        if (!pinned && !dragActive) Hide();
     }
 }
