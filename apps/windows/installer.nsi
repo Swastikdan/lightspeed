@@ -67,7 +67,7 @@ Var PermDialog
 Var PermLabel
 
 Function PermissionsPageCreate
-  !insertmacro MUI_HEADER_TEXT "Permissions & Requirements" "Review what ${APP_NAME} uses on this computer."
+  !insertmacro MUI_HEADER_TEXT "Permissions && Requirements" "Review what ${APP_NAME} uses on this computer."
   nsDialogs::Create 1018
   Pop $PermDialog
   ${If} $PermDialog == error
@@ -76,11 +76,11 @@ Function PermissionsPageCreate
 
   ${NSD_CreateLabel} 0 0 100% 100% \
     "Packaging: Everything is bundled into a single Lightspeed.exe (no folder extraction needed).$\r$\n$\r$\n\
-Permissions & system access used by ${APP_NAME}:$\r$\n\
-  • Local Wi-Fi / LAN (UDP & TCP port 48372): discovers Nearby devices and transfers files directly on your private network. No cloud or account is required.$\r$\n\
-  • Android storage link (TCP port 48371): connects to your paired phone over encrypted TLS.$\r$\n\
-  • Windows Credential Manager: stores paired phone keys encrypted for your Windows user.$\r$\n\
-  • Standard user install: no administrator rights required (installs in %LOCALAPPDATA%\Programs\Lightspeed).$\r$\n$\r$\n\
+Permissions && system access used by ${APP_NAME}:$\r$\n\
+  - Local Wi-Fi / LAN (UDP && TCP port 48372): discovers Nearby devices and transfers files directly on your private network. No cloud or account is required.$\r$\n\
+  - Android storage link (TCP port 48371): connects to your paired phone over encrypted TLS.$\r$\n\
+  - Windows Credential Manager: stores paired phone keys encrypted for your Windows user.$\r$\n\
+  - Standard user install: no administrator rights required (installs in %LOCALAPPDATA%\Programs\Lightspeed).$\r$\n$\r$\n\
 Requirement: .NET 10 Desktop Runtime (x64). Setup checks for it and offers the official Microsoft download link if missing.$\r$\n$\r$\n\
 Tip: If Windows Firewall blocks incoming Nearby transfers, set your Wi-Fi network profile to Private in Windows Wi-Fi settings."
   Pop $PermLabel
@@ -150,11 +150,11 @@ Section "Desktop shortcut" SecDesktop
   CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 SectionEnd
 
-Section "Explorer 'Send to -> ${APP_NAME}'" SecSendTo
+Section "Explorer Send to" SecSendTo
   CreateShortCut "$SENDTO\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 SectionEnd
 
-Section /o "Start ${APP_NAME} when I sign in" SecStartup
+Section /o "Start at sign-in" SecStartup
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_NAME}" "$\"$INSTDIR\${APP_EXE}$\""
 SectionEnd
 
