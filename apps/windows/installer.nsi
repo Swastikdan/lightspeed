@@ -8,10 +8,10 @@ SetCompressorDictSize 32
 !include "nsDialogs.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.0.26"
+  !define APP_VERSION "0.0.29"
 !endif
 !ifndef APP_VERSION_QUAD
-  !define APP_VERSION_QUAD "0.0.26.0"
+  !define APP_VERSION_QUAD "0.0.29.0"
 !endif
 !ifndef SOURCE_DIR
   !error "SOURCE_DIR must be passed with /DSOURCE_DIR=..."
