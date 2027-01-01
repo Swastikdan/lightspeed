@@ -57,7 +57,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
 <figure
   id="hero-figure"
   class="mx-auto w-full max-w-5xl"
-  aria-label="Lightspeed for macOS transferring 9GB FILE.mkv to a Motorola Edge 70 Pro over bonded USB and Wi-Fi at 91.5 MB/s"
+  aria-label="Interactive preview of Lightspeed for macOS showing a sample transfer of 9GB FILE.mkv over USB and Wi-Fi"
 >
   <div
     id="hero-window"
@@ -77,8 +77,8 @@ const segments = Array.from({ length: 40 }, (_, i) => {
       <button
         type="button"
         id="mode-toggle"
-        title="Toggle between Wi-Fi and USB + Wi-Fi"
-        aria-label="Preview transfer mode: USB plus Wi-Fi"
+        title="Switch preview between Wi-Fi and USB + Wi-Fi"
+        aria-label="Switch preview mode (currently USB and Wi-Fi)"
         class="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400 sm:ml-0.5 sm:gap-1.5"
       >
         <span
@@ -407,7 +407,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
   <!-- Mode Comparison Switcher -->
   <fieldset
     class="mt-4 inline-flex max-w-full flex-nowrap items-center justify-center gap-1 rounded-[10px] border border-white/[0.08] bg-surface p-1 sm:gap-1.5"
-    aria-label="Compare Wi-Fi and USB + Wi-Fi speeds"
+    aria-label="Preview Wi-Fi and USB + Wi-Fi modes"
   >
     <button
       type="button"
@@ -431,6 +431,14 @@ const segments = Array.from({ length: 40 }, (_, i) => {
       <span class="text-zinc-300 tabular-nums">91.5 MB/s</span>
     </button>
   </fieldset>
+  <figcaption class="mt-2.5 text-xs text-zinc-400">
+    Interactive preview with sample files and illustrative speeds.
+    <a
+      href="https://github.com/Swastikdan/lightspeed#measured-speed--memory-efficiency"
+      class="text-zinc-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white hover:decoration-white/50"
+      >See measured runs</a
+    >
+  </figcaption>
 </figure>
 
 <script>
@@ -448,8 +456,8 @@ const track = document.getElementById('seg-track')
 const states = {
   wifi: {
     figureLabel:
-      'Lightspeed for macOS transferring 9GB FILE.mkv to a Motorola Edge 70 Pro over Wi-Fi at 49.7 MB/s',
-    toggleLabel: 'Preview transfer mode: Wi-Fi only',
+      'Interactive preview of Lightspeed for macOS showing a sample transfer of 9GB FILE.mkv over Wi-Fi (49.7 MB/s illustrative)',
+    toggleLabel: 'Switch preview mode (currently Wi-Fi only)',
     speed: '49.7 MB/s',
     eta: '2m 31s left',
     pct: '20%',
@@ -460,8 +468,8 @@ const states = {
   },
   bonded: {
     figureLabel:
-      'Lightspeed for macOS transferring 9GB FILE.mkv to a Motorola Edge 70 Pro over bonded USB and Wi-Fi at 91.5 MB/s',
-    toggleLabel: 'Preview transfer mode: USB plus Wi-Fi',
+      'Interactive preview of Lightspeed for macOS showing a sample transfer of 9GB FILE.mkv over USB and Wi-Fi (91.5 MB/s illustrative)',
+    toggleLabel: 'Switch preview mode (currently USB and Wi-Fi)',
     speed: '91.5 MB/s',
     eta: '1m 1s left',
     pct: '40%',

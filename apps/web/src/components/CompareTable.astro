@@ -1,14 +1,14 @@
 ---
 const rows = [
-  ['USB + Wi-Fi bonding', 'Yes', 'No', 'No', 'No', 'No'],
+  ['USB + Wi-Fi bonding', 'Mac', 'No', 'No', 'No', 'No'],
   ['Nearby sharing & folder sync', 'Yes', 'No', 'Partial', 'No', 'Account'],
   ['Resumable verified transfers', 'Yes', 'No', 'No', 'No', 'Yes'],
   ['No Developer Options required', 'Yes', 'Yes', 'Yes', 'No', 'Yes'],
-  ['USB works without phone app', 'Yes', 'Yes', 'No', 'No', 'No'],
+  ['USB works without phone app', 'Mac', 'Yes', 'No', 'No', 'No'],
   ['Local LAN (no internet)', 'Yes', 'Yes', 'Yes', 'Yes', 'No'],
   ['Wi-Fi device and file checks', 'Yes', 'No', 'Varies', 'No', 'Server'],
-  ['Notch, menu bar % & Share menu', 'Yes', 'No', 'No', 'No', 'Partial'],
-  ['Android Share → auto-pull', 'Yes', 'No', 'Manual', 'No', 'Delayed'],
+  ['Notch, menu bar % & Share menu', 'Mac', 'No', 'No', 'No', 'Partial'],
+  ['Android Share Sheet → device', 'Yes', 'No', 'Manual', 'No', 'Sync delay'],
   ['Trusted computers (approve once)', 'Yes', '—', 'Partial', 'Keys', 'Account'],
 ]
 ---
@@ -22,7 +22,7 @@ const rows = [
         How it compares
       </h2>
       <p class="mt-3 text-[15.5px] leading-[1.6] text-zinc-400">
-        No cloud account. No Developer Options. No waiting for uploads.
+        Local transfers with no cloud account or Developer Options.
       </p>
     </div>
 
@@ -74,7 +74,10 @@ const rows = [
     </div>
 
     <div class="mt-6 flex flex-wrap items-center justify-between gap-3 text-[13.5px] text-zinc-400">
-      <span>TLS covers Wi-Fi transfers. Standard USB file transfer (MTP) runs separately.</span>
+      <span
+        >TLS covers Wi-Fi transfers; standard USB file transfer (MTP) runs separately. Mac-labeled
+        features apply to the macOS app.</span
+      >
       <a
         href="/docs/#security"
         class="font-medium text-zinc-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white hover:decoration-white/50"
