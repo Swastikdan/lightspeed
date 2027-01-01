@@ -208,6 +208,16 @@ jobs:
         with:
           name: Lightspeed-Setup-win-x64
           path: windows
+      - name: Write the merged PR's release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.prepare.outputs.pr }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | node createkit/release-notes.mjs > notes.md
+      - name: Keep the last Mac downloads when this release has no Mac build
+        if: needs.build.outputs.macos != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash createkit/carry-mac-download.sh dist notes.md
       - name: Verify and select release assets
         working-directory: dist
         env:
@@ -233,10 +243,8 @@ jobs:
       - name: Publish the merged PR's release notes and verified builds
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.prepare.outputs.pr }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | node createkit/release-notes.mjs > notes.md
           gh release create "v$VERSION" dist/Lightspeed* dist/SHA256SUMS.txt \
             --title "Lightspeed v$VERSION" --target "$GITHUB_SHA" --notes-file notes.md
       - name: Update Homebrew cask manifest
