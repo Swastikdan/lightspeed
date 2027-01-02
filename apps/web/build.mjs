@@ -8,7 +8,14 @@ process.chdir(siteDir)
 const prepareOnly = process.argv.includes('--prepare-only')
 
 await mkdir('public/screenshots', { recursive: true })
-for (const file of ['icon.svg', 'icon-dark.svg', 'mark.svg', 'mark-dark.svg', 'og-image.png']) {
+for (const file of [
+  'icon.svg',
+  'icon-dark.svg',
+  'mark.svg',
+  'mark-dark.svg',
+  'og-image.png',
+  'launch-poster.webp',
+]) {
   await copyFile(file, `public/${file}`)
 }
 for (const shot of ['macos-home.png', 'android-home.png', 'android-access-gate.png']) {
