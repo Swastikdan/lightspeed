@@ -276,9 +276,9 @@ jobs:
           pnpm run validate:web
 
   handoff:
-    name: macOS App & Tests (disabled — local only)
+    name: macOS App & Tests (CircleCI)
     needs: version
-    if: false
+    if: needs.version.outputs.macos == 'true' && !github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

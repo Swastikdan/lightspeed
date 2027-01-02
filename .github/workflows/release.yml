@@ -126,7 +126,7 @@ jobs:
     steps:
       - id: select
         run: |
-          echo "macos=${{ needs.staged.result == 'success' && 'true' || 'false' }}" >> "$GITHUB_OUTPUT"
+          echo "macos=${{ needs.staged.result == 'success' && 'true' || needs.hosted.outputs.macos }}" >> "$GITHUB_OUTPUT"
           echo "android=${{ needs.staged.result == 'success' && 'true' || needs.hosted.outputs.android }}" >> "$GITHUB_OUTPUT"
 
   sign-mac:
@@ -169,8 +169,8 @@ jobs:
           retention-days: 14
 
   windows:
-    needs: prepare
-    if: needs.prepare.outputs.staged == 'true'
+    needs: [prepare, build]
+    if: "!cancelled() && needs.build.result == 'success' && needs.build.outputs.macos == 'true' && needs.build.outputs.android == 'true'"
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
@@ -179,7 +179,7 @@ jobs:
     needs: [prepare, build, sign-mac, windows]
     if: >-
       !cancelled() && needs.build.result == 'success' &&
-      (needs.prepare.outputs.staged != 'true' || needs.windows.result == 'success') &&
+      (needs.build.outputs.macos != 'true' || needs.build.outputs.android != 'true' || needs.windows.result == 'success') &&
       (needs.sign-mac.result == 'success' ||
        (needs.build.outputs.macos == 'false' && needs.build.outputs.android == 'true'))
     runs-on: ubuntu-latest
@@ -202,7 +202,7 @@ jobs:
         with:
           name: lightspeed-android
           path: android-downloads
-      - name: Restore Windows installer for staged releases
+      - name: Restore Windows installer for combined releases
         if: needs.windows.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
