@@ -244,13 +244,9 @@ For a combined release, the workflow prefers tested local builds when a matching
 
 The [website changelog](https://lightspeedapp.vercel.app/changelog/) reads stable GitHub releases automatically. Write user-facing changes under `## Release notes` in the PR description. The release includes that section up to the next top-level or second-level heading. If it is empty, the PR title is used.
 
-### macOS builds on CircleCI
+### macOS builds on GitHub Actions
 
-**Currently disabled:** Remote macOS builds (both GitHub Actions and CircleCI) are disabled. Build and verify the macOS app locally until re-enabled.
-
-With `CIRCLECI_TOKEN` and `CIRCLECI_PROJECT_SLUG` configured, macOS builds and tests run directly on CircleCI instead of GitHub-hosted Mac runners. CircleCI uses the unique pipeline matching this repository and `.circleci/config.yml`. Set `CIRCLECI_PIPELINE_DEFINITION_ID` to select a specific pipeline. Fork PRs skip CircleCI because repository secrets are unavailable.
-
-CircleCI builds, tests and packages the Mac app independently. Release signing keys stay in GitHub’s protected `mac-signing` and `release` environments.
+GitHub Actions compiles and tests the app on an Apple Silicon runner, verifies the app and share extension, and stages the ZIP for release. Signing keys stay in GitHub’s protected `mac-signing` and `release` environments.
 
 The Mac bundle ID is `local.lightspeed.app` and the Finder extension is `local.lightspeed.app.share`. From 0.0.9 or earlier, quit the app, manually replace it in Applications and enable the new extension. Previous settings and pairings do not transfer.
 

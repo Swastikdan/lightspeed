@@ -19,7 +19,6 @@ on:
         type: string
         default: ""
     secrets:
-      CIRCLECI_TOKEN: { required: false }
       TURBO_TOKEN:
         required: false
       ANDROID_KEYSTORE_BASE64:
@@ -276,31 +275,46 @@ jobs:
           pnpm run validate:web
 
   handoff:
-    name: macOS App & Tests (disabled — local only)
+    name: macOS App & Tests
     needs: version
-    if: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    if: needs.version.outputs.macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
     permissions:
       contents: read
+    env:
+      LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
+      LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run macOS build and tests on CircleCI
-        env:
-          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
-          CIRCLECI_PROJECT_SLUG: ${{ vars.CIRCLECI_PROJECT_SLUG }}
-          CIRCLECI_PIPELINE_DEFINITION_ID: ${{ vars.CIRCLECI_PIPELINE_DEFINITION_ID }}
-          RELEASE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RELEASE_BRANCH: ${{ github.head_ref || github.ref_name }}
-          LIGHTSPEED_VERSION: ${{ needs.version.outputs.version }}
-          LIGHTSPEED_BUILD: ${{ needs.version.outputs.build_number }}
-        run: node createkit/macos-handoff.mjs
-      - name: Record Mac checksum
-        if: inputs.version != ''
-        working-directory: dist
-        run: sha256sum Lightspeed-macOS.zip > SHA256SUMS.txt
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/nearby/go.mod
+          cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install USB libraries
+        run: brew install libmtp libusb
+      - name: Check Swift style
+        working-directory: apps/macos
+        run: |
+          swift format lint --strict --recursive Sources ShareExtension Tests tools
+          bash check-format.sh
+      - name: Compile app and share extension
+        run: bash apps/macos/build.sh compile
+      - name: Run unit, interoperability and wireless tests
+        run: |
+          bash apps/macos/test.sh
+          bash apps/macos/Tests/wireless.sh
+      - name: Bundle and verify app
+        run: |
+          bash apps/macos/build.sh package
+          codesign --verify --strict apps/macos/dist/Lightspeed.app/Contents/PlugIns/LightspeedShare.appex
+          bash createkit/build.sh stage
       - name: Upload packaged build artifacts
         if: inputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
