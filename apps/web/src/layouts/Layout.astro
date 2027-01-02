@@ -28,7 +28,7 @@ const imageUrl = new URL(image, site).href
     {import.meta.env.PROD && (
       <meta
         http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; media-src 'self' https://lightspeed-media.swastikdan.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'"
       />
     )}
     <meta name="viewport" content="width=device-width, initial-scale=1">

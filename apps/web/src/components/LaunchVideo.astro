@@ -1,0 +1,83 @@
+---
+// Hosted on Cloudflare so the repository and the site build stay small. The content security
+// policy in Layout.astro allows this origin. A new cut needs a new file name.
+const src = 'https://lightspeed-media.swastikdan.workers.dev/launch-v1.mp4'
+---
+
+<section id="video" class="border-b border-white/[0.08] py-16 sm:py-20">
+  <div class="mx-auto max-w-6xl px-5 sm:px-6">
+    <div class="max-w-2xl">
+      <h2
+        class="text-balance text-[clamp(1.75rem,3.2vw,2.4rem)] leading-[1.12] font-bold tracking-[-0.035em] text-white"
+      >
+        See files go from Mac to phone
+      </h2>
+      <p class="mt-2.5 text-[15.5px] leading-[1.55] text-zinc-400">
+        The 48-second video sends a photo from the notch, then a 9&nbsp;GB file over USB and Wi-Fi.
+        The Wi-Fi drops at 58% and the transfer resumes from there.
+      </p>
+    </div>
+
+    <figure class="mt-10">
+      <div class="relative overflow-hidden rounded-2xl border border-white/[0.12] bg-black">
+        <!-- biome-ignore lint/a11y/useMediaCaption: The video has music and on-screen text, but no speech. -->
+        <video
+          id="launch-video"
+          class="block aspect-video w-full"
+          poster="/launch-poster.webp"
+          width="1920"
+          height="1080"
+          preload="none"
+          controls
+          playsinline
+          aria-label="Lightspeed launch video"
+          aria-describedby="launch-video-note"
+        >
+          <source src={src} type="video/mp4">
+          <a href={src}>Download the video</a>
+        </video>
+        <button
+          id="launch-video-play"
+          type="button"
+          hidden
+          class="absolute top-1/2 left-1/2 inline-flex h-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center gap-2.5 rounded-full bg-black px-4 text-[14px] font-semibold whitespace-nowrap text-white shadow-[0_8px_30px_rgba(0,0,0,0.35)] transition hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-500 sm:h-12 sm:px-6 sm:text-[15px] [&[hidden]]:hidden"
+        >
+          <svg viewBox="0 0 16 16" class="size-4 fill-current" aria-hidden="true">
+            <path
+              d="M4 2.2v11.6a.7.7 0 0 0 1.06.6l9.5-5.8a.7.7 0 0 0 0-1.2l-9.5-5.8A.7.7 0 0 0 4 2.2Z"
+            />
+          </svg>
+          Play video
+        </button>
+      </div>
+      <figcaption id="launch-video-note" class="mt-3 text-[13px] leading-[1.55] text-zinc-400">
+        Music, no speech. App screens are recreated, and the 9&nbsp;GB transfer is a sped-up sample.
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<script>
+const video = document.querySelector<HTMLVideoElement>('#launch-video')
+const play = document.querySelector<HTMLButtonElement>('#launch-video-play')
+if (video && play) {
+  // Without this script the built-in controls stay in place.
+  video.controls = false
+  play.hidden = false
+  video.addEventListener(
+    'play',
+    () => {
+      play.hidden = true
+      video.controls = true
+    },
+    { once: true },
+  )
+  play.addEventListener('click', () => {
+    video.play().catch(() => {
+      play.hidden = true
+      video.controls = true
+    })
+    video.focus()
+  })
+}
+</script>

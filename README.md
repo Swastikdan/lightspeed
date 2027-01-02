@@ -18,6 +18,18 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+<p align="center">
+  <a href="https://lightspeed-media.swastikdan.workers.dev/launch-v1.mp4">
+    <img src="docs/screenshots/launch-video.png" width="820" alt="Play the Lightspeed video: send files between Mac, Windows and Android">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://lightspeed-media.swastikdan.workers.dev/launch-v1.mp4"><strong>Watch the 48-second video</strong></a><br>
+  A 9 GB file goes to a phone over USB and Wi-Fi, then resumes after the Wi-Fi drops.<br>
+  <sub>App screens are recreated, and the 9 GB transfer is a sped-up sample.</sub>
+</p>
+
 ---
 
 [Changelog](https://lightspeedapp.vercel.app/changelog/) · [Nearby sharing across Mac, Windows and Android](docs/nearby.md) · [Windows x64 setup and resumable transfers on Mac and Windows](docs/resume.md)
