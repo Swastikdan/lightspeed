@@ -205,6 +205,23 @@ extension Wireless {
     _ item: Entry, _ fd: Int32, _ remote: String, _ object: UInt32?, _ upload: Bool,
     _ control: CopyControl?, record: Recovery.File? = nil, partial: UInt64? = nil
   ) throws {
+    // Scale parallel Wi-Fi TLS streams to keep high-bandwidth 5 GHz links saturated.
+    let extraCount = Self.extraStreams(size: item.size, hybrid: usb.connected, control: control)
+    let extras = (0..<extraCount).map { _ in Wire(wire.ip, wire.pin, wire.token) }
+    defer { for extra in extras { extra.close() } }
+    func run() throws {
+      try copy(
+        item, fd, remote, object, upload, control, record: record, partial: partial, extras: extras)
+    }
+    guard let control else { return try run() }
+    let wires = [wire] + extras
+    try control.interrupting({ for wire in wires { wire.close() } }, run)
+  }
+
+  private func copy(
+    _ item: Entry, _ fd: Int32, _ remote: String, _ object: UInt32?, _ upload: Bool,
+    _ control: CopyControl?, record: Recovery.File?, partial: UInt64?, extras: [Wire]
+  ) throws {
     var source = stat()
     let hasSource = upload && record != nil && fstat(fd, &source) == 0
     let work = Chunks()
@@ -213,10 +230,6 @@ extension Wireless {
     }
     let count = object == nil ? 1 : 2
     let phase = upload ? "send" : "receive"
-    // Scale parallel Wi-Fi TLS streams to keep high-bandwidth 5 GHz links saturated.
-    let extraCount = Self.extraStreams(size: item.size, hybrid: usb.connected, control: control)
-    let extras = (0..<extraCount).map { _ in Wire(wire.ip, wire.pin, wire.token) }
-    defer { for extra in extras { extra.close() } }
     // Pre-connect all TLS sockets in parallel so Wi-Fi lanes start immediately.
     if !extras.isEmpty {
       DispatchQueue.concurrentPerform(iterations: extras.count + 1) { i in
@@ -336,6 +349,8 @@ extension Wireless {
       do {
         other = try box.remoteResult!.get()
       } catch let error as WireError {
+        // Stop closes the socket. That is not a lost Wi-Fi link.
+        try control?.checkpoint()
         guard let id = object, usb.connected else { throw error }
         alive = false
         guard endEditOK else { throw Failure("USB staging file could not be finalized.") }

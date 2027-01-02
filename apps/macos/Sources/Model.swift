@@ -665,6 +665,39 @@ final class Browser: ObservableObject {
   private var cableFailures = 0
   @Published var confirmation = ""
   var wireless: Bool { wirelessAddress != nil }
+  // Closing the setup sheet must never wait for the phone to answer.
+  private final class ConnectAttempt: @unchecked Sendable {
+    private let lock = NSLock()
+    private var wire: Wire?
+    private var stopped = false
+    var cancelled: Bool { lock.withLock { stopped } }
+    func use(_ next: Wire) throws {
+      try lock.withLock {
+        guard !stopped else { throw Failure("Connection cancelled.") }
+        wire = next
+      }
+    }
+    func cancel() {
+      let current = lock.withLock { () -> Wire? in
+        stopped = true
+        return wire
+      }
+      current?.close()
+    }
+  }
+  private var attempt: ConnectAttempt?
+  // Typing in the sheet holds back automatic reconnection, which would close it.
+  var setupEdited = false
+  private var setupInUse: Bool { showWiFi && setupEdited }
+  var awaitingSavedPhone: Bool { !online && !reconnectPaused && hasAutoDevices }
+  func closeSetup() {
+    // A finished attempt owns the live connection, so only a pending one is cancelled.
+    if connecting { attempt?.cancel() }
+    attempt = nil
+    confirmation = ""
+    setupMessage = ""
+    showWiFi = false
+  }
   func useWiFi(_ address: String, code: String = "") {
     guard !busy, !connecting else { return }
     let ip = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -677,22 +710,29 @@ final class Browser: ObservableObject {
     setupMessage = "Connecting…"
     let known = code.count == 64 ? code : nil
     if known != nil { discovery.start() }
+    let attempt = ConnectAttempt()
+    self.attempt = attempt
     queue.async { [self] in
       do {
         let pin = try known ?? Wire.fingerprint(ip)
         let auth = try Self.pairingToken(pin)
         DispatchQueue.main.async {
+          guard !attempt.cancelled else { return }
           self.confirmation = Wire.code(pin, auth)
           self.setupMessage = "Approve only if these four digits match on your phone."
         }
         var link = Wireless(Wire(ip, pin, auth))
+        try attempt.use(link.wire)
         if known != nil {
           // Resolve the pinned phone before pairing. A failed approval must never
           // trigger another prompt on an alternate address.
           do {
             _ = try link.wire.start()
           } catch {
-            DispatchQueue.main.async { self.setupMessage = "Looking for your saved phone…" }
+            try attempt.use(link.wire)
+            DispatchQueue.main.async {
+              if !attempt.cancelled { self.setupMessage = "Looking for your saved phone…" }
+            }
             // Wake as soon as Bonjour supplies an alternative to a stale saved IP.
             let ready = DispatchSemaphore(value: 0)
             let deadline = DispatchTime.now() + 1.5
@@ -705,6 +745,7 @@ final class Browser: ObservableObject {
               for candidate in PhoneDiscovery.candidates(found, saved: nil)
               where tried.insert(candidate).inserted {
                 let phone = Wireless(Wire(candidate, pin, auth))
+                try attempt.use(phone.wire)
                 if (try? phone.wire.start()) != nil {
                   match = phone
                   break
@@ -720,13 +761,15 @@ final class Browser: ObservableObject {
           }
         }
         let name = try link.connect()
+        try attempt.use(link.wire)
         try attach(link, name: name, cable: false, interactive: true)
       } catch {
         DispatchQueue.main.async {
           self.connecting = false
-          self.confirmation = ""
           self.pendingShareURLs.removeAll()
           self.pendingSharePin = nil
+          guard !attempt.cancelled else { return }
+          self.confirmation = ""
           self.setupMessage = error.localizedDescription
           if !self.showWiFi { self.message = error.localizedDescription }
         }
@@ -1022,7 +1065,7 @@ final class Browser: ObservableObject {
   }
 
   func reconnectAutomatically() {
-    guard !online, !busy, !connecting, !resuming, !polling, !probing, !showWiFi,
+    guard !online, !busy, !connecting, !resuming, !polling, !probing, !setupInUse,
       !showDevicePicker, networkAvailable, !reconnectPaused, hasAutoDevices, Date() >= nextCheck
     else { return }
     let devices = savedDevices.filter { $0.autoReconnect == true && $0.pin != nil }
@@ -1046,7 +1089,7 @@ final class Browser: ObservableObject {
               guard
                 DispatchQueue.main.sync(execute: {
                   self.canResume(pin) && self.networkAvailable && !self.online && !self.busy
-                    && !self.connecting && !self.showWiFi && !self.showDevicePicker
+                    && !self.connecting && !self.setupInUse && !self.showDevicePicker
                 })
               else { return nil }
               return Self.savedToken(pin)
@@ -1056,7 +1099,7 @@ final class Browser: ObservableObject {
         DispatchQueue.main.async {
           self.resuming = false
           guard self.canResume(pin), self.networkAvailable, !self.busy, !self.online,
-            !self.showWiFi,
+            !self.setupInUse,
             !self.showDevicePicker, !self.connecting, !self.probing,
             Self.savedToken(pin) == link.wire.token
           else { return }
@@ -1446,17 +1489,10 @@ final class Browser: ObservableObject {
     if job.upload {
       guard let key = session, currentPin == job.pin else { return }
       transfer(key, volume, refreshPhone: true) { device in
-        guard let link = device.wifi, link.wire.pin == job.pin else {
+        guard let link = device.wifi, link.wire.pin == job.pin, let gate = device.control else {
           throw CopyInterruption.disconnected
         }
-        for file in job.files {
-          let id = file.folder.isEmpty ? UInt32.max : link.identifier(file.folder)
-          if let partial = try link.list(id).first(where: {
-            $0.name == "Lightspeed-\(file.id).part" && !$0.directory
-          }) {
-            try link.remove(partial.id)
-          }
-        }
+        try job.removePartials(link, gate)
         try fm.removeItem(at: job.path)
       }
     } else {

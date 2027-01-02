@@ -57,7 +57,19 @@ struct WiFiSetup: View {
     }
     .scrollBounceBehavior(.basedOnSize)
     .frame(width: 540, height: min(contentHeight, 540))
-    .interactiveDismissDisabled(model.connecting)
+    .overlay(alignment: .topTrailing) {
+      Button {
+        model.closeSetup()
+      } label: {
+        Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(.secondary).frame(width: 28, height: 28)
+          .background(.quaternary.opacity(0.6), in: Circle())
+      }.buttonStyle(LightspeedButton()).padding(16)
+        .accessibilityLabel("Close").help("Close (Esc)")
+    }
+    .onAppear { model.setupEdited = false }
+    .onChange(of: address) { model.setupEdited = true }
+    .onExitCommand { model.closeSetup() }
   }
 
   private var content: some View {
@@ -77,8 +89,7 @@ struct WiFiSetup: View {
             model.showWiFi = false
             model.checkUpdates()
           }.disabled(model.checkingUpdate)
-          Button("Done") { model.showWiFi = false }.keyboardShortcut(.defaultAction).disabled(
-            model.connecting)
+          Button("Done") { model.closeSetup() }.keyboardShortcut(.defaultAction)
         }.pointerStyle(.link)
       } else if model.online && model.wireless {
         Label(model.connection, systemImage: "wifi").font(.app(17, .bold))
@@ -93,8 +104,7 @@ struct WiFiSetup: View {
             model.checkUpdates()
           }.disabled(model.checkingUpdate)
           Spacer()
-          Button("Done") { model.showWiFi = false }.keyboardShortcut(.defaultAction).disabled(
-            model.connecting)
+          Button("Done") { model.closeSetup() }.keyboardShortcut(.defaultAction)
         }.pointerStyle(.link)
       } else {
         AndroidDownloadButton()
@@ -120,19 +130,25 @@ struct WiFiSetup: View {
           Text(model.setupMessage).fontWeight(.medium).textSelection(.enabled).fixedSize(
             horizontal: false, vertical: true)
         }
+        if model.awaitingSavedPhone && !model.connecting && model.setupMessage.isEmpty {
+          HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Looking for your saved phone. It connects as soon as sharing is on.")
+          }.foregroundStyle(.secondary)
+        }
         HStack {
           if model.connecting { ProgressView().controlSize(.small) }
           Button("Check for updates") {
             model.showWiFi = false
             model.checkUpdates()
-          }.disabled(model.checkingUpdate)
+          }.disabled(model.checkingUpdate || model.connecting)
           Spacer()
-          Button("Cancel") { model.showWiFi = false }.keyboardShortcut(.cancelAction)
+          Button("Cancel") { model.closeSetup() }.keyboardShortcut(.cancelAction)
           Button("Connect") {
             model.useWiFi(address.trimmingCharacters(in: .whitespacesAndNewlines))
           }.keyboardShortcut(.defaultAction).disabled(
-            address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }.disabled(model.connecting).pointerStyle(.link)
+            model.connecting || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }.pointerStyle(.link)
       }
       if !model.savedDevices.isEmpty {
         Divider()
@@ -199,6 +215,9 @@ private struct SavedPhoneRow: View {
     .padding(12)
     .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
     .onAppear { nickname = device.nickname ?? "" }
+    .onChange(of: nickname) {
+      if nickname != (device.nickname ?? "") { model.setupEdited = true }
+    }
   }
 
   private func save() {
