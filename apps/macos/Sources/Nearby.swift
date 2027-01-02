@@ -108,9 +108,9 @@ struct NearbyList: View {
           "Discoverable on Wi-Fi",
           isOn: Binding(get: { !nearby.hidden }, set: { nearby.command($0 ? "show" : "hide") })
         )
-        .toggleStyle(.switch).controlSize(.small).tint(Color(red: 0.012, green: 0.537, blue: 1))
+        .toggleStyle(.switch).controlSize(.small).tint(.accent)
         if !nearby.local.isEmpty {
-          Text("This Mac · " + nearby.local).font(.callout).foregroundStyle(.secondary)
+          Text("This Mac · " + nearby.local).font(.app(12)).foregroundStyle(.secondary)
             .textSelection(.enabled)
         }
         Divider()
@@ -131,7 +131,7 @@ struct NearbyList: View {
                 ]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
               )
-              .font(.callout).foregroundStyle(.secondary)
+              .font(.app(12)).foregroundStyle(.secondary)
             }.fixedSize(horizontal: false, vertical: true).frame(
               maxWidth: .infinity, alignment: .leading)
             if let send {
@@ -146,7 +146,9 @@ struct NearbyList: View {
                 set: { nearby.command($0 ? "receive-auto" : "receive-ask", id: device.ID) })
             )
             .toggleStyle(.switch).controlSize(.small)
-            .help("Save files from this device in Downloads without asking. Folder sync still requires approval.")
+            .help(
+              "Save files from this device in Downloads without asking. Folder sync still requires approval."
+            )
             HStack {
               Button("Sync folder") {
                 let panel = NSOpenPanel()
@@ -166,7 +168,7 @@ struct NearbyList: View {
         }.padding(10).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
       }
       HStack {
-        Text("Device IP address").font(.callout).fixedSize()
+        Text("Device IP address").font(.app(12)).fixedSize()
         TextField("192.168.1.6", text: $address)
           .labelsHidden().accessibilityLabel("Device IP address")
           .textFieldStyle(.plain).foregroundStyle(.primary).tint(.primary)
@@ -177,7 +179,7 @@ struct NearbyList: View {
         Button("Find", action: find).controlSize(.large).disabled(ip.isEmpty).fixedSize()
       }
       if !nearby.status.isEmpty {
-        Text(nearby.status).font(.callout).foregroundStyle(.secondary)
+        Text(nearby.status).font(.app(12)).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
       if send == nil {

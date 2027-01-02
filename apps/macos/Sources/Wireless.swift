@@ -11,7 +11,7 @@ struct WireError: LocalizedError {
   }
 }
 func digest(_ data: Data) -> String {
-  SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined()
+  hexString(SHA256.hash(data: data), uppercase: true)
 }
 final class Wire {
   let ip: String, pin: String, token: String
@@ -48,7 +48,7 @@ final class Wire {
     guard pin.utf8.count == 64, !pin.utf8.contains(0), !ip.utf8.contains(0),
       let handle = ls_tls_open(ip, pin, 5000)
     else {
-      throw WireError("Cannot verify the phone. Check its identity, network and sharing settings.")
+      throw WireError("Can’t verify the phone. Check its identity, network and sharing settings.")
     }
     let connected = Connection(handle)
     return try lock.withLock {
@@ -257,7 +257,7 @@ final class Wireless {
   }
   func remove(_ id: UInt32) throws {
     let source = try path(id)
-    guard !source.isEmpty else { throw Failure("Cannot delete shared storage.") }
+    guard !source.isEmpty else { throw Failure("Can’t delete shared storage.") }
     try wire.call("remove", source)
     pathLock.lock()
     defer { pathLock.unlock() }
@@ -267,7 +267,7 @@ final class Wireless {
   private func openSource(_ item: Entry) throws -> Int32 {
     guard let url = item.url else { throw Failure("Source unavailable.") }
     let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { throw Failure("Cannot open file.") }
+    guard fd >= 0 else { throw Failure("Can’t open file.") }
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == item.size else {
       Darwin.close(fd)
@@ -292,7 +292,7 @@ final class Wireless {
     }
     let fd = try openSource(item)
     defer { Darwin.close(fd) }
-    let record = control?.journal?.files.first { $0.url == item.url && $0.name == item.name }
+    let record = control?.record(at: item.url).flatMap { $0.name == item.name ? $0 : nil }
     try record?.checkVersion(fd)
     let temp = "Lightspeed-\(record?.id ?? UUID()).part"
     guard existing?.directory != true else { throw Failure("Partial file was replaced.") }
@@ -372,10 +372,10 @@ final class Wireless {
       lastWiFi = 0
       return
     }
-    let record = control?.journal?.files.first { $0.temp == url }
+    let record = control?.record(partial: url)
     let fd = open(
       url.path, O_RDWR | O_NOFOLLOW | O_NONBLOCK | (reopening ? 0 : O_CREAT | O_EXCL), 0o600)
-    guard fd >= 0 else { throw Failure("Cannot create download.") }
+    guard fd >= 0 else { throw Failure("Can’t create download.") }
     defer { Darwin.close(fd) }
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1
@@ -608,7 +608,7 @@ extension Wireless {
     try runFiles(
       files, title, control, packed: supports("fetch1"),
       single: { worker, file, gate in
-        let temp = try file.stage(gate.journal) { try worker.receive(file.item, $0, control: gate) }
+        let temp = try file.stage(gate) { try worker.receive(file.item, $0, control: gate) }
         try file.publish(temp)
         worker.reportSent(file.item)
       },
@@ -635,8 +635,8 @@ extension Wireless {
       let expected = response[offset..<(offset + 32)]
       offset += 32
       let end = offset + Int(file.item.size)
-      if let record = gate.journal?.files.first(where: { $0.url == file.target }),
-        digest(Data(response[offset..<end])).lowercased() != record.hash
+      if let record = gate.record(at: file.target), !record.hash.isEmpty,
+        hexString(expected) != record.hash
       {
         throw Failure("Source changed during download.")
       }
@@ -757,12 +757,11 @@ extension Wireless {
         guard n == data.count else { throw Failure("Source file changed.") }
       }
       withUnsafeBytes(of: UInt32(item.size).bigEndian) { frame.append(contentsOf: $0) }
-      if let record = gate.journal?.files.first(where: { $0.url == item.url }),
-        digest(data).lowercased() != record.hash
-      {
+      let sum = SHA256.hash(data: data)
+      if let record = gate.record(at: item.url), hexString(sum) != record.hash {
         throw Failure("Source changed during upload.")
       }
-      frame.append(contentsOf: SHA256.hash(data: data))
+      frame.append(contentsOf: sum)
       frame.append(data)
     }
     try gate.checkpoint()

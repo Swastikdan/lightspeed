@@ -86,10 +86,19 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-c
     const text = button.dataset.copy ?? ''
     if (!text) return
     const ok = await copyText(text)
-    if (!ok) return
     const label = button.querySelector('[data-label]')
     const copyIcon = button.querySelector<SVGElement>('[data-icon="copy"]')
     const checkIcon = button.querySelector<SVGElement>('[data-icon="check"]')
+    if (!ok) {
+      if (label) label.textContent = 'Copy failed'
+      button.setAttribute('aria-label', 'Copy failed')
+      if (timer) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (label) label.textContent = 'Copy'
+        button.setAttribute('aria-label', 'Copy command')
+      }, 1800)
+      return
+    }
     if (label) label.textContent = 'Copied'
     copyIcon?.classList.add('hidden')
     checkIcon?.classList.remove('hidden')

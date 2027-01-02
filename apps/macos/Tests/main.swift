@@ -404,6 +404,8 @@ precondition(Browser.requiresInteractiveApproval(trusted: true, savedMatches: fa
 precondition(Browser.requiresInteractiveApproval(trusted: false, savedMatches: false))
 print("PASS background lifecycle, offline share queueing, and interactive approval guard")
 
+try testListing(base.appendingPathComponent("listing"))
+try testNearbyBatch(base.appendingPathComponent("batch"))
 try testNearby(base.appendingPathComponent("interop"), helper: CommandLine.arguments[1])
 
 guard let qr = AndroidDownloadButton.code(),

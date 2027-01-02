@@ -18,6 +18,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Lightspeed.ico" />
+    <Resource Include="Fonts/*.ttf" />
+    <Content Include="Fonts/OFL.txt" Link="SchibstedGrotesk-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <EmbeddedResource Include="nearby.exe" LogicalName="Lightspeed.nearby.exe" />
     <Compile Remove="Tests/**" />
     <Content Include="../core/target/x86_64-pc-windows-msvc/release/transfer.dll" Link="transfer.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

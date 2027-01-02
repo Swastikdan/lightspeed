@@ -171,6 +171,62 @@ final class NearbyTest {
     }
   }
 
+  // Small files are announced in groups. Mix in large files, partials and a refusal.
+  static void testGroups(Path base) throws Exception {
+    Nearby sender = node(base.resolve("group-sender"), new ArrayList<>());
+    Nearby receiver = node(base.resolve("group-receiver"), new ArrayList<>());
+    try {
+      Path source = Files.createDirectory(base.resolve("group-files"));
+      Random random = new Random(7);
+      for (int i = 0; i < 400; i++) {
+        Path dir = Files.createDirectories(source.resolve("part " + i / 100));
+        byte[] bytes = new byte[i % 90 == 0 ? BLOCK + 1000 + i : i * 9];
+        random.nextBytes(bytes);
+        Files.write(dir.resolve("file-" + i), bytes);
+      }
+      JSONObject target = object("ID", receiver.tls.id, "Name", "Receiver", "IP", "127.0.0.1");
+      JSONObject job = prepare(new JSONArray().put(source.toString()), target, null);
+      JSONObject offer = job.getJSONObject("Offer");
+      String key = receipt(sender.tls.id, offer);
+      Path stage = receiver.downloads.resolve(".lightspeed-" + key + ".partial");
+      Path part = Files.createDirectories(stage.resolve("group-files/part 0"));
+      Files.write(
+          part.resolve("file-50"),
+          Arrays.copyOf(Files.readAllBytes(source.resolve("part 0/file-50")), 200));
+      Files.write(part.resolve("file-51"), new byte[100]);
+      Files.write(part.resolve("file-52"), new byte[9000]);
+      Path blocked = Files.createDirectory(part.resolve("file-60"));
+      Path queued = sender.dir.resolve(offer.getString("ID") + ".job");
+      store(queued, job);
+      deliver(sender, receiver, queued);
+      assert read(queued).getString("Hold").contains("could not save") : read(queued);
+      Files.delete(blocked);
+      sender.changeJob(offer.getString("ID"), false);
+      long started = System.nanoTime();
+      deliver(sender, receiver, queued);
+      assert !Files.exists(queued) && !Files.exists(stage);
+      Path dest = receiver.downloads.resolve("Lightspeed-" + key.substring(0, 16));
+      try (java.util.stream.Stream<Path> tree = Files.walk(source)) {
+        for (Path path : (Iterable<Path>) tree.filter(Files::isRegularFile)::iterator)
+          assert Arrays.equals(
+                  Files.readAllBytes(path),
+                  Files.readAllBytes(dest.resolve(base.relativize(path).toString())))
+              : path;
+      }
+      assert NearbyProtocol.size(1).equals("1 byte")
+          && NearbyProtocol.size(999).equals("999 bytes");
+      assert NearbyProtocol.size(1_500_000).endsWith(" MB")
+          && NearbyProtocol.size(999_999).startsWith("1");
+      System.out.println(
+          "Grouped small files, partials and refusal passed in "
+              + (System.nanoTime() - started) / 1000000
+              + " ms");
+    } finally {
+      sender.destroy();
+      receiver.destroy();
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     Security.insertProviderAt(Conscrypt.newProvider(), 1);
     Path base = Paths.get(args[0]);
@@ -287,6 +343,7 @@ final class NearbyTest {
     }
     testQueue(base, fresh);
     testPipeline(base);
+    testGroups(base);
     fresh.destroy();
   }
 }

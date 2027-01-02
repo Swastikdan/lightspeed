@@ -5,13 +5,6 @@ struct Failure: LocalizedError {
   let errorDescription: String?
   init(_ message: String) { errorDescription = message }
 }
-struct Entry: Hashable {
-  var name: String
-  var directory: Bool
-  var size: UInt64 = 0
-  var id: UInt32 = 0
-  var url: URL? = nil
-}
 func validate(_ name: String) throws {
   guard !["", ".", ".."].contains(name), !name.contains("/"), !name.contains("\0") else {
     throw Failure("Unsafe filename from device.")
@@ -25,13 +18,14 @@ private func readLocal(_ url: URL, fresh: Bool) throws -> Entry {
     .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .isRegularFileKey,
   ])
   guard v.isSymbolicLink != true, v.isRegularFile == true || v.isDirectory == true else {
-    throw Failure("Cannot copy link or special file “\(url.lastPathComponent)”.")
+    throw Failure("Can’t copy link or special file “\(url.lastPathComponent)”.")
   }
   return Entry(
     name: url.lastPathComponent, directory: v.isDirectory == true, size: UInt64(v.fileSize ?? 0),
     url: url)
 }
 func contents(_ folder: URL, hidden: Bool = false) throws -> [Entry] {
+  if let entries = try bulkContents(folder, hidden: hidden) { return entries }
   let files = try fm.contentsOfDirectory(
     at: folder,
     includingPropertiesForKeys: [
@@ -160,7 +154,7 @@ private final class USBInputs: @unchecked Sendable {
 private func openUSBInput(_ item: Entry) throws -> FileHandle {
   guard let url = item.url else { throw Failure("Missing source file.") }
   let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-  guard fd >= 0 else { throw Failure("Cannot open “\(item.name)”.") }
+  guard fd >= 0 else { throw Failure("Can’t open “\(item.name)”.") }
   let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
   try validateUSBInput(handle, item)
   return handle
@@ -207,15 +201,15 @@ struct DownloadFile: PlannedFile {
   let item: Entry
   let target: URL
 
-  func stage(_ journal: Recovery? = nil, _ receive: (URL) throws -> Void) throws -> URL {
+  func stage(_ gate: CopyControl? = nil, _ receive: (URL) throws -> Void) throws -> URL {
     let temp =
-      journal?.files.first { $0.url == target }?.temp
+      gate?.record(at: target)?.temp
       ?? target.deletingLastPathComponent().appendingPathComponent(".\(UUID()).partial")
     do {
       try receive(temp)
       return temp
     } catch {
-      if journal == nil { try? fm.removeItem(at: temp) }
+      if gate?.journal == nil { try? fm.removeItem(at: temp) }
       throw error
     }
   }
@@ -330,7 +324,7 @@ func downloadFiles(_ selected: [DownloadFile], on device: Storage, batch: CopyCo
       let index = i % 2
       phone?.control = gates[index]
       try autoreleasepool {
-        let temp = try file.stage(batch.journal) { try device.receive(file.item, $0) }
+        let temp = try file.stage(batch) { try device.receive(file.item, $0) }
         do { try finishPrevious() } catch {
           try? fm.removeItem(at: temp)
           throw error
@@ -344,7 +338,7 @@ func downloadFiles(_ selected: [DownloadFile], on device: Storage, batch: CopyCo
   for file in files {
     try batch?.checkpoint()
     try autoreleasepool {
-      let temp = try file.stage(batch?.journal) { try device.receive(file.item, $0) }
+      let temp = try file.stage(batch) { try device.receive(file.item, $0) }
       try file.publish(temp)
       phone?.wifi?.reportSent(file.item)
       batch?.copied += 1
@@ -478,7 +472,7 @@ final class Phone: Storage {
       LIBMTP_destroy_file_t(ptr)
     }
     if LIBMTP_Get_Errorstack(h) != nil {
-      throw Failure("Cannot read folder. Unlock your phone and refresh.")
+      throw Failure("Can’t read folder. Unlock your phone and refresh.")
     }
     return files
   }
@@ -488,7 +482,7 @@ final class Phone: Storage {
     let n = strdup(name)
     defer { free(n) }
     let id = LIBMTP_Create_Folder(handle, n, parent, volume)
-    guard id != 0 else { throw Failure("Cannot create \(name).") }
+    guard id != 0 else { throw Failure("Can’t create \(name).") }
     return id
   }
   private func stream(_ file: Entry, _ body: (UnsafeRawPointer) -> Int32) throws {
@@ -529,7 +523,7 @@ final class Phone: Storage {
   }
 
   fileprivate func sendUSB(_ item: Entry, _ parent: UInt32, _ input: FileHandle) throws {
-    guard let f = LIBMTP_new_file_t() else { throw Failure("Cannot allocate file metadata.") }
+    guard let f = LIBMTP_new_file_t() else { throw Failure("Can’t allocate file metadata.") }
     defer { LIBMTP_destroy_file_t(f) }
     f.pointee.filename = strdup(item.name)
     f.pointee.filesize = item.size
@@ -598,7 +592,7 @@ final class Phone: Storage {
       LIBMTP_Check_Capability(handle, LIBMTP_DEVICECAP_GetPartialObject) != 0
     {
       guard fm.createFile(atPath: url.path, contents: nil) else {
-        throw Failure("Cannot create download file.")
+        throw Failure("Can’t create download file.")
       }
       let output = try FileHandle(forWritingTo: url)
       defer { try? output.close() }
@@ -643,7 +637,7 @@ final class Phone: Storage {
     defer { free(bytes) }
     guard LIBMTP_GetPartialObject(handle, id, offset, wanted, &bytes, &got) == 0,
       let bytes, got > 0, got <= wanted
-    else { throw Failure("Could not read from device.") }
+    else { throw Failure("Couldn’t read from device.") }
     return Data(bytes: bytes, count: Int(got))
   }
 }
@@ -703,7 +697,7 @@ extension Phone {
     replacement.name = temp
     try send(replacement, parent)
     guard let saved = try list(parent).first(where: { $0.name == temp }) else {
-      throw Failure("Cannot verify the new copy. Your original is unchanged.")
+      throw Failure("Can’t verify the new copy. Your original is unchanged.")
     }
     try download(saved, to: check, on: self)
     guard fm.contentsEqual(atPath: check.path, andPath: edit.url.path) else {

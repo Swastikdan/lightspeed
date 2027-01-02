@@ -25,21 +25,31 @@ type reply struct {
 }
 type wire struct{ net.Conn }
 
-func (w wire) write(v any) error {
+// Files up to this size are sent in one write and announced in groups.
+const smallFile = 256 << 10
+
+func frame(v any) ([]byte, error) {
 	data, e := json.Marshal(v)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	var header [4]byte
 	if len(data) > 16<<20 || frameHeader(&header, uint32(len(data)), 16<<20) == 0 {
-		return stopped("Selection metadata exceeds 16 MiB")
+		return nil, stopped("Selection metadata exceeds 16 MiB")
 	}
+	return append(header[:], data...), nil
+}
+func (w wire) send(data []byte) error {
 	w.SetWriteDeadline(time.Now().Add(time.Minute))
-	if _, e = w.Write(header[:]); e != nil {
+	_, e := w.Write(data)
+	return e
+}
+func (w wire) write(v any) error {
+	data, e := frame(v)
+	if e != nil {
 		return e
 	}
-	_, e = w.Write(data)
-	return e
+	return w.send(data)
 }
 func (w wire) read(v any, max uint32) error {
 	w.SetReadDeadline(time.Now().Add(3 * time.Minute))
@@ -67,10 +77,10 @@ func (w wire) response() (reply, error) {
 		e = stopped("Receiver is in read-only mode")
 	}
 	if e == nil && r.State == "deny" {
-		e = stopped("Declined. Retry when both apps are open.")
+		e = stopped("Declined. Retry when both devices are ready.")
 	}
 	if e == nil && r.State == "error" {
-		e = stopped("Receiver could not save files. Check space and permissions.")
+		e = stopped("Receiver could not save files. Check permissions and free space.")
 	}
 	return r, e
 }
@@ -126,6 +136,7 @@ func (n *Node) transmit(c net.Conn, j Job, p Peer) error {
 	if e = w.write(j.Offer); e != nil {
 		return e
 	}
+	n.progressAt.Store(0)
 	var done int64
 	for i, f := range j.Offer.Files {
 		if f.Directory {
@@ -177,6 +188,23 @@ func (n *Node) sendFile(w wire, path string, f Entry, r reply, done, total int64
 	// must still reject a changed suffix before sending any file data.
 	off := r.Offset
 	h := sha256.New()
+	if off == 0 && f.Size <= smallFile {
+		// Check and send the same bytes, with the header and contents in one write.
+		data, e := frame(reply{State: "data"})
+		if e != nil {
+			return e
+		}
+		start := len(data)
+		data = append(data, make([]byte, f.Size)...)
+		if _, e = io.ReadFull(file, data[start:]); e != nil && f.Size > 0 || digest(data[start:]) != f.Hash {
+			return stopped("Source changed: " + f.Path)
+		}
+		if e = w.send(data); e != nil {
+			return e
+		}
+		n.progress("Sending", f, done+f.Size, total)
+		return nil
+	}
 	if off > 0 {
 		if count, err := hashInto(h, io.LimitReader(file, off)); err != nil || count != off {
 			return stopped("Source changed: " + f.Path)
@@ -198,7 +226,6 @@ func (n *Node) copy(w wire, dst io.Writer, src io.Reader, f Entry, off, done, to
 		return nil
 	}
 	buf := make([]byte, min(256<<10, f.Size-off))
-	last := time.Time{}
 	for off < f.Size {
 		w.SetDeadline(time.Now().Add(90 * time.Second))
 		size := min(int64(len(buf)), f.Size-off)
@@ -210,12 +237,19 @@ func (n *Node) copy(w wire, dst io.Writer, src io.Reader, f Entry, off, done, to
 			return e
 		}
 		off += int64(count)
-		if time.Since(last) > 150*time.Millisecond || done+off == total {
-			n.emit(Event{Type: "progress", Text: phase + " · " + f.Path, Done: done + off, Total: total})
-			last = time.Now()
-		}
+		n.progress(phase, f, done+off, total)
 	}
 	return nil
+}
+
+// Small files share the same update limit as large ones.
+func (n *Node) progress(phase string, f Entry, done, total int64) {
+	now := time.Now().UnixMilli()
+	if now-n.progressAt.Load() <= 150 && done != total {
+		return
+	}
+	n.progressAt.Store(now)
+	n.emit(Event{Type: "progress", Text: phase + " · " + f.Path, Done: done, Total: total})
 }
 func (n *Node) receive(c net.Conn) {
 	w, id, code, e := n.secure(c, "")
@@ -293,7 +327,7 @@ func (n *Node) receive(c net.Conn) {
 		var allowed string
 		load(approval, &allowed)
 		if !known.Known || !n.peer(id).Known || allowed != id {
-			if !n.ask(fmt.Sprintf("Receive %d items (%d bytes) from %s in Downloads? First item: %s", len(o.Files), total, p.Name, label(o.Files[0].Path))) {
+			if !n.ask(fmt.Sprintf("Receive %s (%s) from %s in Downloads? First item: %s", countLabel(len(o.Files)), sizeLabel(total), p.Name, label(o.Files[0].Path))) {
 				w.write(reply{State: "deny"})
 				return
 			}
@@ -330,6 +364,31 @@ func (n *Node) receive(c net.Conn) {
 	}
 	w.write(reply{State: "complete"})
 	n.emit(Event{Type: "complete", Total: total, Text: "Received from " + p.Name + " in Downloads/" + folder})
+}
+
+func countLabel(n int) string {
+	if n == 1 {
+		return "1 item"
+	}
+	return fmt.Sprintf("%d items", n)
+}
+func sizeLabel(bytes int64) string {
+	if bytes == 1 {
+		return "1 byte"
+	}
+	if bytes < 1000 {
+		return fmt.Sprintf("%d bytes", bytes)
+	}
+	value, unit := float64(bytes)/1000, 0
+	units := []string{"KB", "MB", "GB", "TB"}
+	for value >= 999.95 && unit < len(units)-1 {
+		value /= 1000
+		unit++
+	}
+	if value < 10 {
+		return fmt.Sprintf("%.1f %s", value, units[unit])
+	}
+	return fmt.Sprintf("%.0f %s", value, units[unit])
 }
 
 // The socket belongs to the caller. Release the protocol state on its worker.

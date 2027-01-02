@@ -81,7 +81,7 @@ struct Recovery: Codable, Identifiable {
     let saved = encoded.withUnsafeBytes { bytes in
       ls_save_job(path.path, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
     }
-    guard saved != 0 else { throw Failure("Could not save transfer progress.") }
+    guard saved != 0 else { throw Failure("Couldn’t save transfer progress.") }
   }
   static func load() -> [Self] {
     let urls = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -92,7 +92,7 @@ struct Recovery: Codable, Identifiable {
 
   static func localHash(_ url: URL, _ gate: CopyControl) throws -> String {
     let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { throw Failure("Cannot read " + url.lastPathComponent) }
+    guard fd >= 0 else { throw Failure("Can’t read " + url.lastPathComponent) }
     defer { Darwin.close(fd) }
     var statInfo = stat()
     guard fstat(fd, &statInfo) == 0, statInfo.st_mode & S_IFMT == S_IFREG else {
@@ -105,12 +105,12 @@ struct Recovery: Codable, Identifiable {
         try gate.checkpoint()
         let n = Darwin.read(fd, bytes.baseAddress, bytes.count)
         if n < 0 && errno == EINTR { continue }
-        guard n >= 0 else { throw Failure("Cannot read " + url.lastPathComponent) }
+        guard n >= 0 else { throw Failure("Can’t read " + url.lastPathComponent) }
         if n == 0 { break }
         sha.append(UnsafeRawBufferPointer(rebasing: bytes[..<n]))
       }
     }
-    return sha.finishBlock().map { String(format: "%02x", $0) }.joined()
+    return hexString(sha.finishBlock())
   }
 
   static func prepare(
@@ -120,19 +120,19 @@ struct Recovery: Codable, Identifiable {
     guard link.trusted, link.alive, gate.journal == nil, !inputs.isEmpty,
       try link.supports("blocks1")
     else { return }
-    let files = try inputs.enumerated().map { index, input in
-      let (url, remote, size) = input
-      try gate.checkpoint()
-      if upload && size >= 2 << 20 {
-        return File(
-          id: UUID(), url: url, remote: remote, size: size, hash: "",
-          pending: try SourceVersion(url, size: size))
-      }
-      if index.isMultiple(of: 50) || size >= 16 << 20 {
-        gate.preparing?("Checking source · \(index + 1) of \(inputs.count)")
-      }
-      let hash = try upload ? localHash(url, gate) : link.remoteHash(remote, size)
-      return File(id: UUID(), url: url, remote: remote, size: size, hash: hash)
+    // Downloads keep an empty digest. Every copy is checked against the phone when it
+    // finishes, and resume() reads the digest again before reusing a partial. Asking for
+    // it here as well made the phone read the whole selection before the first byte moved.
+    var files = try inputs.map { url, remote, size in
+      File(
+        id: UUID(), url: url, remote: remote, size: size, hash: "",
+        pending: upload && size >= 2 << 20 ? try SourceVersion(url, size: size) : nil)
+    }
+    let small = upload ? files.indices.filter { files[$0].pending == nil } : []
+    if !small.isEmpty {
+      gate.preparing?("Checking \(small.count) \(small.count == 1 ? "file" : "files")…")
+      let hashes = try concurrentMap(small) { try localHash(files[$0].url, gate) }
+      for (index, hash) in zip(small, hashes) { files[index].hash = hash }
     }
     let job = Self(id: UUID(), pin: link.wire.pin, upload: upload, title: title, files: files)
     try job.save()
@@ -166,7 +166,8 @@ struct Recovery: Codable, Identifiable {
         ? (try local(file.url).size == file.size)
         : (remote?.size == file.size && remote?.directory == false)
       guard sourceOK else { throw Failure("Source changed: " + file.name) }
-      let digest = try upload ? Self.localHash(file.url, gate) : link.remoteHash(file.remote, file.size)
+      let digest =
+        try upload ? Self.localHash(file.url, gate) : link.remoteHash(file.remote, file.size)
       if let pending = file.pending {
         guard upload, file.hash.isEmpty, try SourceVersion(file.url, size: file.size) == pending
         else { throw Failure("Source changed: " + file.name) }
@@ -174,6 +175,9 @@ struct Recovery: Codable, Identifiable {
         file.pending = nil
         gate.recovery?.files[index] = file
         try gate.recovery?.save()
+      } else if !upload && file.hash.isEmpty {
+        file.hash = digest
+        gate.recovery?.files[index] = file
       } else if digest != file.hash {
         throw Failure("Source changed: " + file.name)
       }
@@ -239,7 +243,7 @@ extension Wireless {
       try control?.checkpoint()
       let n = Int(min(block, length - offset))
       guard bytes.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
-      else { throw Failure("Cannot read saved transfer.") }
+      else { throw Failure("Can’t read saved transfer.") }
       bytes.withUnsafeBytes { digest.append(UnsafeRawBufferPointer(rebasing: $0[..<n])) }
       local.append(contentsOf: digest.finishBlock())
       offset += UInt64(n)

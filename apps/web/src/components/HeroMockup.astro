@@ -45,11 +45,11 @@ const badgeMeta: Record<
   txt: { label: 'TXT', bg: 'bg-zinc-700 text-zinc-200' },
 }
 
-// 40 discrete segments matching the real macOS floating transfer bar.
-// Default bonded state: 7 USB + 9 Wi-Fi = 16 filled (40%).
-const segments = Array.from({ length: 40 }, (_, i) => {
-  if (i < 7) return 'ls-seg usb'
-  if (i < 16) return 'ls-seg wifi'
+// 48 discrete segments, like the transfer bar in the macOS app.
+// Default bonded state: 9 USB + 10 Wi-Fi = 19 filled (40%).
+const segments = Array.from({ length: 48 }, (_, i) => {
+  if (i < 9) return 'ls-seg usb'
+  if (i < 19) return 'ls-seg wifi'
   return 'ls-seg'
 })
 ---
@@ -57,7 +57,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
 <figure
   id="hero-figure"
   class="mx-auto w-full max-w-5xl"
-  aria-label="Lightspeed for macOS transferring 9GB FILE.mkv to a Motorola Edge 70 Pro over bonded USB and Wi-Fi at 91.5 MB/s"
+  aria-label="Interactive preview of Lightspeed for macOS showing a sample transfer of 9GB FILE.mkv over USB and Wi-Fi"
 >
   <div
     id="hero-window"
@@ -77,12 +77,12 @@ const segments = Array.from({ length: 40 }, (_, i) => {
       <button
         type="button"
         id="mode-toggle"
-        title="Toggle between Wi-Fi and USB + Wi-Fi"
-        aria-label="Preview transfer mode: USB plus Wi-Fi"
+        title="Switch preview between Wi-Fi and USB + Wi-Fi"
+        aria-label="Switch preview mode (currently USB and Wi-Fi)"
         class="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400 sm:ml-0.5 sm:gap-1.5"
       >
         <span
-          class="ls-chip-usb inline-flex shrink-0 items-center gap-1 rounded-full border border-[#4f77f6]/30 bg-[#4f77f6]/15 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[#93b0ff]"
+          class="ls-chip-usb inline-flex shrink-0 items-center gap-1 rounded-full border border-app-usb/40 bg-app-usb/20 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[#93b0ff]"
         >
           <svg viewBox="0 0 16 16" class="h-3 w-3 shrink-0" aria-hidden="true">
             <path
@@ -225,7 +225,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
             <b class="font-medium text-zinc-300">↑</b>
           </span>
           <span class="truncate text-zinc-400">~/Downloads/Big Files/</span>
-          <span class="ml-auto shrink-0 text-zinc-500 tabular-nums">5 items</span>
+          <span class="ml-auto shrink-0 text-zinc-500">5 items</span>
         </div>
         <div class="p-2">
           {macFiles.map((file) => (
@@ -265,7 +265,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
               {file.size && (
                 <small
                   class:list={[
-                    'ml-auto pl-3 text-[12px] whitespace-nowrap tabular-nums',
+                    'ml-auto pl-3 text-[12px] whitespace-nowrap',
                     file.selected ? 'text-white/85' : 'text-zinc-500',
                   ]}
                 >
@@ -306,7 +306,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
             <b class="font-medium text-zinc-300">↑</b>
           </span>
           <span class="truncate text-zinc-400">Shared storage › Music</span>
-          <span class="ml-auto shrink-0 text-zinc-500 tabular-nums">5 items</span>
+          <span class="ml-auto shrink-0 text-zinc-500">5 items</span>
         </div>
         <div class="p-2">
           {phoneFiles.map((file) => (
@@ -339,7 +339,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
               )}
               <span class="truncate">{file.name}</span>
               {file.size && (
-                <small class="ml-auto pl-3 text-[12px] whitespace-nowrap text-zinc-500 tabular-nums">
+                <small class="ml-auto pl-3 text-[12px] whitespace-nowrap text-zinc-500">
                   {file.size}
                 </small>
               )}
@@ -357,9 +357,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
         <div class="min-w-0 flex-1">
           <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
             <span class="truncate text-[13px] font-semibold text-zinc-100">9GB FILE.mkv</span>
-            <span
-              class="inline-flex items-baseline gap-3 text-[12.5px] whitespace-nowrap tabular-nums"
-            >
+            <span class="inline-flex items-baseline gap-3 text-[12.5px] whitespace-nowrap">
               <strong id="tx-speed" class="text-[13px] font-bold text-white">91.5 MB/s</strong>
               <span id="tx-eta" class="text-zinc-400">1m 1s left</span>
               <b id="tx-pct" class="font-semibold text-zinc-100">40%</b>
@@ -371,7 +369,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
           </div>
 
           <div
-            class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-400 tabular-nums"
+            class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-400"
           >
             <div class="inline-flex items-center gap-3.5">
               <span class="ls-leg-usb inline-flex items-center gap-1.5 text-zinc-300">
@@ -407,7 +405,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
   <!-- Mode Comparison Switcher -->
   <fieldset
     class="mt-4 inline-flex max-w-full flex-nowrap items-center justify-center gap-1 rounded-[10px] border border-white/[0.08] bg-surface p-1 sm:gap-1.5"
-    aria-label="Compare Wi-Fi and USB + Wi-Fi speeds"
+    aria-label="Preview Wi-Fi and USB + Wi-Fi modes"
   >
     <button
       type="button"
@@ -416,7 +414,7 @@ const segments = Array.from({ length: 40 }, (_, i) => {
     >
       <span class="h-2 w-2 shrink-0 rounded-full bg-app-wifi"></span>
       <span>Wi-Fi</span>
-      <span class="text-zinc-500 tabular-nums">49.7 MB/s</span>
+      <span class="text-zinc-500">49.7 MB/s</span>
     </button>
     <button
       type="button"
@@ -428,9 +426,17 @@ const segments = Array.from({ length: 40 }, (_, i) => {
         <span class="h-2 w-2 rounded-full bg-app-wifi"></span>
       </span>
       <span>USB + Wi-Fi</span>
-      <span class="text-zinc-300 tabular-nums">91.5 MB/s</span>
+      <span class="text-zinc-300">91.5 MB/s</span>
     </button>
   </fieldset>
+  <figcaption class="mt-2.5 text-xs text-zinc-400">
+    Interactive preview with sample files and illustrative speeds.
+    <a
+      href="https://github.com/Swastikdan/lightspeed#measured-speed--memory-efficiency"
+      class="text-zinc-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white hover:decoration-white/50"
+      >See measured runs</a
+    >
+  </figcaption>
 </figure>
 
 <script>
@@ -448,27 +454,27 @@ const track = document.getElementById('seg-track')
 const states = {
   wifi: {
     figureLabel:
-      'Lightspeed for macOS transferring 9GB FILE.mkv to a Motorola Edge 70 Pro over Wi-Fi at 49.7 MB/s',
-    toggleLabel: 'Preview transfer mode: Wi-Fi only',
+      'Interactive preview of Lightspeed for macOS showing a sample transfer of 9GB FILE.mkv over Wi-Fi (49.7 MB/s illustrative)',
+    toggleLabel: 'Switch preview mode (currently Wi-Fi only)',
     speed: '49.7 MB/s',
     eta: '2m 31s left',
     pct: '20%',
     total: '1.87 GB / 9.36 GB',
     wifi: '1.87 GB',
     usbCount: 0,
-    wifiCount: 8,
+    wifiCount: 10,
   },
   bonded: {
     figureLabel:
-      'Lightspeed for macOS transferring 9GB FILE.mkv to a Motorola Edge 70 Pro over bonded USB and Wi-Fi at 91.5 MB/s',
-    toggleLabel: 'Preview transfer mode: USB plus Wi-Fi',
+      'Interactive preview of Lightspeed for macOS showing a sample transfer of 9GB FILE.mkv over USB and Wi-Fi (91.5 MB/s illustrative)',
+    toggleLabel: 'Switch preview mode (currently USB and Wi-Fi)',
     speed: '91.5 MB/s',
     eta: '1m 1s left',
     pct: '40%',
     total: '3.74 GB / 9.36 GB',
     wifi: '2.06 GB',
-    usbCount: 7,
-    wifiCount: 9,
+    usbCount: 9,
+    wifiCount: 10,
   },
 } as const
 

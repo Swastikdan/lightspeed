@@ -18,7 +18,7 @@ static class Theme
     public static readonly Brush TextPrimary = Freeze(0x1D, 0x1D, 0x1F);
     public static readonly Brush TextMuted = Freeze(0x6E, 0x6E, 0x73);
     public static readonly Brush TextSubtle = Freeze(0x8E, 0x8E, 0x93);
-    public static readonly Brush Accent = Freeze(0x19, 0x67, 0xF3);
+    public static readonly Brush Accent = Freeze(0x0B, 0x5B, 0xF0);
     public static readonly Brush RowHover = Freeze(0xF2, 0xF2, 0xF7);
     public static readonly Brush PillUsbBg = Freeze(0xE1, 0xEC, 0xFF);
     public static readonly Brush PillUsbFg = Freeze(0x0B, 0x5F, 0xD7);
@@ -32,12 +32,20 @@ static class Theme
     public static readonly Brush StopFg = Freeze(0xD9, 0x38, 0x29);
     public static readonly Brush SegEmpty = Freeze(0xE1, 0xE1, 0xE6);
     public static readonly Brush SegLead = Freeze(0x99, 0xD4, 0xFA);
-    public static readonly Brush SegUsb = Freeze(0x0A, 0x66, 0xFF);
-    public static readonly Brush SegWifi = Freeze(0x29, 0xA3, 0xF2);
+    public static readonly Brush SegUsb = Freeze(0x0B, 0x5B, 0xF0);
+    public static readonly Brush SegWifi = Freeze(0x14, 0xB7, 0xE8);
     public static readonly Brush FolderBlue = Freeze(0x52, 0xA8, 0xEE);
     public static readonly Brush FileGray = Freeze(0x8E, 0x8E, 0x93);
     public static readonly Brush Green = Freeze(0x16, 0xA3, 0x4A);
-    public static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI");
+    public static readonly FontFamily UiFont = LoadFont();
+
+    // Names in scripts that Schibsted Grotesk does not cover fall back to Segoe UI.
+    static FontFamily LoadFont()
+    {
+        // Reading the scheme registers pack: URIs even before the application starts.
+        var root = new Uri(System.IO.Packaging.PackUriHelper.UriSchemePack + "://application:,,,/");
+        return new(root, "./Fonts/#Schibsted Grotesk, Segoe UI Variable Text, Segoe UI");
+    }
 
     static SolidColorBrush Freeze(byte r, byte g, byte b)
     {

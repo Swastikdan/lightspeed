@@ -45,6 +45,11 @@ public final class Server implements Closeable {
     }
   }
 
+  // Checked on every request.
+  private static final java.util.regex.Pattern TOKEN =
+      java.util.regex.Pattern.compile("[a-f0-9]{64}");
+  private static final java.util.regex.Pattern PART =
+      java.util.regex.Pattern.compile("Lightspeed-[A-Fa-f0-9-]+[.]part");
   static final String STOPPED_MESSAGE = "STOPPED_SHARING";
   static final int MAX = 8 * 1024 * 1024;
   static final int IO_BUF = 512 * 1024;
@@ -330,7 +335,7 @@ public final class Server implements Closeable {
   private boolean allow(String token, boolean cable, boolean pairing, String hostName, String ip)
       throws Exception {
     if (closed || isBlocked(ip)) return false;
-    if (!token.matches("[a-f0-9]{64}")) {
+    if (!TOKEN.matcher(token).matches()) {
       recordFailure(ip);
       return false;
     }
@@ -368,8 +373,9 @@ public final class Server implements Closeable {
   }
 
   public static String hex(byte[] bytes) {
-    StringBuilder s = new StringBuilder();
-    for (byte b : bytes) s.append(String.format(Locale.US, "%02x", b & 255));
+    String digits = "0123456789abcdef";
+    StringBuilder s = new StringBuilder(bytes.length * 2);
+    for (byte b : bytes) s.append(digits.charAt((b & 255) >>> 4)).append(digits.charAt(b & 15));
     return s.toString();
   }
 
@@ -693,11 +699,22 @@ public final class Server implements Closeable {
           if (items == null) throw new IOException("Cannot read this folder.");
           StringBuilder text = new StringBuilder();
           for (File file : items) {
-            if (file.getName().equals(marker) || Files.isSymbolicLink(file.toPath())) continue;
-            boolean directory = file.isDirectory();
-            if (!directory && !file.isFile()) continue;
+            if (file.getName().equals(marker)) continue;
+            // One lookup per file. Shared storage is slow to answer each question separately.
+            java.nio.file.attribute.BasicFileAttributes attrs;
+            try {
+              attrs =
+                  Files.readAttributes(
+                      file.toPath(),
+                      java.nio.file.attribute.BasicFileAttributes.class,
+                      LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException | InvalidPathException gone) {
+              continue;
+            }
+            boolean directory = attrs.isDirectory();
+            if (!directory && !attrs.isRegularFile()) continue;
             text.append(directory ? "d " : "f ")
-                .append(directory ? 0 : file.length())
+                .append(directory ? 0 : attrs.size())
                 .append(" ")
                 .append(Base64.getEncoder().encodeToString(utf(file.getName())))
                 .append("\n");
@@ -728,7 +745,7 @@ public final class Server implements Closeable {
         }
       case "write":
         {
-          if (!f.isFile() || !f.getName().matches("Lightspeed-[A-Fa-f0-9-]+[.]part"))
+          if (!f.isFile() || !PART.matcher(f.getName()).matches())
             throw new IOException("Missing temporary file.");
           RandomAccessFile file = state.file(f, "rw");
           file.seek(pos);

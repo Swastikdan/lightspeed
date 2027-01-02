@@ -184,8 +184,14 @@ public class Main extends Activity implements Server.Listener {
     return d;
   }
 
-  Typeface font(boolean medium) {
-    return Typeface.create(medium ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL);
+  private Typeface regular, medium;
+
+  Typeface font(boolean strong) {
+    if (regular == null) {
+      regular = getResources().getFont(R.font.schibsted_regular);
+      medium = getResources().getFont(R.font.schibsted_medium);
+    }
+    return strong ? medium : regular;
   }
 
   TextView text(ViewGroup parent, String value, int sizeSp, int color, boolean medium) {
@@ -360,7 +366,7 @@ public class Main extends Activity implements Server.Listener {
     toggle.setTextColor(foreground);
     toggle.setAllCaps(false);
     toggle.setLetterSpacing(0.01f);
-    toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+    toggle.setTypeface(font(true));
     toggle.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(active ? RIPPLE : INVERSE_RIPPLE),
@@ -871,7 +877,7 @@ public class Main extends Activity implements Server.Listener {
     toggle.setAllCaps(false);
     toggle.setTextSize(14);
     toggle.setLetterSpacing(0.01f);
-    toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+    toggle.setTypeface(font(true));
     attachPressFeedback(toggle);
     LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-1, -2);
     tgLp.topMargin = dp(14);

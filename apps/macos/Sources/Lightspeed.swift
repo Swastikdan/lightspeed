@@ -51,6 +51,7 @@ struct LightspeedApp: App {
   var body: some Scene {
     Window("Lightspeed", id: "main") {
       Home(model: model, delegate: delegate).frame(minWidth: 800, minHeight: 520)
+        .font(.app(13))
     }.defaultSize(width: 1050, height: 680).windowStyle(.hiddenTitleBar)
       .commands {
         CommandGroup(after: .appInfo) {
@@ -95,16 +96,18 @@ struct Home: View {
   @State var search = ""
   @State private var transfers = false
   @State private var devices = false
+  @State private var macFilter = EntryFilter()
+  @State private var phoneFilter = EntryFilter()
   @Environment(\.accessibilityReduceMotion) var reduced
   @Environment(\.colorScheme) var scheme
   @Environment(\.openWindow) private var openWindow
-  let blue = Color(red: 0.012, green: 0.537, blue: 1)
+  let blue = Color.accent
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Image(nsImage: NSApp.applicationIconImage)
           .resizable().interpolation(.high).frame(width: 32, height: 32)
-        Text("Lightspeed").font(.system(size: 20, weight: .bold, design: .rounded))
+        Text("Lightspeed").font(.app(20, .bold))
         ConnectionBadge(online: model.online, connection: model.connection)
         Button {
           transfers.toggle()
@@ -146,7 +149,7 @@ struct Home: View {
               Image(systemName: "arrow.down.circle").font(.system(size: 14.5, weight: .medium))
             }
           }.frame(width: 30, height: 30)
-        }.help("Check for Updates").disabled(model.checkingUpdate).focusEffectDisabled()
+        }.help("Check for updates").disabled(model.checkingUpdate).focusEffectDisabled()
         Button {
           model.refresh()
         } label: {
@@ -162,7 +165,7 @@ struct Home: View {
             model.online || model.wireless ? "Connection" : "Connect Wi-Fi",
             systemImage: model.online && !model.wireless ? "cable.connector" : "wifi"
           )
-          .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 14).frame(height: 32)
+          .font(.app(12, .semibold)).padding(.horizontal, 14).frame(height: 32)
           .foregroundStyle(Color(nsColor: .labelColor))
         }.buttonStyle(LightspeedButton(glass: true)).disabled(model.connecting)
           .focusEffectDisabled()
@@ -180,7 +183,7 @@ struct Home: View {
           Text(edit.item.name).lineLimit(1).truncationMode(.middle)
           Spacer()
           Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([edit.url]) }
-          Button("Save to Phone") { model.saveEdit() }.buttonStyle(LightspeedButton()).disabled(
+          Button("Save to phone") { model.saveEdit() }.buttonStyle(LightspeedButton()).disabled(
             model.busy || !model.online)
           Button("Close") {
             model.editing = nil
@@ -216,9 +219,11 @@ struct Home: View {
           if !temps.isEmpty {
             let total = ByteCountFormatter.string(
               fromByteCount: Int64(clamping: temps.reduce(0) { $0 + $1.size }), countStyle: .file)
-            Button("Clean \(temps.count) temp (\(total))") { model.cleanTempFiles() }
-              .foregroundStyle(Color(nsColor: .systemOrange))
-              .help("Remove leftover partial transfer files from this folder")
+            Button(
+              "Delete \(temps.count) partial \(temps.count == 1 ? "file" : "files") (\(total))"
+            ) { model.cleanTempFiles() }
+            .foregroundStyle(Color(nsColor: .systemOrange))
+            .help("Delete what unfinished transfers left in this folder")
             Divider().frame(height: 12)
           }
           if model.wireless {
@@ -229,7 +234,7 @@ struct Home: View {
           } else {
             AndroidDownloadButton()
           }
-        }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).frame(
+        }.font(.app(12)).foregroundStyle(.secondary).padding(.horizontal, 18).frame(
           height: 36)
       }
     }.buttonStyle(LightspeedButton()).tint(blue)
@@ -253,10 +258,10 @@ struct Home: View {
         isPresented: Binding(
           get: { model.availableUpdate != nil }, set: { if !$0 { model.availableUpdate = nil } })
       ) {
-        Button("Update Now") {
+        Button("Update now") {
           if let update = model.availableUpdate { model.downloadUpdate(update) }
         }
-        Button("Release Notes") {
+        Button("Release notes") {
           if let url = model.availableUpdate?.releaseURL { NSWorkspace.shared.open(url) }
           model.availableUpdate = nil
         }
@@ -290,16 +295,14 @@ struct Home: View {
       }
   }
   func pane(_ remote: Bool) -> some View {
-    let files = (remote ? model.android : model.mac).filter {
-      search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
-    }
+    let files = remote ? phoneFilter(model.android, search) : macFilter(model.mac, search)
     let storage = model.volumes.first { $0.id == model.volume }?.name ?? "Storage"
     return VStack(spacing: 0) {
       HStack(spacing: 9) {
         Image(systemName: remote ? "iphone" : "laptopcomputer").font(
           .system(size: 17, weight: .medium)
         ).foregroundStyle(blue).frame(width: 22)
-        Text(remote ? model.title : "On My Mac").font(.system(size: 15, weight: .semibold))
+        Text(remote ? model.title : "On My Mac").font(.app(15, .semibold))
           .lineLimit(1)
         Spacer()
         if !remote {
@@ -310,7 +313,7 @@ struct Home: View {
             p.directoryURL = model.folder
             if p.runModal() == .OK, let url = p.url { model.browse(url) }
           } label: {
-            Label("Choose folder", systemImage: "folder").font(.callout).padding(.horizontal, 6)
+            Label("Choose folder", systemImage: "folder").font(.app(12)).padding(.horizontal, 6)
               .frame(height: 27)
           }
         } else if model.volumes.count > 1 {
@@ -346,7 +349,7 @@ struct Home: View {
           Text(crumb).lineLimit(1).truncationMode(.head).help(crumb).padding(.leading, 5)
           Spacer()
           Text("\(files.count) \(files.count==1 ? "item":"items")").monospacedDigit().fixedSize()
-        }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 12).padding(
+        }.font(.app(12)).foregroundStyle(.secondary).padding(.leading, 12).padding(
           .trailing, 18
         ).padding(.bottom, 9)
         Divider()
@@ -359,7 +362,7 @@ struct Home: View {
       } else if model.wireless {
         Spacer()
         Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(blue)
-        Text("Phone disconnected").font(.title2.bold()).padding(12)
+        Text("Phone disconnected").font(.app(17, .bold)).padding(12)
         Button {
           model.setupMessage = ""
 
@@ -379,16 +382,16 @@ struct Home: View {
             Image(systemName: "arrow.left.arrow.right.circle.fill").font(.system(size: 26))
               .symbolRenderingMode(.palette).foregroundStyle(.white, blue).offset(x: 19, y: 19)
           }
-          Text("Connect your Android").font(.system(size: 22, weight: .semibold, design: .rounded))
-          Text("Share wirelessly on Wi-Fi, or plug in USB anytime to bond both links.")
-            .font(.system(size: 13))
+          Text("Connect your Android").font(.app(22, .semibold))
+          Text("Share over Wi-Fi, or plug in USB at any time to use both links at once.")
+            .font(.app(13))
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: 320)
           VStack(alignment: .leading, spacing: 12) {
             step(1, "Tap Start sharing in Lightspeed on Android using the same Wi-Fi.")
             step(2, "Match the 4-digit code once to trust this Mac.")
-            step(3, "Optional: plug in USB and select File transfer to double transfer speed.")
+            step(3, "Optional: plug in USB and select File transfer for faster copies.")
           }.frame(maxWidth: 340, alignment: .leading)
           HStack(spacing: 10) {
             Button {
@@ -396,7 +399,7 @@ struct Home: View {
               model.showWiFi = true
             } label: {
               Label("Connect Wi-Fi", systemImage: "wifi")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, .semibold))
                 .padding(.horizontal, 18)
                 .frame(height: 36)
                 .foregroundStyle(.white)
@@ -406,7 +409,7 @@ struct Home: View {
               model.check(force: true)
             } label: {
               Text("Try again")
-                .font(.system(size: 13, weight: .medium))
+                .font(.app(13, .medium))
                 .padding(.horizontal, 16)
                 .frame(height: 36)
                 .foregroundStyle(Color(nsColor: .labelColor))
@@ -420,7 +423,7 @@ struct Home: View {
   }
   func step(_ number: Int, _ text: String) -> some View {
     HStack(alignment: .top, spacing: 10) {
-      Text("\(number)").font(.caption.bold()).foregroundStyle(blue).frame(width: 21, height: 21)
+      Text("\(number)").font(.app(10, .bold)).foregroundStyle(blue).frame(width: 21, height: 21)
         .background(blue.opacity(0.1), in: Circle())
       Text(text).foregroundStyle(Color(nsColor: .secondaryLabelColor)).fixedSize(
         horizontal: false, vertical: true)
@@ -454,13 +457,11 @@ struct Arrow: View {
 struct ConnectionBadge: View {
   let online: Bool
   let connection: String
-  private let usbColor = Color(red: 0.043, green: 0.357, blue: 0.941)
-  private let wifiColor = Color(red: 0.055, green: 0.682, blue: 0.882)
   var body: some View {
     if !online {
       HStack(spacing: 6) {
         Circle().fill(Color.secondary.opacity(0.65)).frame(width: 6.5, height: 6.5)
-        Text("Offline").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+        Text("Offline").font(.app(11.5, .medium)).foregroundStyle(.secondary)
       }
       .padding(.horizontal, 10).frame(height: 25)
       .background(Color.primary.opacity(0.05), in: Capsule())
@@ -469,14 +470,14 @@ struct ConnectionBadge: View {
       let hasWiFi = connection.contains("Wi-Fi")
       HStack(spacing: 6) {
         if hasUSB {
-          chip("cable.connector", "USB", usbColor)
+          chip("cable.connector", "USB", Color.usb)
         }
         if hasUSB && hasWiFi {
           Image(systemName: "plus").font(.system(size: 8.5, weight: .bold))
             .foregroundStyle(.secondary.opacity(0.75))
         }
         if hasWiFi {
-          chip("wifi", "Wi-Fi", wifiColor)
+          chip("wifi", "Wi-Fi", Color.wifi)
         }
       }
     }
@@ -484,7 +485,7 @@ struct ConnectionBadge: View {
   private func chip(_ symbol: String, _ label: String, _ tint: Color) -> some View {
     HStack(spacing: 4) {
       Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
-      Text(label).font(.system(size: 11, weight: .semibold))
+      Text(label).font(.app(11, .semibold))
     }
     .foregroundStyle(.primary)
     .padding(.horizontal, 9).frame(height: 24)
@@ -495,8 +496,6 @@ struct ConnectionBadge: View {
 struct SegmentGrid: View {
   let segments: [UInt8]
   let paused: Bool
-  private let usbColor = Color(red: 0.043, green: 0.357, blue: 0.941)
-  private let wifiColor = Color(red: 0.078, green: 0.718, blue: 0.910)
   var body: some View {
     HStack(spacing: 2.5) {
       ForEach(0..<segments.count, id: \.self) { index in
@@ -512,11 +511,11 @@ struct SegmentGrid: View {
   private func color(for state: UInt8) -> Color {
     switch state {
     case SegmentState.usb.rawValue:
-      return paused ? Color.orange.opacity(0.85) : usbColor
+      return paused ? Color.orange.opacity(0.85) : Color.usb
     case SegmentState.wifi.rawValue:
-      return paused ? Color.orange.opacity(0.55) : wifiColor
+      return paused ? Color.orange.opacity(0.55) : Color.wifi
     case SegmentState.active.rawValue:
-      return paused ? Color.orange.opacity(0.35) : usbColor.opacity(0.38)
+      return paused ? Color.orange.opacity(0.35) : Color.usb.opacity(0.38)
     default:
       return Color.primary.opacity(0.085)
     }
@@ -527,14 +526,12 @@ struct TransferBar: View {
   @Environment(\.accessibilityReduceMotion) var reduced
   @ObservedObject var display: TransferDisplay
   @ObservedObject var model: Browser
-  private let usbColor = Color(red: 0.043, green: 0.357, blue: 0.941)
-  private let wifiColor = Color(red: 0.078, green: 0.718, blue: 0.910)
   var body: some View {
     let p = display.progress
     HStack(spacing: 16) {
       VStack(alignment: .leading, spacing: 7) {
         let name = p.name.isEmpty ? model.activeCopy?.title ?? model.message : p.name
-        Text(name).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
+        Text(name).font(.app(12, .bold)).fixedSize(horizontal: false, vertical: true)
           .help(name)
         HStack(spacing: 10) {
           if model.stopping {
@@ -563,21 +560,21 @@ struct TransferBar: View {
               .fontWeight(.semibold).foregroundStyle(model.paused ? .orange : .primary)
               .frame(minWidth: 34, alignment: .trailing)
           }
-        }.font(.callout).monospacedDigit()
+        }.font(.app(12))
         SegmentGrid(segments: p.segments, paused: model.paused)
           .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.segments)
         HStack(spacing: 12) {
           if p.usbBytes > 0 {
-            legend(usbColor, "USB", formatBytes(p.usbBytes))
+            legend(Color.usb, "USB", formatBytes(p.usbBytes))
           }
           if p.wifiBytes > 0 {
-            legend(wifiColor, "Wi-Fi", formatBytes(p.wifiBytes))
+            legend(Color.wifi, "Wi-Fi", formatBytes(p.wifiBytes))
           }
           Spacer()
           if !p.sizeSummary.isEmpty {
             Text(p.sizeSummary).foregroundStyle(.secondary)
           }
-        }.font(.system(size: 11, weight: .medium)).monospacedDigit()
+        }.font(.app(11, .medium))
       }
       GlassEffectContainer(spacing: 6) {
         HStack(spacing: 8) {
@@ -625,7 +622,7 @@ private struct TransferCenter: View {
   @State private var discard: Recovery?
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Transfers").font(.headline)
+      Text("Transfers").font(.app(13, .semibold))
       PanelScroll(limit: 440) {
         if model.copying {
           let p = display.progress
@@ -642,7 +639,7 @@ private struct TransferCenter: View {
             }
             Text(p.name.isEmpty ? model.activeCopy?.title ?? model.message : p.name)
             if let copy = model.activeCopy {
-              Text("To " + copy.destination).font(.callout).foregroundStyle(.secondary)
+              Text("To " + copy.destination).font(.app(12)).foregroundStyle(.secondary)
             }
             if p.name.isEmpty {
               if model.activeCopy != nil { Text(model.message).foregroundStyle(.secondary) }
@@ -656,7 +653,7 @@ private struct TransferCenter: View {
                   model.paused || p.verifying ? "" : p.etaText,
                 ]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
-              ).font(.callout).monospacedDigit()
+              ).font(.app(12))
             }
             HStack {
               Button(model.paused ? "Resume" : "Pause") { model.togglePause() }
@@ -669,14 +666,16 @@ private struct TransferCenter: View {
         {
           Text("No transfers yet").foregroundStyle(.secondary)
         }
-        if !model.queued.isEmpty { Text("Queued (\(model.queued.count))").font(.headline) }
+        if !model.queued.isEmpty {
+          Text("Queued (\(model.queued.count))").font(.app(13, .semibold))
+        }
         ForEach(model.queued) { item in
           HStack {
             copyLabel(item.details)
             Button("Remove") { model.removeQueued(item.id) }.fixedSize()
           }
         }
-        if !model.interrupted.isEmpty { Text("Interrupted").font(.headline) }
+        if !model.interrupted.isEmpty { Text("Interrupted").font(.app(13, .semibold)) }
         ForEach(model.interrupted) { job in
           let reason = job.pin == model.currentPin ? job.reason : "Reconnect the original phone"
           let resumeDisabled = model.currentPin != job.pin || !model.canAcceptCopy
@@ -684,17 +683,17 @@ private struct TransferCenter: View {
           HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
               Text(job.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-              Text(reason).font(.callout).foregroundStyle(.secondary)
+              Text(reason).font(.app(12)).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
               Button(model.copying ? "Queue" : "Resume") { model.retry(job) }
-                .buttonStyle(.borderedProminent).tint(Color(red: 0.012, green: 0.537, blue: 1))
+                .buttonStyle(.borderedProminent).tint(.accent)
                 .disabled(resumeDisabled)
               Button("Discard") { discard = job }.disabled(discardDisabled)
             }.fixedSize()
           }.padding(.vertical, 2)
         }
-        if !model.completedTransfers.isEmpty { Text("Completed").font(.headline) }
+        if !model.completedTransfers.isEmpty { Text("Completed").font(.app(13, .semibold)) }
         ForEach(model.completedTransfers) { job in
           HStack {
             copyLabel(job)
@@ -721,7 +720,7 @@ private struct TransferCenter: View {
         .secondary)
       VStack(alignment: .leading, spacing: 4) {
         Text(copy.title).fontWeight(.medium).textSelection(.enabled)
-        Text("To " + copy.destination).font(.callout).foregroundStyle(.secondary)
+        Text("To " + copy.destination).font(.app(12)).foregroundStyle(.secondary)
       }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
@@ -754,7 +753,7 @@ struct NearbyPanel: View {
   let dismiss: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("Nearby devices").font(.headline)
+      Text("Nearby devices").font(.app(13, .semibold))
       PanelScroll(limit: 340) { NearbyList(nearby: model.nearby) }
       Divider()
       Button {

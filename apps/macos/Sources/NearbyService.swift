@@ -30,6 +30,7 @@ final class NearbyService {
   private var scanning = Set<String>()
   private var lastScan = Date.distantPast
   private let preparation = DispatchQueue(label: "Lightspeed.Nearby.prepare", qos: .utility)
+  private var jobs = [String: (stamp: [Int], job: NearbyJob)]()
 
   init(
     dir: URL, downloads: URL, name: String, peerPort: NWEndpoint.Port = NearbyService.port,
@@ -75,7 +76,7 @@ final class NearbyService {
         ID: peer.ID, Name: peer.Name, IP: peer.IP, Online: true, Known: true)
       seen[peer.ID] = Date()
       do { try store(devices.filter { $0.value.Known }, "devices.json") } catch {
-        status("Could not save paired devices")
+        status("Couldn’t save paired devices")
       }
       list()
     }
@@ -174,7 +175,9 @@ final class NearbyService {
 
   private func prepare(_ urls: [URL], peer: NearbyDevice, rule: NearbyRule? = nil) {
     if rule == nil { status("Preparing files for " + peer.displayName) }
-    preparation.async { [self] in
+    // Someone is waiting for a selection they sent. Background sync can take its time.
+    preparation.async(qos: rule == nil ? .userInitiated : .utility, flags: .enforceQoS) {
+      [self] in
       let result = Result { try NearbyJob.prepare(urls, for: peer, rule: rule) }
       state.async { [self] in
         if let rule { scanning.remove(rule.ID) }
@@ -196,18 +199,35 @@ final class NearbyService {
           }
           emit(.job(id, "Queued for " + peer.displayName))
           work()
-        } catch { status("Could not queue: " + error.localizedDescription) }
+        } catch { status("Couldn’t queue: " + error.localizedDescription) }
       }
     }
   }
 
+  // The queue is checked every few seconds. A large selection is megabytes of JSON, so
+  // decode a job again only after its file has been replaced.
+  private func queued(_ file: String) -> NearbyJob? {
+    var info = stat()
+    guard lstat(path(file).path, &info) == 0 else { return nil }
+    let stamp = [
+      Int(truncatingIfNeeded: info.st_ino), Int(info.st_size), info.st_mtimespec.tv_sec,
+      info.st_mtimespec.tv_nsec,
+    ]
+    if let saved = jobs[file], saved.stamp == stamp { return saved.job }
+    guard let job = try? load(NearbyJob.self, file) else { return nil }
+    jobs[file] = (stamp, job)
+    return job
+  }
+
   func work(returned: String? = nil) {
     guard active == nil else { return }
-    for file in files(".job").sorted() {
-      guard let job = try? load(NearbyJob.self, file), validNearbyID(job.Offer.ID),
+    let waiting = files(".job").sorted()
+    if jobs.count > waiting.count { jobs = jobs.filter { waiting.contains($0.key) } }
+    for file in waiting {
+      guard let job = queued(file), validNearbyID(job.Offer.ID),
         job.Offer.ID + ".job" == file
       else {
-        status("Cannot read saved transfer"); continue
+        status("Can’t read saved transfer"); continue
       }
       let id = job.Offer.ID
       let peer = devices[job.Target.ID] ?? job.Target
@@ -234,7 +254,7 @@ final class NearbyService {
       let conn = NWConnection(
         host: NWEndpoint.Host(peer.IP), port: peerPort, using: identity.parameters())
       guard let channel = try? NearbyChannel(conn, identity: identity, pin: peer.ID) else {
-        status("Cannot initialize Nearby identity")
+        status("Can’t initialize Nearby identity")
         return
       }
       active = (id, channel)
@@ -283,7 +303,7 @@ final class NearbyService {
         path(id + ".sync").path, Array(job.Target.ID.utf8),
         raw.bindMemory(to: UInt8.self).baseAddress, raw.count, confirmed ? 1 : 0)
     }
-    guard result >= 0 else { throw NearbyFailure("Cannot persist sync rule") }
+    guard result >= 0 else { throw NearbyFailure("Can’t persist sync rule") }
     return result == 1
   }
 
@@ -295,7 +315,8 @@ final class NearbyService {
       !lower.contains("/.lightspeed-"), !lower.hasPrefix(statePath), !statePath.hasPrefix(lower),
       !(downloads.resolvingSymlinksInPath().path.lowercased() + "/").hasPrefix(lower)
     else {
-      throw NearbyFailure("Choose a folder outside Lightspeed state and incoming transfers")
+      throw NearbyFailure(
+        "Choose a folder that Lightspeed doesn’t use for settings or received files")
     }
     let id = nearbyHash(Data((peer.ID + "\n" + folder.path).utf8))
     guard !fm.fileExists(atPath: path(id + ".sync").path) else {

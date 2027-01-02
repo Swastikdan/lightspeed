@@ -92,29 +92,28 @@ struct NearbyJob: Codable {
       Target: peer,
       Offer: NearbyOffer(Sync: rule?.ID, ID: nearbyHash(Data(UUID().uuidString.utf8)), Files: []),
       Sources: [])
-    var count = 0
-    func visit(_ url: URL, _ path: String) throws {
-      count += 1
-      guard count <= 50000, path.utf8.count <= 4096 else {
+    // List everything first so an oversized selection fails before any file is read.
+    var found = [(item: Entry, path: String, source: String)]()
+    func visit(_ item: Entry, _ path: String, _ source: String) throws {
+      guard found.count < 50000, path.utf8.count <= 4096 else {
         throw NearbyFailure("Selection too large")
       }
-      let item = try local(url)
-      let hash = item.directory ? "" : try NearbyDisk.source(url.path).checksum(Int64(item.size))
-      let entry = NearbyEntry(
-        Path: path, Hash: hash, Size: item.directory ? 0 : Int64(item.size),
-        Directory: item.directory)
-      job.Offer.Files.append(entry)
-      job.Sources.append(url.path)
-      if item.directory {
-        for child in try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil).sorted(
-          by: { $0.path < $1.path })
-        {
-          try visit(child, path + "/" + child.lastPathComponent)
-        }
+      found.append((item, path, source))
+      guard item.directory else { return }
+      let folder = URL(fileURLWithPath: source, isDirectory: true)
+      for child in try contents(folder, hidden: true).sorted(by: { $0.name < $1.name }) {
+        try visit(child, path + "/" + child.name, source + "/" + child.name)
       }
     }
-    for url in urls { try visit(url, url.lastPathComponent) }
-    if job.Sources.isEmpty { return nil }
+    for url in urls { try visit(local(url), url.lastPathComponent, url.path) }
+    if found.isEmpty { return nil }
+    job.Sources = found.map(\.source)
+    job.Offer.Files = try concurrentMap(found) { item, path, source in
+      NearbyEntry(
+        Path: path,
+        Hash: item.directory ? "" : try NearbyDisk.source(source).checksum(Int64(item.size)),
+        Size: item.directory ? 0 : Int64(item.size), Directory: item.directory)
+    }
     if let rule {
       let mask = try job.Offer.changes(since: rule.Delivered)
       let indices = mask.indices.filter { mask[$0] != 0 }
@@ -152,7 +151,7 @@ extension FileHandle {
   func checksum(_ size: Int64) throws -> String {
     var hash = SHA256()
     try hashBytes(size, into: &hash)
-    return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    return hexString(hash.finalize())
   }
 }
 
@@ -216,14 +215,38 @@ final class NearbyDisk {
   }
   func move(_ name: String, to dir: NearbyDisk, as target: String) throws {
     guard renameatx_np(fd, name, dir.fd, target, UInt32(RENAME_EXCL)) == 0 else {
-      throw NearbyFailure("Cannot publish " + name)
+      throw NearbyFailure("Can’t publish " + name)
+    }
+  }
+
+  // A parent directory that stays open while consecutive files share it.
+  final class Cursor {
+    private let root: NearbyDisk
+    private let create: Bool
+    private var path: Substring?
+    private var folder: NearbyDisk
+    init(_ root: NearbyDisk, create: Bool) {
+      self.root = root
+      self.create = create
+      folder = root
+    }
+    func parent(_ file: String) throws -> (NearbyDisk, String) {
+      let split = file.lastIndex(of: "/")
+      let parent = split.map { file[..<$0] } ?? ""
+      if path != parent {
+        folder = try root.directory(String(parent), create: create)
+        path = parent
+      }
+      let name = split.map { String(file[file.index(after: $0)...]) } ?? file
+      guard !name.isEmpty else { throw NearbyFailure("Invalid path") }
+      return (folder, name)
     }
   }
 
   func verify(_ offer: NearbyOffer) throws {
-    func check(_ item: NearbyEntry) throws {
+    func check(_ item: NearbyEntry, _ cursor: Cursor) throws {
       if item.Directory { _ = try directory(item.Path, create: false); return }
-      let (parent, name) = try parent(item.Path, create: false)
+      let (parent, name) = try cursor.parent(item.Path)
       let handle = try parent.file(name)
       defer { try? handle.close() }
       guard try handle.checksum(item.Size) == item.Hash, try handle.seekToEnd() == UInt64(item.Size)
@@ -232,20 +255,20 @@ final class NearbyDisk {
       }
     }
     // Verify independent files concurrently, but never publish a partial selection.
-    if offer.Files.count < 2 || !offer.Files.contains(where: { $0.Size >= 2 << 20 }) {
-      try offer.Files.forEach(check)
-      return
-    }
     let lock = NSLock()
     var next = 0
     var failure: Error?
-    DispatchQueue.concurrentPerform(iterations: min(3, offer.Files.count)) { _ in
+    let workers = min(4, offer.Files.count)
+    DispatchQueue.concurrentPerform(iterations: workers) { _ in
+      let cursor = Cursor(self, create: false)
       while let item = lock.withLock({ () -> NearbyEntry? in
         guard failure == nil, next < offer.Files.count else { return nil }
         defer { next += 1 }
         return offer.Files[next]
       }) {
-        do { try autoreleasepool { try check(item) } } catch { lock.withLock { failure = error } }
+        do { try autoreleasepool { try check(item, cursor) } } catch {
+          lock.withLock { failure = error }
+        }
       }
     }
     if let failure { throw failure }

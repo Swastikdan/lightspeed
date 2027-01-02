@@ -8,7 +8,7 @@ struct NearbyFailure: LocalizedError {
 }
 
 func nearbyHash(_ data: Data) -> String {
-  SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  hexString(SHA256.hash(data: data))
 }
 
 struct NearbyIdentity {
@@ -43,7 +43,7 @@ struct NearbyIdentity {
     }
     // Validate the stored certificate and SEC1 key with the same backend used for sessions.
     guard let probe = stored.session(pin: nil) else {
-      throw NearbyFailure("Cannot load Nearby identity")
+      throw NearbyFailure("Can’t load Nearby identity")
     }
     ls_peer_free(probe)
     id = nearbyHash(stored.Cert)
@@ -95,7 +95,7 @@ final class NearbyChannel {
   init(_ connection: NWConnection, identity: NearbyIdentity, pin: String?) throws {
     self.connection = connection
     let handle = identity.credentials.session(pin: pin)
-    guard let handle else { throw NearbyFailure("Cannot load Nearby identity") }
+    guard let handle else { throw NearbyFailure("Can’t load Nearby identity") }
     session = handle
   }
 
@@ -204,14 +204,18 @@ final class NearbyChannel {
     }
   }
 
-  func send<T: Encodable>(_ value: T) throws {
+  // Files up to this size are sent in one write and announced in groups.
+  static let small: Int64 = 256 << 10
+
+  func send<T: Encodable>(_ value: T) throws { try write(frame(value)) }
+  func frame<T: Encodable>(_ value: T) throws -> Data {
     let bytes = try JSONEncoder().encode(value)
     var header = [UInt8](repeating: 0, count: 4)
     guard !bytes.isEmpty, ls_frame_header(&header, UInt32(clamping: bytes.count), 16 << 20) != 0
     else {
       throw NearbyFailure("Selection metadata exceeds 16 MiB")
     }
-    try write(Data(header) + bytes)
+    return Data(header) + bytes
   }
   func receive<T: Decodable>(_ type: T.Type, limit: Int = 4096) throws -> T {
     var header = Array(try read(4, timeout: 180))

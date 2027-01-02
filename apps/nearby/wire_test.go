@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -127,6 +128,55 @@ func TestRecovery(t *testing.T) {
 	received, e := os.ReadFile(filepath.Join(b.downloads, files[0].Name(), "旅行", "item.bin"))
 	if e != nil || !bytes.Equal(content, received) {
 		t.Fatal("corrupt result")
+	}
+}
+
+// Small files are announced in groups. Mix in large files, partials and a refusal.
+func TestGroups(t *testing.T) {
+	a, b := testNode(t, t.TempDir(), nil), testNode(t, t.TempDir(), nil)
+	dir := filepath.Join(t.TempDir(), "selection")
+	want := map[string][]byte{}
+	for i := range 400 {
+		size := i * 9
+		if i%90 == 0 {
+			size = smallFile + 1000 + i
+		}
+		name := filepath.Join(fmt.Sprintf("part %d", i/100), fmt.Sprintf("file-%d", i))
+		data := bytes.Repeat([]byte{byte(i), byte(i >> 8), 3}, size/3+1)[:size]
+		want[name] = data
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0700)
+		if e := os.WriteFile(filepath.Join(dir, name), data, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	j, e := prepare([]string{dir}, Peer{ID: b.id})
+	if e != nil {
+		t.Fatal(e)
+	}
+	key := receiptID(a.id, j.Offer)
+	stage := filepath.Join(b.downloads, ".lightspeed-"+key+".partial", "selection", "part 0")
+	os.MkdirAll(filepath.Join(stage, "file-60"), 0700)
+	os.WriteFile(filepath.Join(stage, "file-50"), want[filepath.Join("part 0", "file-50")][:200], 0600)
+	os.WriteFile(filepath.Join(stage, "file-51"), make([]byte, 100), 0600)
+	os.WriteFile(filepath.Join(stage, "file-52"), make([]byte, 9000), 0600)
+	var stop stopped
+	if e = exchange(t, a, b, j, false); !errors.As(e, &stop) || !strings.Contains(e.Error(), "could not save") {
+		t.Fatal("refusal", e)
+	}
+	os.Remove(filepath.Join(stage, "file-60"))
+	if e = exchange(t, a, b, j, false); e != nil {
+		t.Fatal(e)
+	}
+	final := filepath.Join(b.downloads, "Lightspeed-"+key[:16], "selection")
+	for name, data := range want {
+		if got, e := os.ReadFile(filepath.Join(final, name)); e != nil || !bytes.Equal(got, data) {
+			t.Fatal(name, e)
+		}
+	}
+	for bytes, text := range map[int64]string{1: "1 byte", 999: "999 bytes", 1_500_000: "1.5 MB", 999_999: "1.0 MB"} {
+		if got := sizeLabel(bytes); got != text {
+			t.Errorf("size %d = %q, want %q", bytes, got, text)
+		}
 	}
 }
 func TestChangedSourceAndPartial(t *testing.T) {

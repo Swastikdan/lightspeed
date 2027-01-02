@@ -73,7 +73,7 @@ final class StreamServer {
     self.makeReader = makeReader
     var bytes = [UInt8](repeating: 0, count: 16)
     _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-    self.token = bytes.map { String(format: "%02x", $0) }.joined()
+    self.token = hexString(bytes)
   }
 
   convenience init(ip: String, pin: String, authToken: String) {

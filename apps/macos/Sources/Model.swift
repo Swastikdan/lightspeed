@@ -27,7 +27,7 @@ final class PairingStore {
     defer { try? fm.removeItem(at: staged) }
     try JSONEncoder().encode(tokens).write(to: staged, options: .withoutOverwriting)
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
-    guard rename(staged.path, file.path) == 0 else { throw Failure("Could not save pairings.") }
+    guard rename(staged.path, file.path) == 0 else { throw Failure("Couldn’t save pairings.") }
   }
 
   func token(for pin: String) -> String? {
@@ -621,9 +621,9 @@ final class Browser: ObservableObject {
     if let saved = savedToken(pin) { return saved }
     var bytes = [UInt8](repeating: 0, count: 32)
     guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-      throw Failure("Could not create a pairing credential.")
+      throw Failure("Couldn’t create a pairing credential.")
     }
-    return bytes.map { String(format: "%02x", $0) }.joined()
+    return hexString(bytes)
   }
   static func requiresInteractiveApproval(trusted: Bool, savedMatches: Bool) -> Bool {
     !(trusted && savedMatches)
@@ -815,7 +815,7 @@ final class Browser: ObservableObject {
         let auth: String
         if interactive {
           guard let token = try? Self.pairingToken(current.fingerprint) else {
-            self.cableStatus = "Could not create pairing credential."
+            self.cableStatus = "Couldn’t create pairing credential."
             return
           }
           auth = token
@@ -842,7 +842,8 @@ final class Browser: ObservableObject {
               // Automatic cable upgrades must never invoke Android's pairing dialog.
               // The USB marker can predate a Wi-Fi change. Prefer the last working
               // address for this pin and fall back before sending any credentials.
-              if let savedAddress, savedAddress != current.address, CableOffer.validIP(savedAddress),
+              if let savedAddress, savedAddress != current.address,
+                CableOffer.validIP(savedAddress),
                 let saved = try? current.openSavedLink(savedAddress, token: auth)
               {
                 link = saved
@@ -1109,7 +1110,14 @@ final class Browser: ObservableObject {
   }
   @Published var folder = fm.homeDirectoryForCurrentUser
   @Published var mac = [Entry]()
-  @Published var android = [Entry]()
+  @Published var android = [Entry]() {
+    didSet {
+      partialFiles = android.filter {
+        !$0.directory && $0.name.hasPrefix("Lightspeed-") && $0.name.hasSuffix(".part")
+          && UUID(uuidString: String($0.name.dropFirst("Lightspeed-".count).dropLast(5))) != nil
+      }
+    }
+  }
   @Published var path = [Entry]()
   @Published var volumes = [Volume]()
   @Published var volume: UInt32 = 0
@@ -1187,7 +1195,7 @@ final class Browser: ObservableObject {
         message = "Pair again with any saved phone that doesn’t reconnect automatically."
       }
     } catch {
-      message = "Could not import saved pairings. " + error.localizedDescription
+      message = "Couldn’t import saved pairings. " + error.localizedDescription
     }
     watchNetwork()
     check()
@@ -1225,10 +1233,7 @@ final class Browser: ObservableObject {
     } catch { self.error = error.localizedDescription }
   }
   func sorted(_ items: [Entry]) -> [Entry] {
-    items.sorted { a, b in
-      a.directory != b.directory
-        ? a.directory : a.name.localizedStandardCompare(b.name) == .orderedAscending
-    }
+    sortedEntries(items)
   }
   func check(force: Bool = false, keepMessage: Bool = false) {
     guard !probing, !busy, !connecting, !polling else { return }
@@ -1307,13 +1312,8 @@ final class Browser: ObservableObject {
       }
     }
   }
-  var staleTempFiles: [Entry] {
-    guard online, !busy else { return [] }
-    return android.filter {
-      !$0.directory && $0.name.hasPrefix("Lightspeed-") && $0.name.hasSuffix(".part")
-        && UUID(uuidString: String($0.name.dropFirst("Lightspeed-".count).dropLast(5))) != nil
-    }
-  }
+  private var partialFiles = [Entry]()
+  var staleTempFiles: [Entry] { online && !busy ? partialFiles : [] }
   func cleanTempFiles() {
     let items = staleTempFiles
     guard !items.isEmpty, !busy else { return }
@@ -1421,7 +1421,7 @@ final class Browser: ObservableObject {
   }
   private func reportJournalError(_ problem: Error) {
     DispatchQueue.main.async {
-      self.error = "Could not update saved progress: " + problem.localizedDescription
+      self.error = "Couldn’t update saved progress: " + problem.localizedDescription
     }
   }
   var interrupted: [Recovery] {
@@ -1463,7 +1463,7 @@ final class Browser: ObservableObject {
       do {
         for file in job.files where fm.fileExists(atPath: file.temp.path) {
           guard unlink(file.temp.path) == 0 else {
-            throw Failure("Could not discard partial file.")
+            throw Failure("Couldn’t discard partial file.")
           }
         }
         try fm.removeItem(at: job.path)

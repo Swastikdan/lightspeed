@@ -18,7 +18,7 @@ const files = [
     name: 'Lightspeed-macOS.dmg',
     type: 'DMG',
     instructions:
-      'Open the DMG, drag Lightspeed into Applications, eject the image, and launch it from there.',
+      'Open the DMG, drag Lightspeed into Applications, eject the disk image, and open Lightspeed from Applications.',
     icon: 'M3 4h18v13H3z M8 21h8 M12 17v4',
   },
   {
@@ -27,9 +27,9 @@ const files = [
     badge: 'Alpha',
     system: 'Windows 10/11 (x64)',
     name: 'Lightspeed-Setup-win-x64.exe',
-    type: 'Installer (EXE)',
+    type: 'EXE',
     instructions:
-      'Run the installer (no admin rights required). Includes dual-pane drag & drop, auto-reveal Drop Dock, Nearby sharing, and optional Explorer Send to integration. Prompts to download .NET 10 Desktop Runtime (x64) if missing.',
+      'Run the installer (no admin rights needed). If .NET 10 Desktop Runtime (x64) is missing, Setup prompts you to download it from Microsoft. Includes dual-pane drag and drop, drop dock, Nearby sharing, and optional Explorer Send to integration.',
     icon: 'M3 5l8-1v7H3z M13 3.7l8-1.2V11h-8z M3 13h8v7l-8-1z M13 13h8v8.5l-8-1.2z',
   },
   {
@@ -39,7 +39,7 @@ const files = [
     name: 'Lightspeed.apk',
     type: 'APK',
     instructions:
-      'Works on every CPU architecture. Open from Files, allow installs from this source when asked, and grant All files access.',
+      'Works on all CPU architectures. Open the APK from Files, allow installs from this source when asked, and grant All files access.',
     icon: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18h2',
   },
 ]
@@ -47,7 +47,7 @@ const files = [
 
 <Layout
   title="Downloads — Lightspeed"
-  description="Download Lightspeed for Apple Silicon Macs, Windows PCs and Android phones. Get the DMG, ZIP, APK or Homebrew command."
+  description="Download Lightspeed for Apple Silicon Macs, Windows PCs (x64, alpha), and Android 12+ phones. Get the DMG, ZIP, EXE installer, APK, or Homebrew command."
 >
   <Header />
   <main class="mx-auto max-w-6xl px-5 py-14 sm:px-6 sm:py-18">
@@ -152,7 +152,7 @@ const files = [
       </div>
     </div>
     <p class="mt-6 text-sm leading-relaxed text-zinc-400">
-      Mac releases are self-signed.
+      Mac releases are self-signed and not notarized by Apple.
       <a
         class="text-zinc-200 underline decoration-white/25 underline-offset-4 hover:text-white"
         href="/docs/#install"

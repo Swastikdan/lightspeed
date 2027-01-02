@@ -134,7 +134,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       item.length = NSStatusItem.variableLength
       let label = paused ? " Ⅱ" : (progress.verifying ? " ✓" : " \(pct)%")
       let attrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+        .font: NSFont.appDigits(12, .medium),
         .foregroundColor: NSColor.labelColor,
       ]
       button.attributedTitle = NSAttributedString(string: label, attributes: attrs)
@@ -366,11 +366,11 @@ struct DevicePickerSheet: View {
         Image(nsImage: NSApp.applicationIconImage)
           .resizable().interpolation(.high).frame(width: 30, height: 30)
         VStack(alignment: .leading, spacing: 2) {
-          Text("Send to device").font(.title3.bold())
+          Text("Send to device").font(.app(15, .bold))
           Text(
             "\(model.pendingShareURLs.count) \(model.pendingShareURLs.count == 1 ? "item" : "items") selected"
           )
-          .font(.caption).foregroundStyle(.secondary)
+          .font(.app(10)).foregroundStyle(.secondary)
         }
         Spacer()
       }
@@ -381,7 +381,7 @@ struct DevicePickerSheet: View {
           model.showDevicePicker = false
         }
         if !model.availableTargets.isEmpty {
-          Divider(); Text("Android storage · Save to Downloads").font(.subheadline.bold())
+          Divider(); Text("Android storage · Save to Downloads").font(.app(11, .bold))
         }
         VStack(spacing: 8) {
           ForEach(model.availableTargets) { device in
@@ -395,13 +395,13 @@ struct DevicePickerSheet: View {
               } label: {
                 HStack(spacing: 12) {
                   Image(systemName: "iphone")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.app(16, .medium))
                     .foregroundStyle(.primary)
                     .frame(width: 30, height: 30)
                     .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                   VStack(alignment: .leading, spacing: 2) {
                     Text(device.displayName).fixedSize(horizontal: false, vertical: true).font(
-                      .system(size: 13.5, weight: .semibold))
+                      .app(13.5, .semibold))
                     Text(
                       [
                         device.nickname == nil ? nil : "\(device.name) · \(device.shortID)",
@@ -409,7 +409,7 @@ struct DevicePickerSheet: View {
                         isCurrent ? (model.copying ? "Add to queue" : "Connected") : nil,
                       ].compactMap { $0 }.joined(separator: " · ")
                     )
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.app(11)).foregroundStyle(.secondary)
                   }
                   Spacer()
                   Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
@@ -427,7 +427,7 @@ struct DevicePickerSheet: View {
                   model.forgetDevice(device)
                 } label: {
                   Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.app(10, .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
                     .background(Color.primary.opacity(0.05), in: Circle())

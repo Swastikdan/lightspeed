@@ -33,7 +33,7 @@ sealed partial class Desktop : Window
     readonly TextBlock emptyTitle = new() { Text = "Connect your Android", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextPrimary, HorizontalAlignment = HorizontalAlignment.Center };
     readonly TextBlock emptyBody = new()
     {
-        Text = "Open Lightspeed on Android and tap Start sharing. Connect by Wi-Fi IP to browse storage, or use Nearby to share directly.",
+        Text = "Open Lightspeed on Android and tap Start sharing. Connect by Wi-Fi address to browse storage, or use Nearby to share directly.",
         FontSize = 12.5, Foreground = Theme.TextMuted, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
         Margin = new Thickness(0, 6, 0, 14),
     };
@@ -192,7 +192,7 @@ sealed partial class Desktop : Window
             });
             sp.Children.Add(new TextBlock
             {
-                Text = "Sends to your connected phone, or lets you pick a Nearby device",
+                Text = "Sends to your connected phone, or lets you choose a nearby device",
                 FontSize = 12.5, Foreground = Theme.TextMuted, Margin = new Thickness(0, 4, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Center,
             });
@@ -342,7 +342,7 @@ sealed partial class Desktop : Window
         refreshBtn.Click += async (_, _) => { RefreshLocal(); if (phone != null) await Run(() => Browse(folder)); };
         right.Children.Add(refreshBtn);
 
-        var nearbyBtn = Theme.IconButton(Theme.IconAntenna, "Nearby sharing (discover & send to nearby devices)");
+        var nearbyBtn = Theme.IconButton(Theme.IconAntenna, "Nearby devices and transfers");
         nearbyBtn.Click += async (_, _) => await Pick();
         right.Children.Add(nearbyBtn);
 
@@ -821,7 +821,7 @@ sealed partial class Desktop : Window
         {
             Text = phone != null
                 ? "Drag files between This PC and Android, or drop onto the floating drop dock to send directly."
-                : "Tap Start sharing in Lightspeed on Android, then enter the phone's Wi-Fi IP address shown on screen. Match the pairing code on both devices the first time.",
+                : "Tap Start sharing in Lightspeed on Android, then enter the phone’s Wi-Fi address. Match the pairing code on both devices the first time.",
             FontSize = 12.5, Foreground = Theme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14),
         });
         panel.Children.Add(new TextBlock { Text = "Wi-Fi address", FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Theme.TextPrimary, Margin = new Thickness(0, 0, 0, 5) });
@@ -965,7 +965,7 @@ sealed partial class Desktop : Window
             if (!retry && job != null)
             {
                 job = job with { Automatic = false };
-                try { job.Save(); } catch (IOException) { ShowTransferBar(false, "Could not save progress.", true); return; }
+                try { job.Save(); } catch (IOException) { ShowTransferBar(false, "Couldn’t save progress.", true); return; }
             }
             UpdateJobButtons();
             string message = retry ? "Progress saved. Waiting for your phone…" :

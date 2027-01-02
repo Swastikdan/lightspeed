@@ -62,6 +62,7 @@ type Node struct {
 	active                   net.Conn
 	activeID                 string
 	hidden                   atomic.Bool
+	progressAt               atomic.Int64
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }

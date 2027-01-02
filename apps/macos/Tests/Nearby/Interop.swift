@@ -58,7 +58,8 @@ func testNearby(_ root: URL, helper: String) throws {
     host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!,
     using: mac.identity.parameters())
   let start = Date()
-  try mac.transmit(job, peer: target, channel: NearbyChannel(conn, identity: mac.identity, pin: target.ID))
+  try mac.transmit(
+    job, peer: target, channel: NearbyChannel(conn, identity: mac.identity, pin: target.ID))
   print("Swift to Go", Date().timeIntervalSince(start))
   let prompt = try line()
   let code = prompts.first?.split(separator: " ").first {
@@ -171,7 +172,8 @@ private func checkPublication(_ root: URL) throws {
     let handle = try stage.file(name, write: true)
     try handle.write(contentsOf: large)
     try handle.close()
-    return NearbyEntry(Path: name, Hash: nearbyHash(large), Size: Int64(large.count), Directory: false)
+    return NearbyEntry(
+      Path: name, Hash: nearbyHash(large), Size: Int64(large.count), Directory: false)
   }
   let selection = NearbyOffer(ID: sync, Files: entries)
   try stage.verify(selection)
@@ -194,7 +196,8 @@ private func testNativeQueue(_ root: URL) throws {
   var approvals = [String]()
   let receiver = try NearbyService(
     dir: root.appendingPathComponent("receiver"), downloads: inbox, name: "Receiver",
-    emit: { _ in }, approve: { text in
+    emit: { _ in },
+    approve: { text in
       approvalLock.withLock { approvals.append(text) }
       return true
     })
@@ -348,9 +351,13 @@ private func checkConformance() throws {
     }
   }
   for tc in vectors.receipts {
+    guard (try? tc.offer.validate()) != nil else {
+      // The core refuses to make a receipt for a path that is not portable.
+      precondition((try? tc.offer.receipt(tc.sender)) == nil, "receipt accepted: \(tc.name)")
+      continue
+    }
     let actual = try tc.offer.receipt(tc.sender)
     precondition(actual == tc.expected, "receipt mismatch: \(tc.name)")
   }
   print("PASS shared Nearby conformance vectors")
 }
-

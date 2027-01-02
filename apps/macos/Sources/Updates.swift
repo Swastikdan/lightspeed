@@ -162,7 +162,7 @@ struct AppUpdate: Equatable {
       if chunk.isEmpty { break }
       hasher.update(data: chunk)
     }
-    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    return hexString(hasher.finalize())
   }
 
   private static func localPath(_ value: String) -> URL? {
@@ -340,7 +340,7 @@ struct AppUpdate: Equatable {
       try attach.run()
       attach.waitUntilExit()
       guard attach.terminationStatus == 0 else {
-        throw Failure("Could not mount the update image.")
+        throw Failure("Couldn’t mount the update image.")
       }
       defer {
         let detach = Process()
@@ -360,7 +360,7 @@ struct AppUpdate: Equatable {
       try copy.run()
       copy.waitUntilExit()
       guard copy.terminationStatus == 0 else {
-        throw Failure("Could not prepare the downloaded update.")
+        throw Failure("Couldn’t prepare the downloaded update.")
       }
       return staged
     }

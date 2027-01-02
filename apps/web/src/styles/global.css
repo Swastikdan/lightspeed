@@ -1,9 +1,10 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/schibsted-grotesk/index.css";
 
 @theme {
   --font-sans:
-    "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    "Schibsted Grotesk Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui,
+    sans-serif;
   --color-canvas: #0a0a0b;
   --color-surface: #111113;
   --color-surface-2: #161619;
@@ -12,8 +13,8 @@
   --color-app-bar: #252527;
   --color-app-line: #2d2d30;
   --color-app-selected: #245cd6;
-  --color-app-usb: #4f77f6;
-  --color-app-wifi: #38bdf8;
+  --color-app-usb: #0b5bf0;
+  --color-app-wifi: #14b7e8;
   --color-app-folder: #5eb5f7;
   --color-app-stop: #dc2626;
 }
@@ -54,10 +55,10 @@
   display: none;
 }
 
-/* Discrete 40-segment transfer bar */
+/* Discrete 48-segment transfer bar */
 .ls-seg-track {
   display: grid;
-  grid-template-columns: repeat(40, minmax(0, 1fr));
+  grid-template-columns: repeat(48, minmax(0, 1fr));
   gap: 3px;
 }
 
@@ -70,11 +71,11 @@
 }
 
 .ls-seg.usb {
-  background: #4f77f6;
+  background: #0b5bf0;
 }
 
 .ls-seg.wifi {
-  background: #38bdf8;
+  background: #14b7e8;
 }
 
 @media (max-width: 720px) {
