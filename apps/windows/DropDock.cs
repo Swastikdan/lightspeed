@@ -46,7 +46,7 @@ sealed class DropDock : Window
         this.onDropFiles = onDropFiles;
         this.onOpenApp = onOpenApp;
 
-        Title = "Lightspeed Drop Dock";
+        Title = "Lightspeed drop dock";
         Width = 316;
         Height = 68;
         WindowStyle = WindowStyle.None;

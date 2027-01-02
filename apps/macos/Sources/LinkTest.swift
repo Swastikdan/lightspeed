@@ -13,7 +13,7 @@ extension Wireless {
     let copy = root.appendingPathComponent("readback")
     let length = megabytes * 1024 * 1024 + 173
     guard fm.createFile(atPath: file.path, contents: nil) else {
-      throw Failure("Could not create test file.")
+      throw Failure("Couldn’t create test file.")
     }
     let out = try FileHandle(forWritingTo: file)
     for i in 0...megabytes {
@@ -32,7 +32,7 @@ extension Wireless {
       let saved = try list(folder).first(where: {
         $0.name == name && !$0.directory && $0.size == length
       })
-    else { throw Failure("Cannot locate test copy. Check Downloads.") }
+    else { throw Failure("Can’t locate test copy. Check Downloads.") }
     defer { try? remove(saved.id) }
     let restart = ProcessInfo.processInfo.systemUptime
     try receive(saved, copy, control: control)

@@ -1,6 +1,7 @@
 <resources>
     <style name="Lightspeed" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
+        <item name="android:fontFamily">@font/schibsted_regular</item>
         <item name="android:colorAccent">@color/ink</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>

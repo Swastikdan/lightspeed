@@ -22,19 +22,19 @@ extension Phone {
     f.pointee.filesize = 4096
     f.pointee.filetype = LIBMTP_FILETYPE_UNKNOWN
     guard LIBMTP_Send_File_From_File_Descriptor(h, fd, f, nil, nil) == 0 else {
-      throw Failure("Cannot create USB staging file.")
+      throw Failure("Can’t create USB staging file.")
     }
     let id = f.pointee.item_id
     guard LIBMTP_BeginEditObject(h, id) == 0 else {
       _ = LIBMTP_Delete_Object(h, id)
-      throw Failure("Cannot edit USB file.")
+      throw Failure("Can’t edit USB file.")
     }
     // Android MTP rejects offsets beyond the edit session's tracked length.
     // Wi-Fi writes alone do not advance that length.
     guard LIBMTP_TruncateObject(h, id, size) == 0 else {
       _ = LIBMTP_EndEditObject(h, id)
       _ = LIBMTP_Delete_Object(h, id)
-      throw Failure("Cannot size the USB staging file.")
+      throw Failure("Can’t size the USB staging file.")
     }
     return id
   }
@@ -244,7 +244,7 @@ extension Wireless {
       return try self.fileHash(item.size, control) { offset, n in
         var data = Data(count: n)
         guard data.withUnsafeMutableBytes({ pread(fd, $0.baseAddress!, n, Int64(offset)) }) == n
-        else { throw Failure("Cannot verify local file.") }
+        else { throw Failure("Can’t verify local file.") }
         return data
       }
     }
@@ -344,8 +344,8 @@ extension Wireless {
     }
     try control?.checkpoint()
     if upload { try record?.checkVersion(fd) }
-    let deferred = upload && record?.pending != nil && record?.hash == ""
-    guard other == local, deferred || record == nil || record?.hash == local else {
+    // An empty digest means this copy is the first time the contents were read.
+    guard other == local, record?.hash.isEmpty != false || record?.hash == local else {
       throw Failure("Checksum mismatch. The new file was not published.")
     }
     lastUSB = work.usbBytes
@@ -367,6 +367,6 @@ extension Wireless {
       bytes.withUnsafeBytes { hash.append($0) }
       offset += UInt64(length)
     }
-    return hash.finishBlock().map { String(format: "%02x", $0) }.joined()
+    return hexString(hash.finishBlock())
   }
 }

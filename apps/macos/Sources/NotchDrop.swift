@@ -53,7 +53,7 @@ final class NotchDropView: NSView {
     let title =
       statusText ?? (phone.map { "Send to " + String($0.prefix(24)) } ?? "Drop to choose a device")
     let titleAttrs: [NSAttributedString.Key: Any] = [
-      .font: NSFont.systemFont(ofSize: 14.5, weight: .semibold),
+      .font: NSFont.app(14.5, .semibold),
       .foregroundColor: NSColor.white.withAlphaComponent(
         highlighted || statusText != nil ? 1.0 : 0.94),
     ]
@@ -65,7 +65,7 @@ final class NotchDropView: NSView {
       ? (phone == nil ? "Drop files or folders here" : "Downloads · Hold Option to choose a device")
       : ""
     let subAttrs: [NSAttributedString.Key: Any] = [
-      .font: NSFont.systemFont(ofSize: 11.5, weight: .regular),
+      .font: NSFont.app(11.5),
       .foregroundColor: NSColor.white.withAlphaComponent(highlighted ? 0.78 : 0.54),
     ]
     let subStr = NSAttributedString(string: sub, attributes: subAttrs)

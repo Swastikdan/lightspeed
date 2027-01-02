@@ -9,7 +9,7 @@ const quarantineCommand = 'xattr -dr com.apple.quarantine "/Applications/Lightsp
 const windowsSteps = [
   'Download and run Lightspeed-Setup-win-x64.exe. No administrator rights are required.',
   'If prompted, install the .NET 10 Desktop Runtime (x64) from Microsoft, then open Lightspeed from the Finish page or Start Menu.',
-  'Drag files between This PC and Android, or drag toward the top center of the screen to reveal the Drop Dock. Right-click the icon in the Start Menu or taskbar to pin it to the taskbar.',
+  'Drag files between This PC and Android, or drag toward the top center of the screen to reveal the drop dock. Right-click the icon in the Start Menu or taskbar to pin it to the taskbar.',
 ]
 
 const androidSteps = [
@@ -101,20 +101,16 @@ const storeNotes = [
       </article>
 
       <!-- Windows Card -->
-      <article
-        class="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-surface p-7 transition-colors hover:border-white/[0.14]"
-      >
+      <article class="flex flex-col justify-between rounded-2xl bg-surface p-7">
         <div>
-          <p class="text-[12px] font-medium tracking-[0.02em] text-zinc-500 uppercase">
-            Windows 10/11 · x64 · Alpha
-          </p>
-          <h3 class="mt-2 text-[20px] font-semibold tracking-[-0.025em] text-white">
+          <p class="text-[12.5px] font-medium text-zinc-400">Windows 10/11 · x64 · Alpha</p>
+          <h3 class="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-white">
             Lightspeed-Setup-win-x64.exe
           </h3>
           <ol class="mt-6 space-y-4">
             {windowsSteps.map((step, i) => (
               <li class="flex items-start gap-3.5 text-[14px] leading-[1.6] text-zinc-300">
-                <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.04] text-[11px] font-semibold text-zinc-300 tabular-nums">
+                <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-zinc-200 tabular-nums">
                   {i + 1}
                 </span>
                 <span>{step}</span>
@@ -123,7 +119,7 @@ const storeNotes = [
           </ol>
         </div>
 
-        <p class="mt-7 border-t border-white/[0.07] pt-4 text-[13px] leading-[1.55] text-zinc-500">
+        <p class="mt-7 border-t border-white/[0.08] pt-4 text-[13px] leading-[1.55] text-zinc-400">
           Ships as Lightspeed.exe with the Nearby helper (nearby.exe) and native transfer library
           (transfer.dll). If Windows Firewall blocks Nearby discovery, set your Wi-Fi network
           profile to Private in Windows settings.

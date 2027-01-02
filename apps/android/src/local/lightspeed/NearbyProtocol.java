@@ -10,7 +10,8 @@ import java.nio.*;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.security.*;
-import java.util.concurrent.Future;
+import java.util.*;
+import java.util.concurrent.*;
 import org.json.*;
 
 final class NearbyProtocol {
@@ -26,6 +27,8 @@ final class NearbyProtocol {
   private byte[] block;
   private ByteBuffer second;
   long total, done, last;
+  // File bytes the sender still owes us for the current file, or -1 before its header.
+  private long unread;
 
   NearbyProtocol(Nearby node) {
     this.node = node;
@@ -77,6 +80,19 @@ final class NearbyProtocol {
     try (FileChannel file = FileChannel.open(path, READ, NOFOLLOW_LINKS)) {
       require(file.size() == size, changed);
       MessageDigest md = MessageDigest.getInstance("SHA-256");
+      if (offset == 0 && size <= block.length && size <= BLOCK) {
+        // Check and send the same bytes, with the header and contents in one write.
+        require(hash(file, size, md, block).equals(e.getString("Hash")), changed);
+        byte[] header = w.frame(object("State", "data", "Offset", 0, "Hash", ""));
+        byte[] frame = Arrays.copyOf(header, header.length + (int) size);
+        ByteBuffer contents = ByteBuffer.wrap(frame, header.length, (int) size);
+        file.position(0);
+        while (contents.hasRemaining()) require(file.read(contents) > 0, changed);
+        w.send(frame, frame.length);
+        progress(e, size, true);
+        done += size;
+        return;
+      }
       // Snapshot when supported. Providers without clone support reread the prefix.
       long checked = 0;
       if (offset > 0) {
@@ -124,6 +140,7 @@ final class NearbyProtocol {
               int count = w.in.read(buffer.array(), received, n - received);
               if (count < 0) throw new EOFException();
               received += count;
+              unread -= count;
             }
           } catch (IOException interrupted) {
             if (pending != null) pending.get();
@@ -154,25 +171,28 @@ final class NearbyProtocol {
         } else if (sending) w.send(buffer.array(), n);
         else writeBlock(file, buffer);
         offset += n;
-        long now = System.nanoTime();
-        if (now - last >= 150000000L || done + offset == total) {
-          node.emit(
-              object(
-                  "Type",
-                  "progress",
-                  "Text",
-                  (sending ? "Sending " : "Receiving ") + e.getString("Path"),
-                  "Done",
-                  done + offset,
-                  "Total",
-                  total));
-          last = now;
-        }
+        progress(e, offset, sending);
       }
     } finally {
       if (pending != null) pending.get();
     }
     done += size;
+  }
+
+  private void progress(JSONObject e, long offset, boolean sending) throws Exception {
+    long now = System.nanoTime();
+    if (now - last < 150000000L && done + offset != total) return;
+    node.emit(
+        object(
+            "Type",
+            "progress",
+            "Text",
+            (sending ? "Sending " : "Receiving ") + e.getString("Path"),
+            "Done",
+            done + offset,
+            "Total",
+            total));
+    last = now;
   }
 
   void receive(Socket socket) throws Exception {
@@ -232,9 +252,9 @@ final class NearbyProtocol {
           if (!node.ask(
               "Receive "
                   + count
-                  + " items ("
-                  + total
-                  + " bytes) from "
+                  + (count == 1 ? " item (" : " items (")
+                  + size(total)
+                  + ") from "
                   + name
                   + " in Downloads? First item: "
                   + Nearby.label(files.getJSONObject(0).getString("Path")))) {
@@ -279,44 +299,157 @@ final class NearbyProtocol {
       return;
     }
     Path stage = directory(node.downloads.resolve(".lightspeed-" + key + ".partial"));
-    boolean verified = false;
+    List<JSONObject> pending = new ArrayList<>();
     for (int i = 0; i < files.length(); i++) {
       JSONObject e = files.getJSONObject(i);
-      Path path = target(stage, e, true);
-      if (e.getBoolean("Directory")) continue;
-      try (FileChannel file = FileChannel.open(path, CREATE, READ, WRITE, NOFOLLOW_LINKS)) {
-        long off = file.size();
-        if (off > e.getLong("Size")) off = 0;
-        String prefix = hash(file, off, MessageDigest.getInstance("SHA-256"), block);
-        w.write(object("State", "offset", "Offset", off, "Hash", prefix));
-        JSONObject response = w.read(2048);
-        long start = response.getLong("Offset");
-        require(
-            response.getString("State").equals("data") && (start == 0 || start == off),
-            "Invalid resume offset");
-        file.truncate(start);
-        copy(w, file, e, start, false);
-        if (i == files.length() - 1 && total >= LARGE_TRANSFER) {
-          // All writes have completed. Read back the staged files while the
-          // filesystem flushes them. Wait for both before publishing anything.
-          node.status("Verifying received files…");
-          Future<?> flush =
-              node.network.submit(
-                  () -> {
-                    file.force(true);
-                    return null;
-                  });
-          try {
-            verify(stage, files, block);
-            verified = true;
-          } finally {
-            flush.get();
-          }
-        } else file.force(true);
-      }
+      if (e.getBoolean("Directory")) target(stage, e, true);
+      else pending.add(e);
     }
-    if (!verified) verify(stage, files, block);
+    // Files reach the disk on other threads. Nothing is published until all of them have.
+    ExecutorService disk = Executors.newFixedThreadPool(4);
+    Semaphore slots = new Semaphore(8);
+    List<Future<?>> flushes = new ArrayList<>();
+    try {
+      try {
+        receiveFiles(w, stage, pending, disk, slots, flushes);
+        if (total >= LARGE_TRANSFER) node.status("Verifying received files…");
+        verify(stage, files, block);
+      } finally {
+        disk.shutdown();
+        while (!disk.awaitTermination(1, TimeUnit.MINUTES))
+          ;
+      }
+      for (Future<?> flush : flushes) flush.get();
+    } catch (ExecutionException e) {
+      throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+    }
     if (sync) publishSync(stage, dest, files, block);
     else Files.move(stage, dest);
+  }
+
+  // The sender answers one resume offset at a time and ignores any that arrive early.
+  // Announcing a run of small files together removes a network round trip per file and
+  // stays compatible with every earlier sender.
+  private void receiveFiles(
+      NearbyTLS.Session w,
+      Path stage,
+      List<JSONObject> files,
+      ExecutorService disk,
+      Semaphore slots,
+      List<Future<?>> flushes)
+      throws Exception {
+    int next = 0;
+    while (next < files.size()) {
+      int start = next;
+      List<Long> offsets = new ArrayList<>();
+      ByteArrayOutputStream frames = new ByteArrayOutputStream();
+      do {
+        JSONObject e = files.get(next++);
+        try (FileChannel file = open(target(stage, e, true))) {
+          long off = file.size();
+          if (off > e.getLong("Size")) off = 0;
+          String prefix = hash(file, off, MessageDigest.getInstance("SHA-256"), block);
+          frames.write(w.frame(object("State", "offset", "Offset", off, "Hash", prefix)));
+          offsets.add(off);
+        }
+      } while (next < files.size()
+          && offsets.size() < 64
+          && files.get(next - 1).getLong("Size") <= BLOCK
+          && files.get(next).getLong("Size") <= BLOCK);
+      byte[] group = frames.toByteArray();
+      w.send(group, group.length);
+      for (int i = start; i < next; i++) {
+        JSONObject e = files.get(i);
+        unread = -1;
+        try {
+          receiveFile(w, stage, e, offsets.get(i - start), disk, slots, flushes);
+        } catch (SocketException
+            | EOFException
+            | InterruptedIOException
+            | ProtocolException
+            | javax.net.ssl.SSLException interrupted) {
+          throw interrupted;
+        } catch (IOException | ExecutionException failed) {
+          // The sender only reads our error after sending what we already announced.
+          if (e.getLong("Size") <= BLOCK) drain(w, files.subList(i, next));
+          throw failed;
+        }
+      }
+    }
+  }
+
+  private static FileChannel open(Path path) throws IOException {
+    return FileChannel.open(path, CREATE, READ, WRITE, NOFOLLOW_LINKS);
+  }
+
+  private void receiveFile(
+      NearbyTLS.Session w,
+      Path stage,
+      JSONObject e,
+      long offset,
+      ExecutorService disk,
+      Semaphore slots,
+      List<Future<?>> flushes)
+      throws Exception {
+    FileChannel file = open(target(stage, e, true));
+    boolean handed = false;
+    try {
+      long start = header(w, e);
+      if (start != 0 && start != offset) throw new ProtocolException("Invalid resume offset");
+      file.truncate(start);
+      copy(w, file, e, start, false);
+      slots.acquire();
+      flushes.add(
+          disk.submit(
+              () -> {
+                try (FileChannel done = file) {
+                  done.force(true);
+                } finally {
+                  slots.release();
+                }
+                return null;
+              }));
+      handed = true;
+    } finally {
+      if (!handed) file.close();
+    }
+  }
+
+  private long header(NearbyTLS.Session w, JSONObject e) throws Exception {
+    JSONObject response = w.read(2048);
+    long start = response.getLong("Offset");
+    if (!response.getString("State").equals("data") || start < 0 || start > e.getLong("Size"))
+      throw new ProtocolException("Invalid resume offset");
+    unread = e.getLong("Size") - start;
+    return start;
+  }
+
+  private void drain(NearbyTLS.Session w, List<JSONObject> files) {
+    try {
+      for (JSONObject e : files) {
+        if (unread < 0) header(w, e);
+        while (unread > 0) {
+          int n = w.in.read(block, 0, (int) Math.min(block.length, unread));
+          if (n < 0) return;
+          unread -= n;
+        }
+        unread = -1;
+      }
+    } catch (Exception ignored) {
+      // The original failure matters more.
+    }
+  }
+
+  static String size(long bytes) {
+    if (bytes < 1000) return bytes + (bytes == 1 ? " byte" : " bytes");
+    String[] units = {"KB", "MB", "GB", "TB"};
+    double value = bytes / 1000.0;
+    int unit = 0;
+    while (value >= 999.95 && unit < units.length - 1) {
+      value /= 1000;
+      unit++;
+    }
+    return String.format(
+        Locale.getDefault(), value < 10 ? "%.1f %s" : "%.0f %s", value, units[unit]);
   }
 }

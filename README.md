@@ -24,7 +24,8 @@
 
 ## What’s new
 
-- **Smaller downloads.** Nearby now runs directly in Swift on Mac and Java on Android. One APK of about 100 KB supports all CPU architectures on **Android 12 and newer**. Android 11 users can keep their [previous build](https://github.com/Swastikdan/lightspeed/releases/tag/v0.0.16).
+- **Smaller downloads.** Nearby now runs directly in Swift on Mac and Java on Android. One APK of about 180 KB supports all CPU architectures on **Android 12 and newer**. Android 11 users can keep their [previous build](https://github.com/Swastikdan/lightspeed/releases/tag/v0.0.16).
+- **Faster folders.** Nearby sends small files in groups instead of waiting for a reply after each one. Update the receiving app to get the speedup. Older versions stay compatible. Large folders also open and filter faster on Mac.
 - **Easier setup.** Choose **Get Android app** on Mac and scan the QR code with your phone. The Mac download no longer includes an APK. Downloading the phone app requires internet access. USB transfers still work offline.
 - **Fewer interruptions.** Drop files on the notch or menu bar to send to the only connected phone’s Downloads folder. Hold Option to choose a destination. Queue more files while a transfer is running or paused, remove individual items, and keep browsing over Wi-Fi.
 - **Faster recovery.** Trusted phones reconnect sooner. Android overlaps storage and network operations and checks the received files before marking a transfer complete.
@@ -39,10 +40,10 @@
 
 The separate Android storage browser supports additional features.
 
-- **Extra feature: Wired + Wi-Fi speed boost** — Wi-Fi is the default, effortless experience. Whenever Wi-Fi is congested or a bottleneck (multi-gigabyte movies or backups), plug in a USB cable anytime to bond USB File Transfer (MTP) with up to 4 parallel TLS 1.3/1.2 Wi-Fi streams for files ≥ 2 MiB — verified byte-for-byte with **SHA-256**.
-- **File preview** — Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
-- **Native apps** — Built with SwiftUI, WPF and Android views. Nearby runs in Swift on Mac and Java on Android 12+. Windows uses a Go helper. No Electron, no accounts, no ads, no Java install needed.
-- **Self-updating without clutter** — Mac and Android download updates into a temporary private folder, verify signatures, update in place, and delete the temp file immediately. Nothing stays stuck in **Downloads**.
+- **USB + Wi-Fi together.** Wi-Fi works on its own. For multi-gigabyte movies or backups, plug in a USB cable and the Mac app splits files of 2 MiB or more between USB file transfer (MTP) and up to 4 parallel encrypted Wi-Fi streams. Every file is verified with **SHA-256**.
+- **File preview.** Double-click a file or press Space in either pane. Supported movies and audio play automatically and stream over Wi-Fi. Quick Look previews other files. Phone documents and USB-only media use temporary copies that are removed when the preview closes.
+- **Native apps.** Built with SwiftUI, WPF and Android views. Nearby runs in Swift on Mac and Java on Android 12 and newer. Windows uses a Go helper. There is no Electron, no account and no ads.
+- **Clean updates.** Mac and Android download updates into a temporary private folder, verify signatures, update in place, and delete the temporary file. Nothing is left in **Downloads**.
 
 ## Screenshots
 
@@ -84,7 +85,7 @@ Lightspeed uses **only standard MTP + local encrypted Wi-Fi**, keeps every byte 
 | **Mac notch, menu bar & Share menu** | **Yes** | No | Partial | No | Partial |
 | **Android Share Sheet → selected device** | **Yes** | No | Manual | No | Sync delay |
 | **Trusted devices (approve once)** | **Yes** | N/A | Partial | ADB keys | Account |
-| **Android companion size** | **~100 KB APK** | — | 15–50 MB | — | 100+ MB |
+| **Android companion size** | **~180 KB APK** | — | 15–50 MB | — | 100+ MB |
 
 ## Connection modes
 
@@ -119,7 +120,7 @@ The Mac connects to the phone, even when the phone sends files. The Android app 
 
 Moving between 2.4 GHz and 5 GHz on the same local network usually keeps the same address. Different network names, separate subnets, a different randomized Wi-Fi MAC address or a new DHCP lease can change it, for example from `192.168.1.5` to `192.168.1.6`. **A static IP is optional.**
 
-1. Keep sharing enabled on Android. Choose **Trust this Mac** on the phone and **Trust and Connect** on the Mac during pairing. Lightspeed tries to reconnect automatically.
+1. Keep sharing enabled on Android. Choose **Trust this computer** on the phone and **Trust and Connect** on the Mac during pairing. Lightspeed tries to reconnect automatically.
 2. If the phone stays offline, open **Connect Wi-Fi** on the Mac and choose **Reconnect** beside your saved phone. If discovery fails, enter the current address shown in Lightspeed on Android and check the pairing code if prompted. Retry any interrupted transfer.
 3. Check that both devices can reach each other. Guest Wi-Fi, client isolation, VLANs and multicast filtering can block connections or Bonjour discovery. A fixed IP cannot bypass network isolation.
 4. For a predictable address, use your router’s **DHCP reservation** for the phone’s Wi-Fi MAC address and leave the phone on DHCP. Check the MAC address shown for each saved Wi-Fi network. If you already set a static address on Android, check each network’s IP settings separately. Avoid assigning the same IP to multiple devices.
@@ -175,7 +176,7 @@ brew install --cask swastikdan/lightspeed/lightspeed
 - **Release maintainers** — The main-only GitHub environment `mac-signing` holds `LIGHTSPEED_MAC_P12` (base64-encoded PKCS#12) and `LIGHTSPEED_MAC_P12_PASSWORD`. Restore both from the same encrypted backup if needed. The [signing script](apps/macos/tools/sign-release.sh) checks the certificate fingerprint and bundle ID. The update manifest uses a separate key.
 - **Homebrew / `homebrew-cask`:** Official `homebrew-cask` requires repository notability thresholds and signed apps, so Lightspeed ships a self-hosted cask right in this repo ([`Casks/lightspeed.rb`](Casks/lightspeed.rb)) that `.github/workflows/release.yml` updates on release.
 
-Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this Mac** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed checks the saved certificate for each enabled phone and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Allow once** expires when the phone sharing session ends.
+Update both apps and pair once again after upgrading from shared credentials. Start sharing with Android open. Compare the four digits, choose **Trust this computer** on Android and **Trust and Connect** on the Mac for automatic reconnection. Lightspeed checks the saved certificate for each enabled phone and uses Bonjour to find it if the address changes. Android resumes sharing on launch for trusted Macs and after Wi-Fi returns. **Allow once** expires when the phone sharing session ends.
 
 ## Mac shortcuts & file actions
 

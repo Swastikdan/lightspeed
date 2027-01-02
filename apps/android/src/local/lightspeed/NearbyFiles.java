@@ -10,6 +10,7 @@ import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.*;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.regex.Pattern;
 import org.json.*;
 
@@ -99,6 +100,54 @@ final class NearbyFiles {
     return hex(md.digest());
   }
 
+  interface Work<R> {
+    R run(int index, byte[] block) throws Exception;
+  }
+
+  // Run independent file checks on a few threads, each with its own buffer. Results keep
+  // their order, and the first failure is the one a caller would have seen in sequence.
+  static <R> List<R> parallel(int count, int buffer, Work<R> work) throws Exception {
+    int threads = Math.min(4, count);
+    List<R> results = new ArrayList<>(Collections.nCopies(count, null));
+    if (threads < 2) {
+      byte[] block = new byte[buffer];
+      for (int i = 0; i < count; i++) results.set(i, work.run(i, block));
+      return results;
+    }
+    java.util.concurrent.atomic.AtomicInteger next =
+        new java.util.concurrent.atomic.AtomicInteger();
+    TreeMap<Integer, Exception> failures = new TreeMap<>();
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    try {
+      List<Callable<Void>> jobs =
+          Collections.nCopies(
+              threads,
+              () -> {
+                byte[] block = new byte[buffer];
+                int i;
+                while ((i = next.getAndIncrement()) < count) {
+                  try {
+                    R value = work.run(i, block);
+                    synchronized (failures) {
+                      results.set(i, value);
+                    }
+                  } catch (Exception e) {
+                    next.set(count);
+                    synchronized (failures) {
+                      failures.put(i, e);
+                    }
+                  }
+                }
+                return null;
+              });
+      for (Future<Void> job : pool.invokeAll(jobs)) job.get();
+    } finally {
+      pool.shutdownNow();
+    }
+    if (!failures.isEmpty()) throw failures.firstEntry().getValue();
+    return results;
+  }
+
   static String hash(Path path, byte[] block) throws Exception {
     try (FileChannel in = FileChannel.open(path, StandardOpenOption.READ, NOFOLLOW_LINKS)) {
       return hash(in, in.size(), MessageDigest.getInstance("SHA-256"), block);
@@ -186,39 +235,51 @@ final class NearbyFiles {
     JSONObject offer = object("ID", digest(UUID.randomUUID().toString()), "Files", files);
     JSONObject delivered = rule == null ? null : rule.getJSONObject("Delivered");
     if (rule != null) offer.put("Sync", rule.getString("ID"));
-    byte[] block = new byte[BLOCK];
-    int count = 0;
+    // List everything first so an oversized selection fails before any file is read.
+    List<Path> found = new ArrayList<>();
+    List<String> names = new ArrayList<>();
+    List<BasicFileAttributes> kinds = new ArrayList<>();
     for (int i = 0; i < paths.length(); i++) {
       Path root = Paths.get(paths.getString(i));
       require(root.isAbsolute() && root.getParent() != null, "Choose local files");
       try (java.util.stream.Stream<Path> tree = Files.walk(root)) {
         Iterator<Path> it = tree.iterator();
         while (it.hasNext()) {
-          if (++count > 50000) throw new Hold("Select at most 50,000 items");
+          if (found.size() == 50000) throw new Hold("Select at most 50,000 items");
           Path path = it.next();
           BasicFileAttributes attrs =
               Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
           require(
               attrs.isDirectory() || attrs.isRegularFile(), "Cannot share links or special files");
-          String name = root.getParent().relativize(path).toString();
-          String sum = attrs.isDirectory() ? "" : hash(path, block);
-          JSONObject old = delivered == null ? null : delivered.optJSONObject(name);
-          if (old != null
-              && old.getString("Hash").equals(sum)
-              && old.getBoolean("Directory") == attrs.isDirectory()) continue;
-          files.put(
-              object(
-                  "Path",
-                  name,
-                  "Hash",
-                  sum,
-                  "Size",
-                  attrs.isDirectory() ? 0 : attrs.size(),
-                  "Directory",
-                  attrs.isDirectory()));
-          sources.put(path.toString());
+          found.add(path);
+          names.add(root.getParent().relativize(path).toString());
+          kinds.add(attrs);
         }
       }
+    }
+    List<String> sums =
+        parallel(
+            found.size(),
+            BLOCK,
+            (i, block) -> kinds.get(i).isDirectory() ? "" : hash(found.get(i), block));
+    for (int i = 0; i < found.size(); i++) {
+      String name = names.get(i), sum = sums.get(i);
+      boolean directory = kinds.get(i).isDirectory();
+      JSONObject old = delivered == null ? null : delivered.optJSONObject(name);
+      if (old != null
+          && old.getString("Hash").equals(sum)
+          && old.getBoolean("Directory") == directory) continue;
+      files.put(
+          object(
+              "Path",
+              name,
+              "Hash",
+              sum,
+              "Size",
+              directory ? 0 : kinds.get(i).size(),
+              "Directory",
+              directory));
+      sources.put(found.get(i).toString());
     }
     if (rule != null && files.length() == 0) return null;
     validate(offer);
@@ -252,14 +313,19 @@ final class NearbyFiles {
 
   static void verify(Path root, JSONArray files, byte[] block) throws Exception {
     require(Files.isDirectory(root, NOFOLLOW_LINKS), "Unsafe destination");
-    for (int i = 0; i < files.length(); i++) {
-      JSONObject e = files.getJSONObject(i);
-      Path path = target(root, e, false);
-      if (!e.getBoolean("Directory"))
-        require(
-            Files.size(path) == e.getLong("Size") && hash(path, block).equals(e.getString("Hash")),
-            "File changed during transfer");
-    }
+    parallel(
+        files.length(),
+        block.length,
+        (i, buffer) -> {
+          JSONObject e = files.getJSONObject(i);
+          Path path = target(root, e, false);
+          if (!e.getBoolean("Directory"))
+            require(
+                Files.size(path) == e.getLong("Size")
+                    && hash(path, buffer).equals(e.getString("Hash")),
+                "File changed during transfer");
+          return null;
+        });
   }
 
   static void publishSync(Path stage, Path dest, JSONArray files, byte[] block) throws Exception {

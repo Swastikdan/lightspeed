@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,6 +50,35 @@ func hash(r io.Reader) (string, error) {
 	_, e := hashInto(h, r)
 	return fmt.Sprintf("%x", h.Sum(nil)), e
 }
+
+// Run independent file checks on a few workers and return the earliest failure.
+func parallel(count int, work func(int) error) error {
+	var next atomic.Int64
+	var wait sync.WaitGroup
+	var mu sync.Mutex
+	failed := count
+	var failure error
+	for range min(4, count) {
+		wait.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= count {
+					return
+				}
+				if e := work(i); e != nil {
+					next.Store(int64(count))
+					mu.Lock()
+					if i < failed {
+						failed, failure = i, e
+					}
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	wait.Wait()
+	return failure
+}
 func fileHash(path string) (string, error) {
 	f, e := os.Open(path)
 	if e != nil {
@@ -84,10 +114,6 @@ func prepare(paths []string, p Peer) (Job, error) {
 					return stopped("Links and special files cannot be shared")
 				}
 				f.Size = info.Size()
-				f.Hash, e = fileHash(src)
-				if e != nil {
-					return e
-				}
 			}
 			j.Sources = append(j.Sources, src)
 			j.Offer.Files = append(j.Offer.Files, f)
@@ -97,7 +123,19 @@ func prepare(paths []string, p Peer) (Job, error) {
 			return j, e
 		}
 	}
-	_, e := j.Offer.validate()
+	e := parallel(len(j.Sources), func(i int) error {
+		f := &j.Offer.Files[i]
+		if f.Directory {
+			return nil
+		}
+		var e error
+		f.Hash, e = fileHash(j.Sources[i])
+		return e
+	})
+	if e != nil {
+		return j, e
+	}
+	_, e = j.Offer.validate()
 	return j, e
 }
 

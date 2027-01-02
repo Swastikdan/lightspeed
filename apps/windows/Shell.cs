@@ -34,7 +34,7 @@ sealed partial class Desktop
                 using var writer = new StreamWriter(client);
                 writer.WriteLine(JsonSerializer.Serialize(args));
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "Could not open Lightspeed"); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Couldn’t open Lightspeed"); }
             return;
         }
         new Application().Run(new Desktop());
@@ -189,7 +189,7 @@ sealed partial class Desktop
             AppendMenuW(menu, MfString, 2, "Send files…");
             AppendMenuW(menu, MfString, 5, "Nearby devices…");
             AppendMenuW(menu, MfString | (dropDock?.IsPinned == true ? MfChecked : 0), 9, "Always show drop dock");
-            AppendMenuW(menu, MfString, 6, "Connection & Settings…");
+            AppendMenuW(menu, MfString, 6, "Connection & settings…");
             AppendMenuW(menu, MfString, 7, "Open Downloads folder");
             AppendMenuW(menu, MfSeparator, 0, "");
             AppendMenuW(menu, MfString | (File.Exists(shortcut) ? MfChecked : 0), 3, "Explorer → Send to → Lightspeed");

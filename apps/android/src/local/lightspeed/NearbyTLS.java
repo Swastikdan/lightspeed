@@ -228,10 +228,14 @@ final class NearbyTLS {
     }
 
     void write(JSONObject json) throws Exception {
+      byte[] frame = frame(json);
+      send(frame, frame.length);
+    }
+
+    byte[] frame(JSONObject json) throws Exception {
       byte[] data = json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
       require(data.length <= 16 << 20, "Selection metadata exceeds 16 MiB");
-      byte[] frame = ByteBuffer.allocate(4 + data.length).putInt(data.length).put(data).array();
-      send(frame, frame.length);
+      return ByteBuffer.allocate(4 + data.length).putInt(data.length).put(data).array();
     }
 
     JSONObject read(int max) throws Exception {
@@ -253,9 +257,9 @@ final class NearbyTLS {
         case "readonly":
           throw new Hold("Receiver is in read-only mode");
         case "deny":
-          throw new Hold("Declined. Retry when both apps are open.");
+          throw new Hold("Declined. Retry when both devices are ready.");
         case "error":
-          throw new Hold("Receiver could not save files. Check space and permissions.");
+          throw new Hold("Receiver could not save files. Check permissions and free space.");
         default:
           return response;
       }

@@ -63,7 +63,7 @@ struct WiFiSetup: View {
   private var content: some View {
     VStack(alignment: .leading, spacing: 16) {
       if model.online && !model.wireless {
-        Label("USB connected", systemImage: "cable.connector").font(.title2.bold())
+        Label("USB connected", systemImage: "cable.connector").font(.app(17, .bold))
         Text(
           "You can transfer files now. To also use Wi-Fi, keep both devices on the same network and tap Start sharing in Lightspeed on Android. Match the code on both devices the first time."
         )
@@ -73,7 +73,7 @@ struct WiFiSetup: View {
           AndroidDownloadButton()
           Button("Pair over USB") { model.retryCable() }.disabled(model.busy || model.connecting)
           Spacer()
-          Button("Check updates") {
+          Button("Check for updates") {
             model.showWiFi = false
             model.checkUpdates()
           }.disabled(model.checkingUpdate)
@@ -81,14 +81,14 @@ struct WiFiSetup: View {
             model.connecting)
         }.pointerStyle(.link)
       } else if model.online && model.wireless {
-        Label(model.connection, systemImage: "wifi").font(.title2.bold())
+        Label(model.connection, systemImage: "wifi").font(.app(17, .bold))
         Text(model.title)
         HStack {
           Button("Test links") {
             model.showWiFi = false
             model.runLinkTest()
           }.disabled(model.busy)
-          Button("Check updates") {
+          Button("Check for updates") {
             model.showWiFi = false
             model.checkUpdates()
           }.disabled(model.checkingUpdate)
@@ -98,7 +98,7 @@ struct WiFiSetup: View {
         }.pointerStyle(.link)
       } else {
         AndroidDownloadButton()
-        Label("Connect your Android", systemImage: "wifi").font(.title2.bold())
+        Label("Connect your Android", systemImage: "wifi").font(.app(17, .bold))
         Text(
           "Tap Start sharing in Lightspeed on Android. USB File transfer starts pairing. Check the code on both devices. For Wi-Fi alone, enter the phone’s address."
         ).fixedSize(horizontal: false, vertical: true)
@@ -113,7 +113,7 @@ struct WiFiSetup: View {
           systemImage: "cable.connector"
         ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if !model.confirmation.isEmpty {
-          Text(model.confirmation).font(.system(size: 36, weight: .semibold, design: .rounded))
+          Text(model.confirmation).font(.app(36, .semibold))
             .monospacedDigit().tracking(7).frame(maxWidth: .infinity)
         }
         if !model.setupMessage.isEmpty {
@@ -122,7 +122,7 @@ struct WiFiSetup: View {
         }
         HStack {
           if model.connecting { ProgressView().controlSize(.small) }
-          Button("Check updates") {
+          Button("Check for updates") {
             model.showWiFi = false
             model.checkUpdates()
           }.disabled(model.checkingUpdate)
@@ -137,7 +137,7 @@ struct WiFiSetup: View {
       if !model.savedDevices.isEmpty {
         Divider()
         HStack {
-          Text("Trusted phones").font(.headline)
+          Text("Trusted phones").font(.app(13, .semibold))
           Spacer()
           if model.reconnectPaused
             && model.savedDevices.contains(where: { $0.autoReconnect == true })
@@ -154,7 +154,7 @@ struct WiFiSetup: View {
             ? "Auto-reconnect is paused after disconnecting."
             : "Lightspeed reconnects quietly while it’s in the menu bar and sharing is on. Nicknames stay on this Mac."
         )
-        .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(.secondary).font(.app(12)).fixedSize(horizontal: false, vertical: true)
         ForEach(model.savedDevices) { device in
           SavedPhoneRow(model: model, device: device)
             .disabled(model.connecting)
@@ -194,7 +194,7 @@ private struct SavedPhoneRow: View {
           get: { device.autoReconnect == true },
           set: { model.setAutoReconnect(device, enabled: $0) }
         )
-      ).toggleStyle(.switch).controlSize(.small).tint(Color(red: 0.012, green: 0.537, blue: 1))
+      ).toggleStyle(.switch).controlSize(.small).tint(.accent)
     }
     .padding(12)
     .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
@@ -228,7 +228,7 @@ struct AndroidDownloadButton: View {
       Label("Get Android app", systemImage: "qrcode").padding(.horizontal, 5).frame(minHeight: 24)
     }.popover(isPresented: $showing) {
       VStack(spacing: 12) {
-        Text("Lightspeed for Android").font(.headline)
+        Text("Lightspeed for Android").font(.app(13, .semibold))
         if let image = Self.code() {
           Image(decorative: image, scale: 2).interpolation(.none).padding(24).background(
             .white, in: RoundedRectangle(cornerRadius: 12))
@@ -237,7 +237,7 @@ struct AndroidDownloadButton: View {
           "Scan with your phone’s camera to download Lightspeed for Android 12 or newer."
         )
         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-        Text(Self.address).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+        Text(Self.address).font(.app(12)).foregroundStyle(.secondary).textSelection(.enabled)
         Button("Copy download link") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(Self.address, forType: .string)

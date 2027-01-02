@@ -75,6 +75,35 @@ final class CopyControl {
   private let parent: CopyControl?
   var recovery: Recovery?
   var journal: Recovery? { recovery ?? parent?.journal }
+  private let indexLock = NSLock()
+  private var index = (id: UUID?.none, count: 0, sources: [URL: Int](), partials: [String: Int]())
+
+  // Workers look up every file they copy. Index the journal once instead of scanning it each time.
+  private func position(_ find: (_ sources: [URL: Int], _ partials: [String: Int]) -> Int?)
+    -> Recovery.File?
+  {
+    guard let recovery else { return parent?.position(find) }
+    return indexLock.withLock {
+      if index.id != recovery.id || index.count != recovery.files.count {
+        index = (recovery.id, recovery.files.count, [:], [:])
+        for (i, file) in recovery.files.enumerated() {
+          if index.sources[file.url] == nil { index.sources[file.url] = i }
+          index.partials[file.id.uuidString] = i
+        }
+      }
+      return find(index.sources, index.partials).map { recovery.files[$0] }
+    }
+  }
+  func record(at url: URL?) -> Recovery.File? {
+    guard let url else { return nil }
+    return position { sources, _ in sources[url] }
+  }
+  // Partial downloads are named “.<journal file ID>.partial”.
+  func record(partial url: URL) -> Recovery.File? {
+    let id = String(url.lastPathComponent.dropFirst().dropLast(".partial".count))
+    guard let file = position({ _, partials in partials[id] }), file.temp == url else { return nil }
+    return file
+  }
   var isFileWorker: Bool { parent != nil }
   init(parent: CopyControl? = nil) { self.parent = parent }
   var copied = 0, skipped = 0, folders = 0

@@ -51,7 +51,7 @@ extension NearbyService {
     }
     try channel.send(job.Offer)
     var remembered = known
-    var done: Int64 = 0
+    let meter = NearbyMeter(total)
     for (index, file) in job.Offer.Files.enumerated() where !file.Directory {
       let reply = try channel.response()
       if reply.State == "complete" { remember(peer); return }
@@ -59,9 +59,7 @@ extension NearbyService {
         throw NearbyFailure("Invalid resume offset")
       }
       if !remembered { remember(peer); remembered = true }
-      try sendFile(
-        file, path: job.Sources[index], reply: reply, channel: channel, done: done, total: total)
-      done += file.Size
+      try sendFile(file, path: job.Sources[index], reply: reply, channel: channel, meter: meter)
     }
     if total >= 2 << 20 { status("Waiting for confirmation from " + peer.displayName) }
     guard try channel.response().State == "complete" else {
@@ -71,24 +69,35 @@ extension NearbyService {
   }
 
   private func sendFile(
-    _ file: NearbyEntry, path: String, reply: NearbyReply, channel: NearbyChannel, done: Int64,
-    total: Int64
+    _ file: NearbyEntry, path: String, reply: NearbyReply, channel: NearbyChannel,
+    meter: NearbyMeter
   ) throws {
     let input = try NearbyDisk.source(path)
     defer { try? input.close() }
+    let changed = NearbyFailure("Source changed: " + file.Path)
     var offset = reply.Offset
     var hash = SHA256()
+    if file.Size <= NearbyChannel.small && offset == 0 {
+      // Check and send the same bytes, with the header and contents in one write.
+      let size = Int(file.Size)
+      let data = try input.read(upToCount: size + 1) ?? Data()
+      hash.update(data: data)
+      guard data.count == size, hexString(hash.finalize()) == file.Hash else { throw changed }
+      try channel.write(channel.frame(NearbyReply(State: "data")) + data)
+      meter.add(file.Size)
+      report(meter, file, sending: true)
+      return
+    }
     if offset > 0 {
       try input.hashBytes(offset, into: &hash)
-      if hash.finalize().map({ String(format: "%02x", $0) }).joined() != reply.Hash { offset = 0 }
+      if hexString(hash.finalize()) != reply.Hash { offset = 0 }
     }
     try input.hashBytes(file.Size - reply.Offset, into: &hash)
-    guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == file.Hash,
-      try input.seekToEnd() == UInt64(file.Size)
-    else { throw NearbyFailure("Source changed: " + file.Path) }
+    guard hexString(hash.finalize()) == file.Hash, try input.seekToEnd() == UInt64(file.Size)
+    else { throw changed }
     try input.seek(toOffset: UInt64(offset))
     try channel.send(NearbyReply(State: "data", Offset: offset))
-    try copy(file, offset: offset, done: done, total: total, sending: true) { count in
+    try copy(file, offset: offset, meter: meter, sending: true) { count in
       guard let data = try input.read(upToCount: count), data.count == count else {
         throw NearbyFailure("File changed during transfer")
       }
@@ -97,24 +106,23 @@ extension NearbyService {
   }
 
   private func copy(
-    _ file: NearbyEntry, offset: Int64, done: Int64, total: Int64, sending: Bool,
+    _ file: NearbyEntry, offset: Int64, meter: NearbyMeter, sending: Bool,
     part: (Int) throws -> Void
   ) throws {
     var position = offset
-    var last = 0.0
+    meter.add(offset)
     while position < file.Size {
       let count = min(256 << 10, Int(file.Size - position))
       try autoreleasepool { try part(count) }
       position += Int64(count)
-      let now = ProcessInfo.processInfo.systemUptime
-      if now - last >= 0.15 || done + position == total {
-        emit(
-          .status(
-            (sending ? "Sending · " : "Receiving · ") + file.Path,
-            Double(done + position) / Double(max(1, total))))
-        last = now
-      }
+      meter.add(Int64(count))
+      report(meter, file, sending: sending)
     }
+  }
+
+  private func report(_ meter: NearbyMeter, _ file: NearbyEntry, sending: Bool) {
+    guard let fraction = meter.due() else { return }
+    emit(.status((sending ? "Sending · " : "Receiving · ") + file.Path, fraction))
   }
 
   func receive(_ channel: NearbyChannel, ip: String) throws {
@@ -158,9 +166,11 @@ extension NearbyService {
     if existing == "complete" { try channel.send(NearbyReply(State: "complete")); return }
     // Only the identity authenticated by this TLS channel may use a local grant.
     // Do not turn an automatic decision into a lasting manual receipt on retry.
-    let automatic = !pair && state.sync {
-      !hidden && devices[id]?.Known == true && automaticReceivers.contains(id)
-    }
+    let automatic =
+      !pair
+      && state.sync {
+        !hidden && devices[id]?.Known == true && automaticReceivers.contains(id)
+      }
     if offer.Sync != nil {
       let grant = folder + ".grant"
       if !known || (try? load(String.self, grant)) != id {
@@ -176,7 +186,7 @@ extension NearbyService {
     } else if !automatic && (!known || (try? load(String.self, approval)) != id) {
       guard
         approve(
-          "Receive \(hello.Count) items (\(formatBytes(UInt64(total)))) from \(peer.displayName) in Downloads? First item: \(Self.label(offer.Files[0].Path))"
+          "Receive \(hello.Count) \(hello.Count == 1 ? "item" : "items") (\(formatBytes(UInt64(total)))) from \(peer.displayName) in Downloads? First item: \(Self.label(offer.Files[0].Path))"
         )
       else {
         try channel.send(NearbyReply(State: "deny")); return
@@ -191,12 +201,7 @@ extension NearbyService {
         try root.directory(folder, create: false).verify(offer)
       } else {
         let scratch = try root.directory(stage)
-        var done: Int64 = 0
-        for file in offer.Files {
-          if file.Directory { _ = try scratch.directory(file.Path); continue }
-          try receiveFile(file, root: scratch, channel: channel, done: done, total: total)
-          done += file.Size
-        }
+        try receiveFiles(offer.Files, into: scratch, channel: channel, total: total)
         if total >= 2 << 20 { status("Verifying received files…") }
         try root.publish(offer, stage: stage, folder: folder)
       }
@@ -210,26 +215,121 @@ extension NearbyService {
     status("Received from \(peer.displayName) in Downloads/\(folder)")
   }
 
-  private func receiveFile(
-    _ file: NearbyEntry, root: NearbyDisk, channel: NearbyChannel, done: Int64, total: Int64
+  // The sender answers one resume offset at a time and ignores any that arrive early.
+  // Announcing a run of small files together removes a network round trip per file and
+  // stays compatible with every earlier sender.
+  private func receiveFiles(
+    _ entries: [NearbyEntry], into root: NearbyDisk, channel: NearbyChannel, total: Int64
   ) throws {
-    let (dir, name) = try root.parent(file.Path)
-    let output = try dir.file(name, write: true)
-    defer { try? output.close() }
-    let length = try output.seekToEnd()
-    let offset: Int64 = length > UInt64(file.Size) ? 0 : Int64(length)
-    try output.seek(toOffset: 0)
-    try channel.send(
-      NearbyReply(State: "offset", Offset: offset, Hash: try output.checksum(offset)))
-    let reply = try channel.receive(NearbyReply.self, limit: 2048)
-    guard reply.State == "data", reply.Offset == 0 || reply.Offset == offset else {
-      throw NearbyFailure("Invalid resume request")
+    let meter = NearbyMeter(total)
+    let cursor = NearbyDisk.Cursor(root, create: true)
+    var files = [NearbyEntry]()
+    for entry in entries {
+      if entry.Directory { _ = try root.directory(entry.Path) } else { files.append(entry) }
     }
-    try output.truncate(atOffset: UInt64(reply.Offset))
-    try output.seek(toOffset: UInt64(reply.Offset))
-    try copy(file, offset: reply.Offset, done: done, total: total, sending: false) { count in
-      try output.write(contentsOf: channel.read(count))
+    let flush = NearbyFlush()
+    defer { flush.group.wait() }
+    var announced = ArraySlice<(file: NearbyEntry, offset: Int64)>()
+    var next = 0
+    while !announced.isEmpty || next < files.count {
+      if announced.isEmpty {
+        var frames = Data()
+        repeat {
+          let (dir, name) = try cursor.parent(files[next].Path)
+          let output = try dir.file(name, write: true)
+          defer { try? output.close() }
+          let length = try output.seekToEnd()
+          let offset = length > UInt64(files[next].Size) ? 0 : Int64(length)
+          try output.seek(toOffset: 0)
+          frames += try channel.frame(
+            NearbyReply(State: "offset", Offset: offset, Hash: try output.checksum(offset)))
+          announced.append((files[next], offset))
+          next += 1
+        } while next < files.count && announced.count < 64
+          && files[next - 1].Size <= NearbyChannel.small && files[next].Size <= NearbyChannel.small
+        try channel.write(frames)
+      }
+      let (file, offset) = announced.removeFirst()
+      var left: Int64?
+      do {
+        let (dir, name) = try cursor.parent(file.Path)
+        let output = try dir.file(name, write: true)
+        let reply = try channel.receive(NearbyReply.self, limit: 2048)
+        guard reply.State == "data", reply.Offset == 0 || reply.Offset == offset else {
+          throw Failure("Invalid resume request")
+        }
+        left = file.Size - reply.Offset
+        try output.truncate(atOffset: UInt64(reply.Offset))
+        try output.seek(toOffset: UInt64(reply.Offset))
+        try copy(file, offset: reply.Offset, meter: meter, sending: false) { count in
+          let data = try channel.read(count)
+          left = left.map { $0 - Int64(count) }
+          try output.write(contentsOf: data)
+        }
+        try flush.close(output)
+      } catch {
+        // The sender only reads our error after it has sent what we already announced.
+        if !(error is Failure), file.Size <= NearbyChannel.small {
+          try? drain(file, left, announced, channel)
+        }
+        throw error
+      }
     }
-    try output.synchronize()
+    flush.group.wait()
+    if let failure = flush.failure { throw failure }
+  }
+
+  private func drain(
+    _ file: NearbyEntry, _ left: Int64?, _ rest: ArraySlice<(file: NearbyEntry, offset: Int64)>,
+    _ channel: NearbyChannel
+  ) throws {
+    func skip(_ size: Int64) throws { if size > 0 { _ = try channel.read(Int(size)) } }
+    func answer(_ entry: NearbyEntry) throws {
+      let reply = try channel.receive(NearbyReply.self, limit: 2048)
+      guard reply.State == "data", (0...entry.Size).contains(reply.Offset) else {
+        throw Failure("Invalid resume request")
+      }
+      try skip(entry.Size - reply.Offset)
+    }
+    if let left { try skip(left) } else { try answer(file) }
+    for (entry, _) in rest { try answer(entry) }
+  }
+}
+
+// Progress for one selection. Small files share the same update limit as large ones.
+final class NearbyMeter {
+  private let total: Int64
+  private var done: Int64 = 0
+  private var last = 0.0
+  init(_ total: Int64) { self.total = total }
+  func add(_ count: Int64) { done += count }
+  func due() -> Double? {
+    let now = ProcessInfo.processInfo.systemUptime
+    guard now - last >= 0.15 || done == total else { return nil }
+    last = now
+    return Double(done) / Double(max(1, total))
+  }
+}
+
+// Commits received files to disk off the network thread. The receiver waits for all of
+// them before verifying, so nothing is published or acknowledged early.
+private final class NearbyFlush: @unchecked Sendable {
+  let group = DispatchGroup()
+  private let queue = DispatchQueue(
+    label: "Lightspeed.Nearby.flush", qos: .userInitiated, attributes: .concurrent)
+  private let slots = DispatchSemaphore(value: 8)
+  private let lock = NSLock()
+  private var error: Error?
+  var failure: Error? { lock.withLock { error } }
+  func close(_ file: FileHandle) throws {
+    if let failure { throw failure }
+    slots.wait()
+    queue.async(group: group) { [self] in
+      defer { slots.signal() }
+      do {
+        try file.synchronize()
+        try file.close()
+      } catch { lock.withLock { self.error = error } }
+    }
   }
 }

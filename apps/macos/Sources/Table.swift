@@ -294,8 +294,10 @@ struct Files: NSViewRepresentable {
       alert.messageText = items.count == 1 ? "Delete “\(short)”?" : "Delete \(items.count) items?"
       alert.informativeText =
         items.contains(where: { $0.directory })
-        ? "Permanently removes folders and contents from the phone."
-        : "Permanently removes from the phone."
+        ? "Folders and everything in them will be permanently deleted from the phone."
+        : items.count == 1
+          ? "This file will be permanently deleted from the phone."
+          : "These files will be permanently deleted from the phone."
       alert.addButton(withTitle: "Cancel")
       alert.addButton(withTitle: "Delete").hasDestructiveAction = true
       guard alert.runModal() == .alertSecondButtonReturn else { return }
@@ -324,15 +326,32 @@ struct Files: NSViewRepresentable {
         m.preview(file)
       }
     }
+    private static let sizes: ByteCountFormatter = {
+      let formatter = ByteCountFormatter()
+      formatter.countStyle = .file
+      return formatter
+    }()
+    // Looking a font up by name for every cell makes scrolling slower.
+    private static let nameFont = NSFont.app(13)
+    private static let sizeFont = NSFont.app(11)
+    private static var icons = [String: NSImage]()
+    private static func icon(_ entry: Entry) -> NSImage {
+      let key = entry.directory ? "/" : (entry.name as NSString).pathExtension.lowercased()
+      if let image = icons[key] { return image }
+      let type = entry.directory ? .folder : UTType(filenameExtension: key) ?? .data
+      let image = NSWorkspace.shared.icon(for: type)
+      // Names come from the phone, so do not let odd extensions grow this forever.
+      if icons.count >= 512 { icons.removeAll() }
+      icons[key] = image
+      return image
+    }
     func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
       let e = owner.rows[row]
       let reuse = NSUserInterfaceItemIdentifier("entry")
       let recycled = table.makeView(withIdentifier: reuse, owner: nil) as? NSStackView
-      let type = UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data
-      let image = NSWorkspace.shared.icon(for: e.directory ? .folder : type)
+      let image = Self.icon(e)
       let formatted =
-        e.directory
-        ? "" : ByteCountFormatter.string(fromByteCount: Int64(clamping: e.size), countStyle: .file)
+        e.directory ? "" : Self.sizes.string(fromByteCount: Int64(clamping: e.size))
       if let recycled, let icon = recycled.arrangedSubviews.first as? NSImageView,
         let label = recycled.arrangedSubviews[1] as? NSTextField,
         let size = recycled.arrangedSubviews.last as? NSTextField
@@ -345,10 +364,11 @@ struct Files: NSViewRepresentable {
       let icon = NSImageView(image: image)
       icon.imageScaling = .scaleProportionallyUpOrDown
       let label = NSTextField(labelWithString: e.name)
+      label.font = Self.nameFont
       label.lineBreakMode = .byTruncatingMiddle
       label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       let size = NSTextField(labelWithString: formatted)
-      size.font = .systemFont(ofSize: 11)
+      size.font = Self.sizeFont
       size.textColor = .secondaryLabelColor
       let spacer = NSView()
       spacer.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -450,7 +470,7 @@ final class FilePreview: NSPanel {
             return
           }
           let label = NSTextField(
-            wrappingLabelWithString: item.error?.localizedDescription ?? "Cannot play this file.")
+            wrappingLabelWithString: item.error?.localizedDescription ?? "Can’t play this file.")
           label.alignment = .center
           self.contentView = label
         }

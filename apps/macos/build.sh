@@ -32,6 +32,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$build_num</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
+<key>ATSApplicationFontsPath</key><string>Fonts</string>
 <key>CFBundleIconFile</key><string>Lightspeed</string>
 <key>LSMinimumSystemVersion</key><string>$target</string>
 <key>NSBonjourServices</key><array><string>_lightspeed._tcp</string></array>
@@ -59,6 +60,7 @@ cat > "$app/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 cp "$compiled/Lightspeed" "$app/MacOS/"
+cp -R Fonts "$app/Resources/"
 for lib in libmtp.9 libusb-1.0.0; do
     file="$app/Frameworks/$lib.dylib"
     cp -f "$prefix/lib/$lib.dylib" "$file"
