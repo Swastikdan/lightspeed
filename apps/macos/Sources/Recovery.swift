@@ -139,6 +139,36 @@ struct Recovery: Codable, Identifiable {
     gate.recovery = job
   }
 
+  // Read each destination folder once. An interrupted folder copy can hold thousands of
+  // files, and most of its subfolders may never have been created on the phone.
+  func removePartials(_ link: Wireless, _ gate: CopyControl) throws {
+    gate.preparing?("Removing partial files…")
+    let groups = Dictionary(grouping: files, by: \.folder)
+    var missing = Set<String>()
+    for folder in groups.keys.sorted() {
+      try gate.checkpoint()
+      var parent = folder[...]
+      while let slash = parent.lastIndex(of: "/"), !missing.contains(String(parent)) {
+        parent = parent[..<slash]
+      }
+      if missing.contains(String(parent)) { continue }
+      let names = Set(groups[folder]!.map { "Lightspeed-\($0.id).part" })
+      let entries: [Entry]
+      do {
+        entries = try link.list(folder.isEmpty ? .max : link.identifier(folder))
+      } catch let error as Failure
+        where error.localizedDescription == "Cannot read this folder."
+      {
+        missing.insert(folder)
+        continue
+      }
+      for entry in entries where !entry.directory && names.contains(entry.name) {
+        try gate.checkpoint()
+        try link.remove(entry.id)
+      }
+    }
+  }
+
   func resume(_ link: Wireless, _ gate: CopyControl) throws {
     guard link.trusted, link.wire.pin == pin else { throw Failure("Reconnect the original phone.") }
     gate.recovery = self
@@ -167,7 +197,7 @@ struct Recovery: Codable, Identifiable {
         : (remote?.size == file.size && remote?.directory == false)
       guard sourceOK else { throw Failure("Source changed: " + file.name) }
       let digest =
-        try upload ? Self.localHash(file.url, gate) : link.remoteHash(file.remote, file.size)
+        try upload ? Self.localHash(file.url, gate) : link.remoteHash(file.remote, file.size, gate)
       if let pending = file.pending {
         guard upload, file.hash.isEmpty, try SourceVersion(file.url, size: file.size) == pending
         else { throw Failure("Source changed: " + file.name) }
@@ -188,7 +218,9 @@ struct Recovery: Codable, Identifiable {
           ? (remote?.directory == false && remote?.size == file.size)
           : (try local(file.url).size == file.size)
         guard matches,
-          try (upload ? link.remoteHash(file.remote, file.size) : Self.localHash(file.url, gate))
+          try
+            (upload
+            ? link.remoteHash(file.remote, file.size, gate) : Self.localHash(file.url, gate))
             == file.hash
         else { throw Failure("Destination changed: \(file.name). Choose another name.") }
       } else if upload {
@@ -209,9 +241,12 @@ struct Recovery: Codable, Identifiable {
 }
 
 extension Wireless {
-  func remoteHash(_ path: String, _ size: UInt64) throws -> String {
-    String(
-      decoding: try wire.call("hash", path, timeout: max(30, Double(size) / 15e6)), as: UTF8.self)
+  func remoteHash(_ path: String, _ size: UInt64, _ gate: CopyControl) throws -> String {
+    try gate.interrupting({ [wire] in wire.close() }) {
+      String(
+        decoding: try wire.call("hash", path, timeout: max(30, Double(size) / 15e6)),
+        as: UTF8.self)
+    }
   }
   func reusable(
     _ file: Recovery.File, _ fd: Int32, _ remote: String, _ upload: Bool,

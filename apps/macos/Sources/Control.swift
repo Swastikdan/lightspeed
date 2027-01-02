@@ -180,11 +180,29 @@ final class CopyControl {
     paused = value
     lock.broadcast()
   }
+  // Checkpoints only run between requests. Closing the sockets of the request in flight
+  // lets Stop take effect at once instead of after a slow chunk or checksum.
+  private var interrupts = [UUID: () -> Void]()
+  func interrupting<T>(_ cancel: @escaping () -> Void, _ body: () throws -> T) throws -> T {
+    if let parent { return try parent.interrupting(cancel, body) }
+    let id = UUID()
+    lock.withLock { interrupts[id] = cancel }
+    defer { lock.withLock { interrupts[id] = nil } }
+    do {
+      if let interruption { throw interruption }
+      return try body()
+    } catch {
+      if let interruption { throw interruption }
+      throw error
+    }
+  }
   func stop(_ cause: CopyInterruption = .stopped) {
-    lock.lock()
-    defer { lock.unlock() }
-    if reason == nil { reason = cause }
-    lock.broadcast()
+    let pending = lock.withLock { () -> [() -> Void] in
+      if reason == nil { reason = cause }
+      lock.broadcast()
+      return Array(interrupts.values)
+    }
+    for cancel in pending { cancel() }
   }
   var interruption: CopyInterruption? {
     if let parent { return parent.interruption }

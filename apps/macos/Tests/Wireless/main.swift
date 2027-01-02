@@ -190,6 +190,62 @@ func run() throws {
     precondition(second == bytes && snapshot.copied == 2 && snapshot.fraction == 1)
     precondition(snapshot.segments.allSatisfy { $0 == SegmentState.wifi.rawValue })
     for url in files + [nested] { try fm.removeItem(at: url) }
+    do {
+      try trusted.wire.call("mkdir", "partials")
+      let folder = root.appendingPathComponent("partials")
+      let abandoned = ["partials", "partials/never", "partials/never/made", "absent/deeper"]
+        .flatMap { parent in
+          (0..<200).map { index in
+            Recovery.File(
+              id: UUID(), url: source, remote: "\(parent)/file-\(index)", size: 1, hash: "")
+          }
+        }
+      let job = Recovery(id: UUID(), pin: pin, upload: true, title: "Discard", files: abandoned)
+      for file in abandoned.prefix(3) {
+        try Data([1]).write(to: root.appendingPathComponent(file.part))
+      }
+      try Data([2]).write(to: folder.appendingPathComponent("keep"))
+      let stopped = CopyControl()
+      stopped.stop()
+      do {
+        try job.removePartials(trusted, stopped)
+        fatalError("Discard ignored Stop")
+      } catch CopyInterruption.stopped {}
+      try job.removePartials(trusted, CopyControl())
+      let left = try fm.contentsOfDirectory(atPath: folder.path)
+      precondition(left == ["keep"])
+      try fm.removeItem(at: folder)
+      print("PASS discard removes only its own partials, skips missing folders and obeys Stop")
+    }
+    do {
+      let big = root.appendingPathComponent("stop-source")
+      try Data(repeating: 0x42, count: 96 << 20).write(to: big)
+      let entry = try trusted.list(.max).first { $0.name == "stop-source" }!
+      let target = root.appendingPathComponent("stop-target")
+      let halted = CopyControl()
+      halted.update = { if $0.transferred > 0 { halted.stop() } }
+      do {
+        try trusted.receive(entry, target, control: halted)
+        fatalError("Stopped copy finished")
+      } catch CopyInterruption.stopped {}
+      var closed = false
+      let idle = CopyControl()
+      try idle.interrupting({ closed = true }) {}
+      idle.stop()
+      precondition(!closed && trusted.alive)
+      let active = CopyControl()
+      do {
+        try CopyControl(parent: active).interrupting({ closed = true }) {
+          active.stop()
+          throw WireError("Closed socket")
+        }
+        fatalError("Interrupted request succeeded")
+      } catch CopyInterruption.stopped {}
+      precondition(closed)
+      _ = try trusted.list(.max)
+      for url in [big, target] { try fm.removeItem(at: url) }
+      print("PASS Stop closes the request in flight and keeps the phone connected")
+    }
     print("PASS persistent folder queue, skip verified files, segmented progress")
     print(
       "PASS restored upload and download, damaged and missing blocks, lost acknowledgement and changed source"

@@ -5,14 +5,18 @@
         <item name="android:colorAccent">@color/ink</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
+    <style name="Sheet" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
+    </style>
     <color name="bg">#FFFFFF</color>
     <color name="surface">#FFFFFF</color>
     <color name="surface_muted">#F5F5F5</color>
     <color name="sheet_bg">#F2F2F2</color>
     <color name="border">#E8E8E8</color>
     <color name="ink">#000000</color>
-    <color name="secondary">#737373</color>
-    <color name="muted">#999999</color>
+    <color name="secondary">#636363</color>
+    <color name="muted">#767676</color>
     <color name="live">#0A8754</color>
     <color name="wifi_bar">#C7C7CC</color>
     <color name="danger">#D93025</color>
